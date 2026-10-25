@@ -1,4 +1,14 @@
 line-length = 100
 
+[lint]
+# ANN: every parameter and return value of the application code is annotated (CLAUDE.md).
+extend-select = ["ANN"]
+# An explicit `Any` is allowed: JSON-shaped data has no better type.
+ignore = ["ANN401"]
+
+[lint.per-file-ignores]
+# Tests are not covered by the annotation rule.
+"tests/**" = ["ANN"]
+
 [lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Header"]

@@ -1,6 +1,7 @@
 """Command line admin: create sources and their tokens (the token is shown once)."""
 import argparse
 import os
+import sqlite3
 
 from . import db
 from .auth import hash_token, new_token
@@ -13,7 +14,9 @@ The token is printed once; only its hash is stored.
 """
 
 
-def create_source(conn, kind, label, badge_text=None, badge_color=None, root_path=None):
+def create_source(conn: sqlite3.Connection, kind: str, label: str,
+                  badge_text: str | None = None, badge_color: str | None = None,
+                  root_path: str | None = None) -> tuple[int, str]:
     """Add a source and return (id, token); only the token's hash is stored."""
     token = new_token()
     with conn:
@@ -22,10 +25,11 @@ def create_source(conn, kind, label, badge_text=None, badge_color=None, root_pat
             " VALUES (?,?,?,?,?,?)",
             (kind, label, badge_text, badge_color, root_path, hash_token(token)),
         )
+    assert cur.lastrowid is not None  # an INSERT always sets it
     return cur.lastrowid, token
 
 
-def main():
+def main() -> None:
     """Parse the command line and run create-source or list-sources."""
     ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

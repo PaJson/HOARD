@@ -1,5 +1,6 @@
 """Apply an agent's snapshot to the catalog."""
 import json
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 from .db import utcnow_iso
@@ -8,7 +9,7 @@ from .schemas import SnapshotIn, SnapshotResult
 MISSING_GRACE = timedelta(days=30)
 
 
-def _iso(moment):
+def _iso(moment: datetime | None) -> str | None:
     """A timestamp from an agent as UTC text. A time without a zone is taken as UTC."""
     if moment is None:
         return None
@@ -17,7 +18,8 @@ def _iso(moment):
     return utcnow_iso(moment.astimezone(UTC))
 
 
-def apply_snapshot(conn, source_id, snap: SnapshotIn, now=None):
+def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
+                   now: datetime | None = None) -> SnapshotResult:
     """Replace one source's items, matched by key.
 
     Runs in a single transaction, so a failure leaves the catalog untouched.

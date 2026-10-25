@@ -13,6 +13,7 @@ import stat
 import sys
 import time
 import urllib.parse
+from typing import Any
 
 try:
     import requests
@@ -39,7 +40,7 @@ Copy the output of "probe" back into the chat; it contains no secrets.
 """
 
 
-def load_dotenv():
+def load_dotenv() -> None:
     """Read KEY=VALUE lines from .env (current folder, then repo root) into os.environ.
 
     Existing environment variables are not overwritten.
@@ -60,7 +61,7 @@ def load_dotenv():
         return
 
 
-def client_creds():
+def client_creds() -> tuple[str, str]:
     """Return the GOG client id and secret from the environment or .env, or exit."""
     load_dotenv()
     cid = os.environ.get("GOG_CLIENT_ID")
@@ -70,7 +71,7 @@ def client_creds():
     return cid, sec
 
 
-def redact(url):
+def redact(url: str) -> str:
     """scheme://host/path only: drops the query string, which holds signatures.
 
     GOG's CDN also puts its signature in the path ("/token=...~token=.../"), so that
@@ -81,7 +82,7 @@ def redact(url):
     return f"{p.scheme}://{p.netloc}{path}"
 
 
-def save_tokens(data):
+def save_tokens(data: dict[str, Any]) -> None:
     """Write the login tokens to the private token file (owner-only)."""
     os.makedirs(os.path.dirname(TOKEN_FILE), mode=0o700, exist_ok=True)
     data["loginTime"] = time.time()
@@ -90,7 +91,7 @@ def save_tokens(data):
     os.chmod(TOKEN_FILE, stat.S_IRUSR | stat.S_IWUSR)
 
 
-def token_request(params):
+def token_request(params: dict[str, str]) -> dict[str, Any]:
     """Ask GOG's token endpoint for tokens; exit with the HTTP status on failure."""
     r = requests.get("https://auth.gog.com/token", params=params,
                      headers={"User-Agent": UA}, timeout=20)
@@ -99,7 +100,7 @@ def token_request(params):
     return r.json()
 
 
-def cmd_login(_args):
+def cmd_login(_args: argparse.Namespace) -> None:
     """Walk through the browser login and save the tokens."""
     cid, _ = client_creds()
     url = ("https://auth.gog.com/auth?" + urllib.parse.urlencode({
@@ -120,7 +121,7 @@ def cmd_login(_args):
     print("Logged in. Tokens saved to", TOKEN_FILE, "(owner-only).")
 
 
-def get_session():
+def get_session() -> requests.Session:
     """Return a requests session with a valid bearer token, refreshing it when due."""
     if not os.path.exists(TOKEN_FILE):
         sys.exit("Not logged in. Run: python3 gog_probe.py login")
@@ -138,22 +139,22 @@ def get_session():
     return s
 
 
-def step(n, title):
+def step(n: int, title: str) -> None:
     """Print a numbered step heading."""
     print(f"\n[{n}] {title}")
 
 
-def ok(msg):
+def ok(msg: str) -> None:
     """Print a passing result line."""
     print("    OK   " + msg)
 
 
-def fail(msg):
+def fail(msg: str) -> None:
     """Print a failing result line."""
     print("    FAIL " + msg)
 
 
-def resolve_slug(s, owned, slug):
+def resolve_slug(s: requests.Session, owned: list[int], slug: str) -> int | None:
     """Return the product id of an owned game's slug, or None."""
     for i in range(0, len(owned), 50):
         batch = owned[i:i + 50]
@@ -168,7 +169,7 @@ def resolve_slug(s, owned, slug):
     return None
 
 
-def cmd_probe(args):
+def cmd_probe(args: argparse.Namespace) -> None:
     """Run the read-only checks of the installer download API against one game."""
     s = get_session()
 
@@ -288,7 +289,7 @@ def cmd_probe(args):
     print("\nDone. Nothing was written except the token file.")
 
 
-def main():
+def main() -> None:
     """Parse the command line and run login or probe."""
     ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -1,6 +1,6 @@
 """The agent API contract: what a snapshot looks like."""
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -40,7 +40,7 @@ class SnapshotIn(BaseModel):
     items: list[ItemIn]
 
     @model_validator(mode="after")
-    def _check(self):
+    def _check(self) -> Self:
         """Reject an empty snapshot (unless allowed) and duplicate item keys."""
         if not self.items and not self.allow_empty:
             raise ValueError('empty snapshot rejected; send "allow_empty": true to confirm')
