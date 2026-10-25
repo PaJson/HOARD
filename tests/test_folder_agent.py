@@ -62,6 +62,26 @@ def test_games_library_origins_patches_and_xtras(tmp_path):
     }
 
 
+def test_loose_url_and_html_files_are_links_or_ignored_never_versions(tmp_path):
+    def write(rel, text):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    write("Game/@GitHub/Release/game.exe", "x")
+    write("Game/@GitHub/Repo page.url", "[InternetShortcut]\nURL=https://github.com/a/b\n")
+    write("Game/@GitHub/readme.html", "<html></html>")
+    write("Game/@GitHub/old.htm", "<html></html>")
+    write("Game/Home.url", "[InternetShortcut]\r\nURL=https://example.com/game\r\n")
+    write("Game/Bad.url", "[InternetShortcut]\nURL=javascript:alert(1)\n")
+    write("Game/Release/inside.html", "kept: it is part of the release folder")
+
+    (game,) = scan_library(Library("Games", str(tmp_path)))
+
+    assert sorted(game["links"]) == ["https://example.com/game", "https://github.com/a/b"]
+    assert [v["label"] for v in game["versions"]] == ["GitHub: Release"]
+
+
 def test_dlc_folder_is_a_role_not_an_origin(tmp_path):
     make(tmp_path, "The Sims 4/@DLC/dlc-ep05.rar", 30)
     make(tmp_path, "The Sims 4/@P2P/Sims4.zip", 100)

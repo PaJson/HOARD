@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -102,6 +104,69 @@ def test_every_origin_gets_a_badge_and_a_filter_match(web):
     assert ">SCS<" in html.split('class="grid"')[0]  # chip exists for the second origin
     assert "Two Origins" in client.get("/games?sub=SCS").text
     assert "Alpha Quest" not in client.get("/games?sub=SCS").text
+
+
+def push(client, name, *items):
+    conn = db.connect(client.app.state.db_path)
+    sid, token = create_source(conn, "folder", name)
+    conn.close()
+    r = client.put(f"/api/v1/sources/{sid}/snapshot",
+                   json={"generated_at": "2026-10-24T18:00:00Z", "items": list(items)},
+                   headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+
+
+def item_id(client, key):
+    conn = db.connect(client.app.state.db_path)
+    try:
+        return conn.execute("SELECT id FROM items WHERE key = ?", (key,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_more_than_two_badges_collapse_into_a_counter(web):
+    client = web[0]
+    origins = ["GitHub", "GitLab", "P2P", "Release", "SCS"]
+    push(client, "Many", item("many", "Many Origins", "GitHub", fields={"origins": origins},
+                              versions=[{"label": "x", "kind": "files"}]))
+
+    block = card(client.get("/games").text, "Many Origins")
+
+    assert ">GitHub<" in block and ">GitLab<" in block
+    assert ">P2P<" not in block and ">+3<" in block
+    assert 'title="P2P, Release, SCS"' in block
+    page = client.get(f"/games/{item_id(client, 'many')}").text
+    assert all(f">{o}<" in page for o in origins)  # the item page keeps every badge
+
+
+def test_item_links_only_allow_web_addresses(web):
+    client = web[0]
+    push(client, "Links", item("l", "Linked", links=["https://github.com/a/b", "javascript:alert(1)"],
+                               versions=[{"label": "x", "kind": "files"}]))
+
+    page = client.get(f"/games/{item_id(client, 'l')}").text
+
+    assert 'href="https://github.com/a/b"' in page
+    assert "javascript:" not in page
+
+
+def test_sections_show_count_total_and_collapse_when_long(web):
+    client = web[0]
+    many = [{"label": f"Update: {n}", "kind": "files", "role": "update", "size_bytes": 1024}
+            for n in range(8)]
+    push(client, "Long", item("long", "Long Game", versions=[
+        {"label": "P2P: game", "kind": "files", "size_bytes": 2048}, *many,
+        {"label": "Xtra: a", "kind": "files", "role": "extra", "size_bytes": 1}]))
+
+    page = client.get(f"/games/{item_id(client, 'long')}").text
+    sections = {m.group(2): m.group(1) for m in re.finditer(
+        r'<details class="versions" (open)?>\s*<summary>\s*<h2>([^<]*)</h2>', page)}
+
+    assert "8 &middot; 8.00 KiB" in page
+    assert sections.get("Game") == "open"
+    assert sections.get("Updates") is None  # 8 rows: collapsed
+    assert "Updates" in re.findall(r"<h2>([^<]*)</h2>", page)
+    assert sections.get("Extras") == "open"
 
 
 def test_has_filter(web):

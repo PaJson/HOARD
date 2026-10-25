@@ -46,7 +46,10 @@
          {% if it.no_game %}title="No copy of the game itself, only the files listed"{% endif %}>
       <span class="initial">{{ it.title[:1]|upper }}</span>
       {% if it.badges %}
-      <span class="badges">{% for b in it.badges %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
+      <span class="badges">
+        {% for b in it.badges[:2] %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}
+        {% if it.badges|length > 2 %}<span class="badge more" title="{{ it.badges[2:]|join(', ') }}">+{{ it.badges|length - 2 }}</span>{% endif %}
+      </span>
       {% endif %}
       {% if it.tags %}
       <span class="tags">{% for t in it.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>

@@ -99,6 +99,19 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
   width: 100%; border-collapse: collapse; background: var(--panel);
   border: 1px solid var(--line); border-radius: 8px;
 }
+.badge.more { background: var(--muted); }
+.links a { margin-left: 8px; overflow-wrap: anywhere; }
+details.versions { margin-top: 24px; }
+details.versions > summary {
+  display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none;
+  margin-bottom: 8px;
+}
+details.versions > summary::-webkit-details-marker { display: none; }
+details.versions > summary::before { content: "\25B8"; color: var(--muted); }
+details.versions[open] > summary::before { content: "\25BE"; }
+details.versions > summary h2 { margin: 0; }
+details.versions > summary .sum { color: var(--muted); font-size: 13px; }
+details.versions > summary button { margin-left: auto; }
 /* Fixed column widths so the Files, Size and button columns line up in every section. */
 .versions table { table-layout: fixed; }
 .versions th:nth-child(2), .versions td:nth-child(2) { width: 90px; }

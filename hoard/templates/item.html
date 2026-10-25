@@ -19,16 +19,25 @@
     </p>
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if item.description %}<p>{{ item.description }}</p>{% endif %}
+    {% if links %}
+    <p class="links">Links:
+      {% for u in links %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ u }}</a>{% endfor %}
+    </p>
+    {% endif %}
   </div>
 </div>
 
-{% for title, versions in sections %}
-<section class="versions">
-  <h2>{{ title }}</h2>
+{% for s in sections %}
+<details class="versions" {{ 'open' if s.open }}>
+  <summary>
+    <h2>{{ s.title }}</h2>
+    <span class="sum">{{ s.versions|length }} &middot; {{ s.size|filesize }}</span>
+    <button disabled title="Downloads come in a later step">Download all as zip</button>
+  </summary>
   <table>
     <thead><tr><th>Name</th><th class="num">Files</th><th class="num">Size</th><th></th></tr></thead>
     <tbody>
-    {% for v in versions %}
+    {% for v in s.versions %}
       <tr>
         <td>{{ v.label }}{% if v.path %}<div class="path">{{ v.path }}</div>{% endif %}</td>
         <td class="num">{{ v.file_count if v.file_count is not none else '-' }}</td>
@@ -38,7 +47,7 @@
     {% endfor %}
     </tbody>
   </table>
-</section>
+</details>
 {% else %}
 <p class="empty">No downloads for this game.</p>
 {% endfor %}

@@ -54,6 +54,9 @@ def home():
 EXTRA_ROLES = {"patch": ("PATCH", "Patches"), "update": ("UPD", "Updates"),
                "dlc": ("DLC", "DLC"), "extra": ("EXTRA", "Extras")}
 
+# Sections with more rows than this start collapsed on the item page.
+COLLAPSE_OVER = 6
+
 # A game's origins live in fields.origins; the single subcategory column is the first one.
 ORIGIN_SQL = "SELECT value FROM json_each(i.fields, '$.origins')"
 
@@ -150,9 +153,17 @@ def game(request: Request, item_id: int, conn=Depends(get_conn)):
                           "size_bytes": r["size_bytes"], "file_count": r["file_count"],
                           "path": location.get("path")})
         if group:
-            sections.append((title, group))
+            sections.append({
+                "title": title, "versions": group,
+                "size": sum(v["size_bytes"] or 0 for v in group),
+                # Long sections start collapsed; the game itself is always open.
+                "open": role == "main" or len(group) <= COLLAPSE_OVER,
+            })
+
+    # Only plain web links: the stored value comes from an agent, so never trust its scheme.
+    links = [u for u in json.loads(item["links"]) if u.lower().startswith(("http://", "https://"))]
 
     return templates.TemplateResponse(request, "item.html", {
         "item": item, "fields": json.loads(item["fields"]), "sections": sections,
-        "missing": item["missing_since"],
+        "links": links, "missing": item["missing_since"],
     })

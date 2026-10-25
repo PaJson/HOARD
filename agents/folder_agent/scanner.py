@@ -7,6 +7,9 @@ Layouts (see the config example):
                                           folder one version (GOG installers + .bin parts)
     children     <game>/<release>         every sub-folder is one version (Scene)
 
+Loose .url, .htm and .html files are never part of a game: a .url file gives the item a
+link, the others are ignored. (Inside a folder they are left alone: they belong to it.)
+
 Any unreadable path raises ScanError, so the caller sends nothing and the server keeps
 the old catalog.
 """
@@ -16,6 +19,8 @@ from datetime import UTC, datetime
 
 # @ folders that hold something other than the game itself.
 ROLE_BY_ORIGIN = {"Patches": "patch", "Update": "update", "DLC": "dlc", "Xtra": "extra"}
+
+LOOSE_SUFFIXES = (".url", ".htm", ".html")
 
 
 class ScanError(Exception):
@@ -59,6 +64,33 @@ def _listdir(path):
         raise ScanError(f"Cannot read {path}: {e.strerror}") from e
 
 
+def read_url_file(path):
+    """The http(s) address in an Internet Shortcut file, or None."""
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            for line in f:
+                key, _, value = line.partition("=")
+                if key.strip().lower() == "url":
+                    value = value.strip()
+                    return value if value.lower().startswith(("http://", "https://")) else None
+    except OSError as e:
+        raise ScanError(f"Cannot read {path}: {e.strerror}") from e
+    return None
+
+
+def _loose_file(entry, links):
+    """True for a loose shortcut or web page, which is never a download. A .url file also
+    adds its address to `links`."""
+    name = entry.name.lower()
+    if not name.endswith(LOOSE_SUFFIXES) or not entry.is_file():
+        return False
+    if name.endswith(".url"):
+        url = read_url_file(entry.path)
+        if url and url not in links:
+            links.append(url)
+    return True
+
+
 def _version(label, path, role="main"):
     size, count = tree_stats(path)
     return {
@@ -72,14 +104,16 @@ def _version(label, path, role="main"):
 
 
 def _scan_at_folders(lib, game):
-    versions, origins = [], []
+    versions, origins, links = [], [], []
     for at in _listdir(game.path):
-        if not (at.name.startswith("@") and at.is_dir()):
+        if _loose_file(at, links) or not (at.name.startswith("@") and at.is_dir()):
             continue
         origin = at.name[1:]
         role = ROLE_BY_ORIGIN.get(origin, "main")
         entries = [at] if origin in lib.bundle else _listdir(at.path)
         for entry in entries:
+            if entry is not at and _loose_file(entry, links):
+                continue
             label = origin if entry is at else f"{origin}: {entry.name}"
             version = _version(label, entry.path, role)
             if version["file_count"]:
@@ -87,17 +121,19 @@ def _scan_at_folders(lib, game):
                 # Only folders holding the game itself count as an origin.
                 if role == "main" and origin not in origins:
                     origins.append(origin)
-    return versions, {"origins": origins}
+    return versions, {"origins": origins}, links
 
 
 def _scan_children(lib, game):
-    versions = []
+    versions, links = [], []
     for child in _listdir(game.path):
+        if _loose_file(child, links):
+            continue
         if child.is_dir():
             version = _version(child.name, child.path)
             if version["file_count"]:
                 versions.append(version)
-    return versions, {}
+    return versions, {}, links
 
 
 def scan_library(lib: Library):
@@ -111,7 +147,7 @@ def scan_library(lib: Library):
     for game in _listdir(lib.path):
         if not game.is_dir():
             continue
-        versions, fields = scan(lib, game)
+        versions, fields, links = scan(lib, game)
         if not versions:
             continue
         # Patches, updates, DLC and extras are not an origin: a game with only those has no
@@ -122,6 +158,7 @@ def scan_library(lib: Library):
             "category": lib.category,
             "subcategory": subcategory,
             "title": game.name,
+            "links": links,
             "fields": fields,
             "versions": versions,
         })
