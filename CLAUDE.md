@@ -1,0 +1,260 @@
+# HOARD
+
+HOARD (Web, API, Agents) stands for Home Owned-library Archive, Registry and Downloader. Tagline: don't trust the stores to stay online.
+
+A private web app that catalogs everything I own (games, apps, music, ROMs), whether it is stored on my drives or only on a store account (GOG, Epic, Steam). It shows covers and descriptions, lists versions, offers downloads (files or one streamed zip), groups duplicates across sources, and notifies me about updates. Design draft: "HOARD: Design Draft" (a claude.ai doc). This file is the working summary of it.
+
+## Environment
+
+- Runs on my homelab server "optiplex": headless Debian 13, Docker, nginx reverse proxy, Homer dashboard, Tailscale.
+- Reachable only from the LAN and Tailscale. Never expose it to the public internet. No per-user accounts at first.
+- Storage is three Windows PC shares, mounted by systemd automount (idle timeout 10 minutes) at `/srv/Storage1`, `/srv/Storage2`, `/srv/Storage3`. Mount them read-only into the container at the same paths as on the host.
+- Do not add `RequiresMountsFor` for these mounts: if the Windows PC is off, it could stop Docker from starting.
+- A scan must tolerate a slow or missing share. A failed scan leaves the existing catalog untouched.
+- Secrets (IGDB client ID and secret, GitHub token, agent tokens) go in an env file with `chmod 600`, passed with `env_file`. Never put them in the compose file or the repo.
+
+## Decisions made
+
+- Web app first. A small desktop client (a Python GUI like the GHAADD one) may come later as a separate program that reads the events API.
+- One Python server with SQLite, server-rendered pages with Jinja and a little htmx, no JavaScript build step. Framework (Flask or FastAPI) not chosen yet; FastAPI is my suggestion.
+- Agents are separate programs in any language. They report facts; the server does all enrichment (unless an agent supplies its own metadata).
+- Everything runs on the Debian server, including the folder scanner, which is an agent too: it ships in this repo, compose starts it by default, and its token is created automatically on first start. The Windows PC needs no agent, only its shares being mounted.
+- The project is meant to be public. Build games only, but keep the data model and API generic (see "Public contract").
+- Non-goals: no launching or installing games, no music or ROM playback, no public access, no desktop app at first, no price or discount tracking.
+
+## Architecture
+
+Agents push snapshots to the server's API. The server stores them, enriches them from outside catalogs, and serves the web UI and downloads.
+
+- Folder agent: scans the mounts (and the staging folder). Bundled and started by compose.
+- Steam agent: C# console program using SteamKit2 (no GUI needed), runs on the server.
+- Each store agent runs as its own small job on a timer, in its own container (C++, Python and .NET runtimes differ), and posts to the server on localhost.
+- GOG agent: script around `lgogdownloader`.
+- Epic agent: script around `legendary`.
+- Outside catalogs: IGDB, Steam store, GitHub, MusicBrainz and Cover Art Archive, ROM sources.
+
+## Data model
+
+| Entity | Key fields | Purpose |
+| --- | --- | --- |
+| Source | id, kind (folder, Steam, GOG, Epic, agent), label, badge text or logo, badge color, root path or token hash, last snapshot time | One scanned root or one agent; owns a badge |
+| Item | id, source, key, category, sub-category, title, last seen, missing since | One thing a source reports; unique per source and key |
+| Version | id, item, label, kind (files, store, remote), location, size in bytes, file count | Something downloadable, or a store entitlement |
+| Work | id, category, title, description, genres, release year, cover, confirmed flag | The real game, app or album; groups items from different sources |
+| External id | work or item, system (IGDB, Steam, GOG, Epic, GitHub, MusicBrainz), value | Links to outside catalogs; drives matching |
+| Override | work or item, field, value | Manual corrections that survive rescans |
+| Image | id, local path, kind, original URL | Cached covers and screenshots |
+
+Categories and sub-categories are plain text paths on the item (for example games / GOG), so a new category needs no schema change.
+
+## Agent API
+
+Each agent has its own bearer token, stored hashed on the server.
+
+- `PUT /api/sources/{id}/snapshot`: replace everything this source currently knows.
+- `POST /api/sources/{id}/heartbeat`: agent is alive, no data change.
+
+Snapshot shape:
+
+```json
+{
+  "generated_at": "2026-10-24T18:00:00Z",
+  "items": [
+    {
+      "key": "gog:asdivine-dios",
+      "category": "games",
+      "subcategory": "GOG",
+      "title": "Asdivine Dios",
+      "external_ids": {"gog": "1234567890"},
+      "links": ["https://github.com/example/repo"],
+      "versions": [
+        {
+          "label": "GOG installer 1.0.0",
+          "kind": "files",
+          "location": {"type": "server_path", "path": "/srv/Storage1/Games (GOG)/Asdivine Dios/@GOG"},
+          "size_bytes": 1234567890
+        }
+      ]
+    }
+  ]
+}
+```
+
+Version kinds: `files` (server can read the path; it streams them as files or a zip), `store` (owned on a store, no download, shows a store link), `remote` (only the agent's PC can reach them; the server proxies the agent's URL).
+
+Rules:
+
+- A snapshot replaces only that source's items, matched by `key`, so metadata and manual corrections survive.
+- An item missing from a snapshot is marked missing and removed after 30 days.
+- Empty snapshots are rejected unless `"allow_empty": true`.
+- A sleeping PC changes nothing: no snapshot means old data stays.
+
+Events for clients (so a desktop client or other tools can follow updates):
+
+- `GET /api/v1/events?since=<id>` returns events newer than that id. Each has an increasing id, type, game, source, time and read flag.
+- `POST /api/v1/events/read` marks events as read, so the page's bell and any client stay in sync.
+- Clients use their own token: it can read events and mark them read, but cannot send snapshots.
+- A client asks for everything after the last id it saw, so nothing is missed while it was closed.
+
+## Public contract
+
+The agent API is a stable, versioned (`/api/v1/...`), documented contract that other people may build agents against. Keep the server generic even though only games are built first:
+
+- Category registry: an agent can declare a category with name, icon, poster shape and extra fields to show; no server code change needed.
+- A free-form fields block on each item for category-only values (author, platform).
+- Agents may supply their own description and cover; the server fetches metadata only when they did not.
+- Enrichment and duplicate matching are plug-ins keyed by category; a category without them still works with plainer pages.
+- Each agent has its own token and can only replace its own source's items.
+- Licences: `lgogdownloader` is WTFPL, Playnite is MIT, SteamKit2 is LGPL-2.1 (used as a library), `legendary` is GPL-3.0 and Gameyfin is AGPL-3.0. Run GPL/AGPL tools as separate programs and do not copy their code into this repo without checking the licence.
+
+## Metadata enrichment
+
+Done by the server in a background queue, cached locally (images on disk, API answers in SQLite), so the page never depends on an outside service.
+
+| Category | Source | Matches by |
+| --- | --- | --- |
+| Games | IGDB first, Steam store as fallback | Title plus year; store IDs from the agent when known |
+| Apps | GitHub API via the `.url` file in the folder; web search by name if none | Repository named in the link |
+| Music | MusicBrainz plus Cover Art Archive | Artist and album folder names |
+| ROMs | ScreenScraper or IGDB; maybe existing LaunchBox and RetroBat data on Storage2 | File hash, or name plus platform |
+
+- Matches above a confidence threshold are accepted; the rest go to a "needs review" list.
+- Manual overrides always win and survive rescans.
+- Rate limits: roughly 4 requests per second for IGDB, 1 per second for MusicBrainz, a token for GitHub.
+
+## Downloads
+
+Everything is generated while it is sent, never staged on disk.
+
+- Individual files: a page lists each file with its own link and a copyable `aria2c` or `wget` command. Support HTTP range requests.
+- One zip: an uncompressed ("stored") streaming zip. Walk and sort the files; compute the exact zip length up front and send it as Content-Length; per file write the header, copy in 512 KB chunks while computing CRC32, then write a data descriptor; finish with the central directory. ZIP64 only for files of 4 GiB or more or offsets past 4 GiB. A dropped download starts over.
+- The zip builder reads from a local path or an HTTP address with range support, so an agent only has to serve its files.
+- Reference implementation worth reading: `StoredZip.kt` in Gameyfin (PaJson/gameyfin fork).
+- nginx: separate server block on its own port with the LAN, Tailscale and localhost allow-list and `deny all`; `proxy_buffering off` and long timeouts for downloads.
+
+## Store downloads and staging
+
+A store-only game has no files, so it cannot be zipped. A "fetch to staging" job downloads a local copy first; then the normal download code applies.
+
+1. On a store-only game I click "Download a local copy". The server queues a job for the matching agent (`lgogdownloader` for GOG, `legendary` for Epic, SteamKit2 for Steam).
+2. The agent downloads into a staging folder on the server's own disk.
+3. Staging is scanned like any other folder, as a source called Staging with its own badge and a Staging tab. Its games are grouped with their store entry by GOG, Epic or Steam id.
+4. I decide by hand: move the folder to one of my own folders to keep it, or delete it from staging to drop it.
+5. The next scans do the bookkeeping: a game that left staging and appeared in a folder is a local copy now; one that appeared nowhere is gone.
+
+Rules:
+
+- The catalog never moves or deletes my files. The server keeps its read-only mounts; only the fetch agent writes, and only inside staging.
+- Items missing from staging are removed at once (no 30-day grace), because deleting is the intended way to discard.
+- Show size and age of each staged game.
+- Check free space before a job starts and refuse if the game will not fit.
+- Idea, unverified: GOG file entries carry a `galaxy_downlink_json_url`; direct links might allow zipping a GOG game without staging it. Check how they work and whether they expire.
+
+## Duplicates
+
+Same game from different sources is grouped into one entry with several copies, one badge per source.
+
+- Match by shared external IDs first (IGDB, Steam app id, GOG id, Epic id).
+- Otherwise normalized title plus release year (ignore case, punctuation, words like Remastered or Enhanced Edition).
+- Title-only matches are "possible duplicate" and need one click to confirm; the confirmation is stored as an override.
+- Enables: a "do I own X?" search across all sources, a view of games owned more than once, and filters for owned but not downloaded.
+
+## Web UI
+
+Views: Home, Category (poster grid with filters), Item (cover, description, one entry per source, every version with size, download actions), Search, Review, Admin (sources, agent tokens, rescan, badges).
+
+Two levels: categories at the top (Games first), source tabs inside a category. For Games: Local, GOG, Epic, Steam, plus All. A tab is a filter on the source, not separate data.
+
+| Idea | Answers | Example |
+| --- | --- | --- |
+| Category | What kind of thing | Games |
+| Source (tab) | Where the entry comes from | Local, GOG account, Epic account, Steam account |
+| Sub-category | Where the files originally came from, inside a source | Under Local: GOG, Itch, Scene, P2P |
+
+The folder scanner sets the sub-category from config (`Games (GOG)` to GOG, `Games (Scene)` to Scene, `Games` to P2P). "GOG" appears twice on purpose: the sub-category under Local means files on my drives from GOG, the tab means games my GOG account owns. Duplicate matching joins them by GOG id, so a game's page shows whether I have a local copy. A local poster's badge is its sub-category, a store entry's badge is its store, a joined game shows both.
+
+Badges: each source has short text or a logo plus a color, drawn in the corner of every poster; a grouped game shows one badge per source.
+
+## Update notifications
+
+The server keeps each source's previous snapshot and diffs it with the new one.
+
+| Event | Detected when | Notified |
+| --- | --- | --- |
+| New game | An owned item appears in a store source | Yes |
+| Game update | Version or build of an owned game changes | Yes |
+| New DLC | A game's DLC list gains an entry | Yes |
+| Missing item | Absent from a snapshot | Admin view only |
+| DLC discount | Needs price data | Not planned |
+
+- The first snapshot of a source only sets the baseline (no event flood).
+- Events are stored with a read flag; the page has a bell with an unread count and an Updates list.
+- Per-source choice of which events notify.
+- Delivery: the in-page bell always works. Main phone channel is ntfy (HTTP POST to a topic; phones subscribed to that topic get it). Both modes must work and differ only in the server URL:
+  - Private (default): self-hosted ntfy container from an optional compose profile, with a login. Phone must reach the server (LAN, or Tailscale when away).
+    - iPhone: a self-hosted ntfy server cannot push instantly alone. ntfy's docs describe `upstream-base-url: https://ntfy.sh` in the ntfy `server.yml`: the server sends ntfy.sh only a poll request (message id, hash of the topic, placeholder text, never the real message), which wakes the phone via Apple; the phone then fetches the real message from my server, so it must reach it. Ship the bundled config with this documented and OFF by default (it tells ntfy.sh something happened on that topic). Without it, messages still arrive but can be delayed, up to hours per the docs. Android does not need it.
+    - ntfy Web Push needs HTTPS with a trusted certificate; its behavior on iPhone is unverified.
+  - Public: hosted ntfy.sh. Topic names are public, so generate a long random topic. Offer a minimal-text option (counts only, no titles).
+- Admin page has a Notifications panel: pick mode, show topic to subscribe to, test button.
+- Delivery goes through a small notifier interface so email or webhooks can be added later.
+- Web push from the page is optional later (needs the page installed on the phone, unchecked).
+- ntfy URL, topic and token live in the env file with the other secrets.
+
+## Store agents
+
+**GOG** (`lgogdownloader`, WTFPL, C++): `lgogdownloader --login` once (paste a code; tokens in `galaxy_tokens.json`, keep private). `lgogdownloader --list json` prints a JSON array of owned games: `gamename`, `product_id`, `title`, `icon`, `serials`, `changelog`, `installers`, `extras`, `patches`, `languagepacks`, `dlcs`; each file has name, size, platform, language, version, updated. `--galaxy-show-builds` lists published builds. Key items as `gog:<gamename>`, external id `gog` = `product_id`. Read from source, not yet run against my account.
+
+**First task: test GOG's installer link.** Before writing the GOG downloader, run `tools/gog_probe.py` (read-only; never downloads a whole file, never prints tokens or signed links). It tests the unofficial docs' claim (2016, untested here) that `GET api.gog.com/products/{id}/downlink/installer/{file_id}` returns a secure download link and a checksum link for an offline installer.
+
+1. `pip install requests`. Set `GOG_CLIENT_ID` and `GOG_CLIENT_SECRET` from `gogdl/auth.py` in the `heroic-gogdl` fork. Never commit them.
+2. `python3 gog_probe.py login`: open the printed link, sign in, paste the landing address. Tokens go to a private file under `~/.config/hoard-probe/`.
+3. `python3 gog_probe.py probe --slug <slug>` (for example `knytt_classic`) or `--id <product id>`.
+4. Steps in the output: owned list, slug to id, product info with installers, installer link, 1 KiB Range request, checksum link, old-style `gameDetails` links.
+
+Decision: all of steps 1 to 6 pass with Range 206 -> own Python downloader with resume and checksum. Range returns 200 -> same, restarts on interruption. Step 4 fails but step 7 redirects to a signed link -> build on the old links. Both fail -> wrap `lgogdownloader` for downloads; listing stays own Python. Also record whether file names and sizes match my GOG folders and whether the checksum is an MD5 (helps the Later backup-status feature). `lgogdownloader` is built for Linux (README lists Debian, Ubuntu, Fedora; no Windows instructions seen), which is fine since agents run on the Debian server.
+
+**Epic** (`legendary`, GPL-3.0, Python): `legendary auth` then paste the code with `--code`. `legendary list --json` prints a dump of each game: `app_name`, `app_title`, `asset_infos` (per platform build version, catalog item id, namespace), `metadata`, `dlcs`. `legendary list-files --json` lists a game's files with hashes. Key items as `epic:<app_name>`. Fallback: Playnite's Epic plugin shows the same flow as plain OAuth code exchange (Epic launcher's public client ID, token renewal, library and catalog services). Not yet run against my account; the `metadata` block may carry images and descriptions (unchecked).
+
+**Pinned tools**: `lgogdownloader` and `legendary` run as separate programs, with versions pinned in the container images; update deliberately after reading their change logs. The agents wrap these tools (also for fetch-to-staging); do not copy their code.
+
+**Steam**: a C# console program built on SteamKit2 (LGPL-2.1, used as a library; main branch active, targets .NET 8 and 10, runs on Linux). The Python library ValvePython/`steam` is NOT used: last commit May 2023, treated as unmaintained. Needs SteamKit2 for build changes and DLC; Steam Web API with a key can list owned games.
+
+Reference code for how store libraries are read: Playnite (MIT) and its extensions repo, `source/Libraries/{GogLibrary,EpicLibrary,SteamLibrary}`. The SDK's `GameMetadata` class is a good checklist of fields.
+
+Both store tools use unofficial endpoints and can break; keep each agent a thin script so it is easy to fix.
+
+## Build stages
+
+1. Folders first: folder agent, server, web UI, file lists, streamed zip.
+2. Know what it is: IGDB and GitHub data, covers, duplicate groups, badges.
+3. Store libraries: Steam agent in C#, GOG and Epic agents, store-only items, update events, ntfy notifications (private and public mode).
+4. Music and ROMs: MusicBrainz and ROM sources, manual overrides.
+
+5. Fetch to staging: the job above, once the three store agents work reliably.
+
+Each stage must leave the earlier ones working.
+
+## Open questions
+
+- Fork Gameyfin (Kotlin, Spring Boot, AGPL-3.0) or build the Python server? Current leaning: own Python server.
+- Folder layouts for apps, music and ROMs: need tree views like those for games before stage 4.
+- Staging: size cap, and whether old staged games only trigger a reminder.
+- Can existing LaunchBox and RetroBat metadata on Storage2 be reused?
+- Whether the Epic `metadata` block and the GOG listing are enough, or enrichment must fetch more.
+
+## Later (not in the first stages)
+
+- Backup status: compare a store game's file list with the matching local folder (backed up, partial, outdated, missing DLC). GOG first (real installer files); Epic and Steam need investigation. The scanner should be able to report per-file names and sizes.
+- Price and discount alerts (needs price data).
+- Other categories (books, music, ROMs, apps) and other people's agents.
+- Web push to the phone.
+- A desktop client, notifications first: a small Python GUI (GHAADD style) that polls the events endpoint, shows desktop notifications, keeps an unread count on its tray icon, lists the latest events and opens the game's page on a click. It complements ntfy and does not replace it. Catalog browsing in the client can follow later.
+- Direct GOG zips without staging, if GOG's download links allow it.
+
+## How to work with me
+
+- I am comfortable with Python; my C# is rusty and I have not used Kotlin. Prefer Python and shell for new code; use C# only for the SteamKit2 part.
+- Say plainly when something is read from code or docs but not run or verified.
+- Check external tools' real options before claiming them.
+- Keep each stage small and runnable; do not build later stages early.
+- Never write secrets into files that are committed.

@@ -1,0 +1,3 @@
+# Runtime dependencies. The web framework is not chosen yet (see CLAUDE.md),
+# so only what is needed today is listed. Add server packages with stage 1.
+requests

@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""
+gog_probe.py - read-only probe of GOG's installer download API.
+
+Question it answers: does GET api.gog.com/products/{id}/downlink/installer/{file_id}
+still give a usable download link and a checksum link for an offline installer?
+
+It never downloads a whole file (only the first 1 KiB) and never prints tokens or
+full signed URLs. Your login stays on this machine, in a private file.
+
+Setup (once):
+    pip install requests
+    export GOG_CLIENT_ID=...       # copy both values from gogdl/auth.py in your
+    export GOG_CLIENT_SECRET=...   # heroic-gogdl fork (CLIENT_ID / CLIENT_SECRET)
+
+Use:
+    python3 gog_probe.py login                     # prints a link; sign in; paste the result
+    python3 gog_probe.py probe --slug knytt_classic
+    python3 gog_probe.py probe --id 1234567890     # if you know the product id
+
+Copy the output of "probe" back into the chat; it contains no secrets.
+"""
+import argparse
+import json
+import os
+import re
+import stat
+import sys
+import time
+import urllib.parse
+
+try:
+    import requests
+except ImportError:
+    sys.exit("This script needs 'requests': pip install requests")
+
+TOKEN_FILE = os.path.expanduser("~/.config/hoard-probe/gog_tokens.json")
+REDIRECT = "https://embed.gog.com/on_login_success?origin=client"
+UA = "hoard-probe/0.1"
+
+
+def client_creds():
+    cid = os.environ.get("GOG_CLIENT_ID")
+    sec = os.environ.get("GOG_CLIENT_SECRET")
+    if not cid or not sec:
+        sys.exit("Set GOG_CLIENT_ID and GOG_CLIENT_SECRET first (see the top of this file).")
+    return cid, sec
+
+
+def redact(url):
+    """scheme://host/path only: drops the query string, which holds signatures."""
+    p = urllib.parse.urlsplit(url)
+    return f"{p.scheme}://{p.netloc}{p.path}"
+
+
+def save_tokens(data):
+    os.makedirs(os.path.dirname(TOKEN_FILE), mode=0o700, exist_ok=True)
+    data["loginTime"] = time.time()
+    with open(TOKEN_FILE, "w") as f:
+        json.dump(data, f)
+    os.chmod(TOKEN_FILE, stat.S_IRUSR | stat.S_IWUSR)
+
+
+def token_request(params):
+    r = requests.get("https://auth.gog.com/token", params=params,
+                     headers={"User-Agent": UA}, timeout=20)
+    if not r.ok:
+        sys.exit(f"Token request failed: HTTP {r.status_code}")
+    return r.json()
+
+
+def cmd_login(_args):
+    cid, _ = client_creds()
+    url = ("https://auth.gog.com/auth?" + urllib.parse.urlencode({
+        "client_id": cid, "redirect_uri": REDIRECT,
+        "response_type": "code", "layout": "client2"}))
+    print("1. Open this link in a browser and sign in to GOG:\n")
+    print(url)
+    print("\n2. When you land on a page whose address contains 'code=', copy the")
+    print("   whole address (or just the code) and paste it here.\n")
+    pasted = input("Paste here: ").strip()
+    m = re.search(r"[?&]code=([A-Za-z0-9_\-]+)", pasted)
+    code = m.group(1) if m else pasted
+    cid, sec = client_creds()
+    data = token_request({"client_id": cid, "client_secret": sec,
+                          "grant_type": "authorization_code",
+                          "code": code, "redirect_uri": REDIRECT})
+    save_tokens(data)
+    print("Logged in. Tokens saved to", TOKEN_FILE, "(owner-only).")
+
+
+def get_session():
+    if not os.path.exists(TOKEN_FILE):
+        sys.exit("Not logged in. Run: python3 gog_probe.py login")
+    with open(TOKEN_FILE) as f:
+        tok = json.load(f)
+    if time.time() >= tok["loginTime"] + tok.get("expires_in", 3600) - 60:
+        cid, sec = client_creds()
+        tok = token_request({"client_id": cid, "client_secret": sec,
+                             "grant_type": "refresh_token",
+                             "refresh_token": tok["refresh_token"]})
+        save_tokens(tok)
+    s = requests.Session()
+    s.headers.update({"Authorization": "Bearer " + tok["access_token"],
+                      "User-Agent": UA})
+    return s
+
+
+def step(n, title):
+    print(f"\n[{n}] {title}")
+
+
+def ok(msg):
+    print("    OK   " + msg)
+
+
+def fail(msg):
+    print("    FAIL " + msg)
+
+
+def resolve_slug(s, owned, slug):
+    for i in range(0, len(owned), 50):
+        batch = owned[i:i + 50]
+        r = s.get("https://api.gog.com/products",
+                  params={"ids": ",".join(str(x) for x in batch)}, timeout=30)
+        if not r.ok:
+            fail(f"products?ids= returned HTTP {r.status_code}")
+            return None
+        for p in r.json():
+            if p.get("slug") == slug:
+                return p.get("id")
+    return None
+
+
+def cmd_probe(args):
+    s = get_session()
+
+    step(1, "Owned games: GET embed.gog.com/user/data/games")
+    r = s.get("https://embed.gog.com/user/data/games", timeout=30)
+    if not r.ok:
+        fail(f"HTTP {r.status_code}")
+        return
+    owned = r.json().get("owned", [])
+    ok(f"HTTP 200, {len(owned)} owned product ids")
+
+    pid = args.id
+    if not pid:
+        if not args.slug:
+            sys.exit("Give --slug or --id")
+        step(2, f"Resolve slug '{args.slug}' to a product id (api.gog.com/products?ids=...)")
+        pid = resolve_slug(s, owned, args.slug)
+        if not pid:
+            fail("slug not found among owned games (or the response has no 'slug' field)")
+            return
+        ok(f"product id {pid}")
+
+    step(3, f"Product info with downloads: GET api.gog.com/products/{pid}?expand=downloads")
+    r = s.get(f"https://api.gog.com/products/{pid}", params={"expand": "downloads"}, timeout=30)
+    if not r.ok:
+        fail(f"HTTP {r.status_code}")
+        return
+    prod = r.json()
+    inst = (prod.get("downloads") or {}).get("installers") or []
+    ok(f"title={prod.get('title')!r}, {len(inst)} installer group(s)")
+    file_id = None
+    file_url = None
+    for g in inst[:6]:
+        files = g.get("files") or []
+        print(f"         group id={g.get('id')} os={g.get('os')} lang={g.get('language')} "
+              f"version={g.get('version')} total_size={g.get('total_size')} files={len(files)}")
+        for f in files[:3]:
+            print(f"           file id={f.get('id')} size={f.get('size')} "
+                  f"downlink={redact(f.get('downlink', '')) or '-'}")
+        if not file_id and files:
+            file_id = files[0].get("id")
+            file_url = files[0].get("downlink")
+    if not file_id:
+        fail("no installer file ids found in the response")
+        return
+
+    step(4, "Installer link: GET api.gog.com/products/{id}/downlink/installer/{file_id}")
+    url = file_url or f"https://api.gog.com/products/{pid}/downlink/installer/{file_id}"
+    print("    URL (redacted):", redact(url))
+    r = s.get(url, timeout=30)
+    if not r.ok:
+        fail(f"HTTP {r.status_code}")
+        return
+    try:
+        link = r.json()
+    except ValueError:
+        fail("response is not JSON")
+        return
+    ok(f"HTTP 200, keys={sorted(link.keys())}")
+    dl = link.get("downlink")
+    cs = link.get("checksum")
+    if not dl:
+        fail("no 'downlink' key")
+        return
+    print("    downlink host/path:", redact(dl))
+
+    step(5, "Fetch the first 1 KiB of the installer (Range request, no full download)")
+    r = requests.get(dl, headers={"Range": "bytes=0-1023", "User-Agent": UA},
+                     stream=True, timeout=30)
+    head = r.raw.read(1024, decode_content=False)
+    print(f"    HTTP {r.status_code}, Content-Range={r.headers.get('Content-Range')}, "
+          f"Accept-Ranges={r.headers.get('Accept-Ranges')}, "
+          f"Content-Length={r.headers.get('Content-Length')}, "
+          f"first bytes={head[:2]!r}")
+    r.close()
+    if r.status_code in (200, 206):
+        ok("download link works" + (" and supports Range" if r.status_code == 206 else
+                                     " (Range not honoured, got the whole stream)"))
+    else:
+        fail("download link did not work")
+
+    step(6, "Checksum link")
+    if not cs:
+        fail("no 'checksum' key")
+    else:
+        print("    checksum host/path:", redact(cs))
+        r = requests.get(cs, headers={"User-Agent": UA}, timeout=30)
+        text = r.text[:400].replace("\n", " ")
+        if r.ok:
+            ok(f"HTTP 200, starts with: {text}")
+        else:
+            fail(f"HTTP {r.status_code}")
+
+    step(7, f"Old-style links from gameDetails: GET embed.gog.com/account/gameDetails/{pid}.json")
+    r = s.get(f"https://embed.gog.com/account/gameDetails/{pid}.json", timeout=30)
+    if not r.ok:
+        fail(f"HTTP {r.status_code}")
+        return
+    gd = r.json()
+    manual = None
+    for entry in gd.get("downloads", []):
+        # each entry: [language, {"windows": [ {manualUrl,...} ], ...}]
+        if isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], dict):
+            for plat, items in entry[1].items():
+                for it in items:
+                    manual = manual or it.get("manualUrl")
+                    print(f"         {entry[0]}/{plat}: name={it.get('name')!r} "
+                          f"version={it.get('version')} size={it.get('size')} "
+                          f"manualUrl={it.get('manualUrl')}")
+    ok(f"{len(gd.get('downloads', []))} language group(s), dlcs={len(gd.get('dlcs', []))}")
+    if manual:
+        u = "https://www.gog.com" + manual if manual.startswith("/") else manual
+        r = s.get(u, allow_redirects=False, timeout=30)
+        loc = r.headers.get("Location", "")
+        print(f"    GET {redact(u)} -> HTTP {r.status_code}, Location={redact(loc) if loc else '-'}")
+
+    print("\nDone. Nothing was written except the token file.")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("login")
+    p = sub.add_parser("probe")
+    p.add_argument("--slug")
+    p.add_argument("--id", type=int)
+    args = ap.parse_args()
+    {"login": cmd_login, "probe": cmd_probe}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

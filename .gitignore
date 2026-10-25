@@ -1,0 +1,42 @@
+# Secrets: never commit
+.env
+*.env
+env/
+secrets/
+galaxy_tokens.json
+*.token
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Test and tool caches
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Runtime data (database, cached images, staging)
+data/
+*.sqlite
+*.sqlite3
+*.db
+staging/
+
+# Local editor and Claude settings
+.claude/settings.local.json
+.vscode/*
+!.vscode/settings.json
+.idea/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
