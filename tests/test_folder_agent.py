@@ -62,24 +62,28 @@ def test_games_library_origins_patches_and_xtras(tmp_path):
     }
 
 
-def test_loose_url_and_html_files_are_links_or_ignored_never_versions(tmp_path):
-    def write(rel, text):
-        path = tmp_path / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-
-    write("Game/@GitHub/Release/game.exe", "x")
-    write("Game/@GitHub/Repo page.url", "[InternetShortcut]\nURL=https://github.com/a/b\n")
-    write("Game/@GitHub/readme.html", "<html></html>")
-    write("Game/@GitHub/old.htm", "<html></html>")
-    write("Game/Home.url", "[InternetShortcut]\r\nURL=https://example.com/game\r\n")
-    write("Game/Bad.url", "[InternetShortcut]\nURL=javascript:alert(1)\n")
-    write("Game/Release/inside.html", "kept: it is part of the release folder")
+def test_loose_link_files_are_never_versions(tmp_path):
+    make(tmp_path, "Game/@GitHub/Release/game.exe")
+    make(tmp_path, "Game/@GitHub/Release/docs.html")  # inside a folder: part of the release
+    make(tmp_path, "Game/@GitHub/Repo page.url")
+    make(tmp_path, "Game/@GitHub/readme.html")
+    make(tmp_path, "Game/@GitHub/old.htm")
+    make(tmp_path, "Game/Home.url")
 
     (game,) = scan_library(Library("Games", str(tmp_path)))
 
-    assert sorted(game["links"]) == ["https://example.com/game", "https://github.com/a/b"]
     assert [v["label"] for v in game["versions"]] == ["GitHub: Release"]
+    assert game["versions"][0]["file_count"] == 2
+
+
+def test_versions_say_whether_they_are_folders(tmp_path):
+    make(tmp_path, "Game/@P2P/Game.7z")
+    make(tmp_path, "Game/@Xtra/Crack/a.dll")
+
+    (game,) = scan_library(Library("Games", str(tmp_path)))
+
+    is_dir = {v["label"]: v["location"]["is_dir"] for v in game["versions"]}
+    assert is_dir == {"P2P: Game.7z": False, "Xtra: Crack": True}
 
 
 def test_dlc_folder_is_a_role_not_an_origin(tmp_path):

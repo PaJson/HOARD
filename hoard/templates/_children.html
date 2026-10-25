@@ -1,0 +1,5 @@
+{% from "_row.html" import node %}
+{% for e in entries %}{{ node(version_id, e) }}{% endfor %}
+{% if more %}<p class="note">&hellip; and {{ more }} more not shown</p>{% endif %}
+{% if error %}<p class="note warn">{{ error }}</p>{% endif %}
+{% if not entries and not error %}<p class="note">Empty folder</p>{% endif %}

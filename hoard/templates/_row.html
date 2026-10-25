@@ -1,0 +1,27 @@
+{#- One row of a version list. Folders expand lazily (htmx loads one level when opened). -#}
+{% macro cols(vid, e) -%}
+<span class="name">{{ e.label }}{% if e.path %}<span class="path">{{ e.path }}</span>{% endif %}</span>
+<span class="num files">{{ e.files if e.files is not none else '' }}</span>
+<span class="num">{{ e.size|filesize if e.size is not none else '' }}</span>
+<span class="act">
+  {%- if not e.browsable -%}
+  <button disabled title="Nothing to download from the server for this entry">Download</button>
+  {%- elif e.is_dir -%}
+  <button disabled title="Folder download comes with the zip step">Download</button>
+  {%- else -%}
+  <a class="btn" href="/dl/{{ vid }}/{{ e.rel|urlencode }}">Download</a>
+  {%- endif -%}
+</span>
+{%- endmacro %}
+
+{% macro node(vid, e) -%}
+{% if e.is_dir %}
+<details class="node" hx-get="/v/{{ vid }}/list?path={{ e.rel|urlencode }}"
+         hx-trigger="toggle once" hx-target="find .children" hx-swap="innerHTML">
+  <summary class="vrow">{{ cols(vid, e) }}</summary>
+  <div class="children"><p class="note">Loading&hellip;</p></div>
+</details>
+{% else %}
+<div class="vrow leaf">{{ cols(vid, e) }}</div>
+{% endif %}
+{%- endmacro %}

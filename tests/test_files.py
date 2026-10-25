@@ -1,0 +1,183 @@
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from hoard import db
+from hoard.admin import create_source
+from hoard.main import create_app
+
+
+def write(path, data=b"hello world"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def version(label, path, is_dir, kind="files", role="main"):
+    return {"label": label, "kind": kind, "role": role, "file_count": 1,
+            "location": {"type": "server_path", "path": str(path), "is_dir": is_dir}}
+
+
+@pytest.fixture
+def site(tmp_path):
+    """A release folder with a nested folder, a single-file version and a store entry."""
+    root = tmp_path / "share" / "Game"
+    write(root / "Release" / "a.txt", b"0123456789")
+    write(root / "Release" / "sub" / "b.txt", b"bee")
+    write(root / "Release" / "sub" / "deeper" / "c.txt", b"sea")
+    write(root / "single.zip", b"ZIPDATA")
+    write(tmp_path / "secret.txt", b"top secret")
+
+    path = str(tmp_path / "t.sqlite3")
+    client = TestClient(create_app(path))
+    conn = db.connect(path)
+    sid, token = create_source(conn, "folder", "Local")
+    body = {"generated_at": "2026-10-24T18:00:00Z", "items": [{
+        "key": "g", "category": "games", "title": "Game", "versions": [
+            version("Release", root / "Release", True),
+            version("single.zip", root / "single.zip", False),
+            {"label": "Steam", "kind": "store"}]}]}
+    r = client.put(f"/api/v1/sources/{sid}/snapshot", json=body,
+                   headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    ids = {r["label"]: r["id"] for r in conn.execute("SELECT id, label FROM versions")}
+    item = conn.execute("SELECT id FROM items").fetchone()[0]
+    conn.close()
+    return {"client": client, "ids": ids, "item": item, "tmp": tmp_path, "root": root}
+
+
+def test_list_top_level_folders_first(site):
+    r = site["client"].get(f"/v/{site['ids']['Release']}/list")
+    assert r.status_code == 200
+    html = r.text
+    assert html.index(">sub<") < html.index(">a.txt<")  # folders before files
+    assert f'hx-get="/v/{site["ids"]["Release"]}/list?path=sub"' in html
+    assert f'href="/dl/{site["ids"]["Release"]}/a.txt"' in html
+
+
+def test_list_nested_folder(site):
+    r = site["client"].get(f"/v/{site['ids']['Release']}/list", params={"path": "sub"})
+    assert ">b.txt<" in r.text and ">deeper<" in r.text and ">a.txt<" not in r.text
+    assert f'hx-get="/v/{site["ids"]["Release"]}/list?path=sub/deeper"' in r.text
+    assert "3 B" in r.text
+
+
+def test_list_empty_folder(site):
+    (site["root"] / "Release" / "empty").mkdir()
+    r = site["client"].get(f"/v/{site['ids']['Release']}/list", params={"path": "empty"})
+    assert "Empty folder" in r.text
+
+
+BAD_PATHS = ["..", "../secret.txt", "../../Game/../secret.txt", "sub/../../..", "../../..", "nope",
+             "sub/../../../secret.txt", "..\\secret.txt"]
+
+
+@pytest.mark.parametrize("bad", BAD_PATHS)
+def test_list_refuses_paths_outside_or_missing(site, bad):
+    vid = site["ids"]["Release"]
+    assert site["client"].get(f"/v/{vid}/list", params={"path": bad}).status_code == 404
+
+
+@pytest.mark.parametrize("bad", BAD_PATHS)
+def test_download_refuses_paths_outside_or_missing(site, bad):
+    # Called directly: an HTTP client tidies ".." out of the URL before the server sees it.
+    from fastapi import HTTPException
+
+    from hoard import files
+
+    conn = db.connect(site["client"].app.state.db_path)
+    try:
+        with pytest.raises(HTTPException) as err:
+            files.download(site["ids"]["Release"], bad, conn)
+    finally:
+        conn.close()
+    assert err.value.status_code == 404
+
+
+def test_absolute_path_cannot_escape(site):
+    from fastapi import HTTPException
+
+    from hoard import files
+
+    outside = str(site["tmp"] / "secret.txt").replace("\\", "/")
+    conn = db.connect(site["client"].app.state.db_path)
+    try:
+        with pytest.raises(HTTPException) as err:
+            files.download(site["ids"]["Release"], outside, conn)
+    finally:
+        conn.close()
+    assert err.value.status_code == 404
+
+
+def test_symlink_pointing_outside_is_refused(site):
+    link = site["root"] / "Release" / "evil"
+    try:
+        os.symlink(site["tmp"] / "secret.txt", link)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not available here")
+    vid = site["ids"]["Release"]
+    assert site["client"].get(f"/dl/{vid}/evil").status_code == 404
+    assert ">evil<" not in site["client"].get(f"/v/{vid}/list").text  # not even listed
+
+
+def test_download_file_has_filename_and_content(site):
+    r = site["client"].get(f"/dl/{site['ids']['Release']}/sub/b.txt")
+    assert r.status_code == 200 and r.content == b"bee"
+    assert "attachment" in r.headers["content-disposition"]
+    assert "b.txt" in r.headers["content-disposition"]
+
+
+def test_download_supports_range_requests(site):
+    vid = site["ids"]["Release"]
+    r = site["client"].get(f"/dl/{vid}/a.txt", headers={"Range": "bytes=2-5"})
+    assert r.status_code == 206
+    assert r.content == b"2345"
+    assert r.headers["content-range"] == "bytes 2-5/10"
+    assert site["client"].get(f"/dl/{vid}/a.txt").headers["accept-ranges"] == "bytes"
+
+
+def test_single_file_version_downloads_without_a_path(site):
+    r = site["client"].get(f"/dl/{site['ids']['single.zip']}/")
+    assert r.status_code == 200 and r.content == b"ZIPDATA"
+
+
+def test_folder_download_is_not_available_yet(site):
+    assert site["client"].get(f"/dl/{site['ids']['Release']}/sub").status_code == 501
+
+
+def test_unknown_and_store_versions_are_404(site):
+    c = site["client"]
+    assert c.get("/dl/9999/x").status_code == 404
+    assert c.get("/v/9999/list").status_code == 404
+    assert c.get(f"/dl/{site['ids']['Steam']}/").status_code == 404
+    assert c.get(f"/v/{site['ids']['Steam']}/list").status_code == 404
+
+
+def test_listing_a_file_is_404(site):
+    r = site["client"].get(f"/v/{site['ids']['Release']}/list", params={"path": "a.txt"})
+    assert r.status_code == 404
+
+
+def test_missing_share_shows_a_message_not_an_error(site, monkeypatch):
+    from hoard import files
+
+    def boom(*_a):
+        raise OSError(5, "I/O error")
+
+    monkeypatch.setattr(files, "list_dir", boom)
+    r = site["client"].get(f"/v/{site['ids']['Release']}/list")
+    assert r.status_code == 200 and "Cannot read this folder" in r.text
+
+
+def test_item_page_rows_expand_for_folders_and_link_files(site):
+    html = site["client"].get(f"/games/{site['item']}").text
+    ids = site["ids"]
+    assert f'<details class="node" hx-get="/v/{ids["Release"]}/list?path="' in html
+    assert f'href="/dl/{ids["single.zip"]}/"' in html  # file version: direct link, no expander
+    steam_row = html[html.index(">Steam<"):]
+    assert "Nothing to download from the server" in steam_row
+
+
+def test_htmx_is_served_locally(site):
+    r = site["client"].get("/static/htmx.min.js")
+    assert r.status_code == 200 and b"htmx" in r.content

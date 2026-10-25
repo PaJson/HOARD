@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
 
-from . import db, web
+from . import db, files, web
 from .auth import hash_token
 from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
@@ -23,6 +23,7 @@ def create_app(db_path=None):
     app.state.db_path = db_path
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(web.router)
+    app.include_router(files.router)
 
     @app.get("/api/v1/info")
     def get_info():

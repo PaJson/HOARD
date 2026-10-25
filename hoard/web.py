@@ -149,13 +149,17 @@ def game(request: Request, item_id: int, conn=Depends(get_conn)):
             if r["role"] != role:
                 continue
             location = json.loads(r["location"]) if r["location"] else {}
-            group.append({"label": r["label"], "kind": r["kind"],
-                          "size_bytes": r["size_bytes"], "file_count": r["file_count"],
-                          "path": location.get("path")})
+            # Only a files version with a server path can be opened or downloaded.
+            browsable = r["kind"] == "files" and location.get("type") == "server_path"
+            group.append({"id": r["id"], "label": r["label"], "kind": r["kind"],
+                          "size": r["size_bytes"], "files": r["file_count"], "rel": "",
+                          "path": location.get("path"),
+                          "is_dir": browsable and location.get("is_dir", r["file_count"] != 1),
+                          "browsable": browsable})
         if group:
             sections.append({
                 "title": title, "versions": group,
-                "size": sum(v["size_bytes"] or 0 for v in group),
+                "size": sum(v["size"] or 0 for v in group),
                 # Long sections start collapsed; the game itself is always open.
                 "open": role == "main" or len(group) <= COLLAPSE_OVER,
             })
