@@ -117,7 +117,8 @@ def scan_library(lib: Library):
         main_origins = [
             o for o in origins if ROLE_BY_ORIGIN.get(o, "main") == "main"
         ]
-        subcategory = lib.subcategory or next(iter(main_origins or origins), None)
+        # Patches and extras are not an origin: a game with only those has no sub-category.
+        subcategory = lib.subcategory or next(iter(main_origins), None)
         items.append({
             "key": f"folder:{lib.name}/{game.name}",
             "category": lib.category,

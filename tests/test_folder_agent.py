@@ -60,6 +60,16 @@ def test_games_library_origins_patches_and_xtras(tmp_path):
     }
 
 
+def test_game_with_only_extras_has_no_subcategory(tmp_path):
+    make(tmp_path, "Beyond Shadowgate/@Xtras/Dox/manual.pdf")
+    make(tmp_path, "Beyond Shadowgate/@Xtras/OST/track1.mp3")
+
+    (game,) = scan_library(Library("Games", str(tmp_path)))
+
+    assert game["subcategory"] is None
+    assert {v["role"] for v in game["versions"]} == {"extra"}
+
+
 def test_scene_library_each_release_folder_is_a_version(tmp_path):
     make(tmp_path, "Some Game/Some.Game-CODEX/data.bin", 7)
     make(tmp_path, "Some Game/Some.Game.v1.2-CODEX/data.bin", 9)

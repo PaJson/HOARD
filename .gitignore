@@ -40,3 +40,6 @@ staging/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Local agent config (machine-specific paths)
+agents/*/config.toml
