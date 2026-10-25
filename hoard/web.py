@@ -49,9 +49,14 @@ def home():
     return RedirectResponse("/games")
 
 
+# Roles shown as tags and filters (the game itself is not a tag): role -> (tag, filter label)
+EXTRA_ROLES = {"patch": ("PATCH", "Patches"), "update": ("UPD", "Updates"),
+               "extra": ("EXTRA", "Extras")}
+
+
 @router.get("/games", response_class=HTMLResponse, include_in_schema=False)
-def games(request: Request, source: int | None = None, sub: str | None = None, q: str = "",
-          conn=Depends(get_conn)):
+def games(request: Request, source: int | None = None, sub: str | None = None,
+          has: str | None = None, q: str = "", conn=Depends(get_conn)):
     base = "i.category = 'games' AND i.missing_since IS NULL"
 
     tabs = conn.execute(
@@ -72,26 +77,45 @@ def games(request: Request, source: int | None = None, sub: str | None = None, q
     subs = [r[0] for r in conn.execute(
         f"SELECT DISTINCT i.subcategory FROM items i WHERE {' AND '.join(where)}"
         " AND i.subcategory IS NOT NULL ORDER BY i.subcategory COLLATE NOCASE", params)]
+    present = {r[0] for r in conn.execute(
+        "SELECT DISTINCT v.role FROM versions v JOIN items i ON i.id = v.item_id"
+        f" WHERE {' AND '.join(where)}", params)}
+    has_options = [(role, label) for role, (_tag, label) in EXTRA_ROLES.items()
+                   if role in present]
+
     if sub:
         where.append("i.subcategory = ?")
         params.append(sub)
+    if has in EXTRA_ROLES:
+        where.append("EXISTS (SELECT 1 FROM versions v WHERE v.item_id = i.id AND v.role = ?)")
+        params.append(has)
+    else:
+        has = None
 
-    items = conn.execute(
+    rows = conn.execute(
         "SELECT i.id, i.title, i.subcategory, s.label AS source_label,"
         " s.badge_text, s.badge_color,"
-        " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count"
+        " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
+        " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles"
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {' AND '.join(where)}"
         " ORDER BY i.title COLLATE NOCASE", params).fetchall()
+    items = []
+    for r in rows:
+        roles = set((r["roles"] or "").split(","))
+        items.append({**dict(r),
+                      "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
+                      "no_game": "main" not in roles})
 
     def link(**changes):
         """URL of this page with some filters changed; empty ones are left out."""
-        params = {"source": source, "sub": sub, "q": q.strip() or None, **changes}
+        params = {"source": source, "sub": sub, "has": has, "q": q.strip() or None, **changes}
         query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
         return "/games" + (f"?{query}" if query else "")
 
     return templates.TemplateResponse(request, "games.html", {
         "items": items, "tabs": tabs, "total": total, "subs": subs,
-        "source": source, "sub": sub, "q": q, "link": link,
+        "source": source, "sub": sub, "has": has, "has_options": has_options, "q": q,
+        "link": link,
     })
 
 

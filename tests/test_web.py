@@ -32,7 +32,12 @@ def web(tmp_path):
     beta = item("b", "Beta <script>alert(1)</script>", "Scene")
     put(sid, token, alpha, beta, item("c", "Gone Game"))
     put(sid, token, alpha, beta)  # "Gone Game" is now missing
-    put(sid2, token2, item("z", "Zeta Game"))
+    extras_only = item("e", "Extras Only", None, versions=[
+        {"label": "Xtra: OST", "kind": "files", "role": "extra"}])
+    with_update = item("u", "Updated Game", "P2P", versions=[
+        {"label": "P2P: game.7z", "kind": "files"},
+        {"label": "Update: u1.exe", "kind": "files", "role": "update"}])
+    put(sid2, token2, item("z", "Zeta Game"), extras_only, with_update)
     ids = {r["key"]: r["id"] for r in conn.execute("SELECT id, key FROM items")}
     yield client, ids, sid, sid2
     conn.close()
@@ -64,6 +69,38 @@ def test_filter_by_source_sub_and_search(web):
     assert "Alpha Quest" in gog and "Zeta Game" not in gog
     assert "Alpha Quest" in client.get("/games?q=alph").text
     assert "No games found" in client.get("/games?q=nothing-like-this").text
+
+
+def card(html, title):
+    """The poster block of one game, from its link to the end of its meta line."""
+    start = html.index(f'class="ptitle">{title}')
+    return html[html.rindex('<a class="poster"', 0, start):start]
+
+
+def test_poster_tags_and_no_game_style(web):
+    html = web[0].get("/games").text
+    alpha, extras, updated = (card(html, t) for t in ("Alpha Quest", "Extras Only", "Updated Game"))
+    assert ">EXTRA<" in alpha and "no-game" not in alpha
+    assert ">EXTRA<" in extras and "no-game" in extras
+    assert ">UPD<" in updated and "no-game" not in updated
+    assert "tag" not in card(html, "Zeta Game").replace("ptitle", "")
+
+
+def test_has_filter(web):
+    client = web[0]
+    html = client.get("/games?has=extra").text
+    assert "Alpha Quest" in html and "Extras Only" in html
+    assert "Zeta Game" not in html and "Updated Game" not in html
+    html = client.get("/games?has=update").text
+    assert "Updated Game" in html and "Alpha Quest" not in html
+    assert "Zeta Game" in client.get("/games?has=bogus").text  # unknown value is ignored
+
+
+def test_has_chips_only_list_roles_that_exist(web):
+    html = web[0].get("/games?q=zeta").text
+    assert "Has" not in html.split('class="grid"')[0]
+    html = web[0].get("/games").text
+    assert ">Extras<" in html and ">Updates<" in html and ">Patches<" not in html
 
 
 def test_item_page_shows_sections_sizes_and_paths(web):

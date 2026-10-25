@@ -15,6 +15,7 @@
 <form class="filters" method="get" action="/games">
   {% if source is not none %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
   {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
+  {% if has %}<input type="hidden" name="has" value="{{ has }}">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
 </form>
 
@@ -27,14 +28,28 @@
 </div>
 {% endif %}
 
+{% if has_options %}
+<div class="chips">
+  <span class="chips-label">Has</span>
+  <a href="{{ link(has=none) }}" class="{{ 'on' if not has }}">Anything</a>
+  {% for role, label in has_options %}
+  <a href="{{ link(has=role) }}" class="{{ 'on' if has == role }}">{{ label }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if items %}
 <div class="grid">
   {% for it in items %}
   <a class="poster" href="/games/{{ it.id }}">
-    <div class="cover">
+    <div class="cover{{ ' no-game' if it.no_game }}"
+         {% if it.no_game %}title="No copy of the game itself, only the files listed"{% endif %}>
       <span class="initial">{{ it.title[:1]|upper }}</span>
       {% set b = it.subcategory or it.badge_text %}
       {% if b %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endif %}
+      {% if it.tags %}
+      <span class="tags">{% for t in it.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>
+      {% endif %}
     </div>
     <div class="ptitle">{{ it.title }}</div>
     <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}</div>

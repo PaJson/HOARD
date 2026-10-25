@@ -75,6 +75,13 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
   position: absolute; top: 8px; right: 8px; padding: 1px 8px; border-radius: 4px;
   color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em;
 }
+.chips-label { color: var(--muted); font-size: 13px; align-self: center; margin-right: 2px; }
+.cover.no-game { background: transparent; border-style: dashed; }
+.tags { position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tag {
+  padding: 0 6px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+}
 .ptitle { margin-top: 6px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .pmeta { color: var(--muted); font-size: 12px; }
 
