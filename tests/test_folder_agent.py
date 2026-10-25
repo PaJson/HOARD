@@ -50,7 +50,7 @@ def test_games_library_origins_patches_and_xtras(tmp_path):
     assert list(items) == ["Game A"]  # the empty game is skipped
     game = items["Game A"]
     assert game["subcategory"] == "GitHub"  # first main origin, alphabetical
-    assert game["fields"]["origins"] == ["GitHub", "P2P", "Patches", "Update", "Xtra"]
+    assert game["fields"]["origins"] == ["GitHub", "P2P"]
     got = {v["label"]: (v["role"], v["file_count"]) for v in game["versions"]}
     assert got == {
         "GitHub: GameA-1.2.zip": ("main", 1),
@@ -60,6 +60,20 @@ def test_games_library_origins_patches_and_xtras(tmp_path):
         "Xtra: Dox": ("extra", 1),
         "Xtra: Maps": ("extra", 2),
     }
+
+
+def test_dlc_folder_is_a_role_not_an_origin(tmp_path):
+    make(tmp_path, "The Sims 4/@DLC/dlc-ep05.rar", 30)
+    make(tmp_path, "The Sims 4/@P2P/Sims4.zip", 100)
+    make(tmp_path, "The Sims 4/@Xtra/Crack/a.dll", 1)
+
+    (game,) = scan_library(Library("Games", str(tmp_path)))
+
+    assert game["subcategory"] == "P2P"
+    assert game["fields"]["origins"] == ["P2P"]
+    roles = {v["label"]: v["role"] for v in game["versions"]}
+    assert roles == {"DLC: dlc-ep05.rar": "dlc", "P2P: Sims4.zip": "main",
+                     "Xtra: Crack": "extra"}
 
 
 def test_game_with_only_extras_has_no_subcategory(tmp_path):

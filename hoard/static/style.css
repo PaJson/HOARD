@@ -71,8 +71,12 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
   display: flex; align-items: center; justify-content: center;
 }
 .cover .initial { font-size: 56px; font-weight: 700; color: var(--muted); opacity: .5; }
+.badges {
+  position: absolute; top: 8px; right: 8px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+}
 .badge {
-  position: absolute; top: 8px; right: 8px; padding: 1px 8px; border-radius: 4px;
+  padding: 1px 8px; border-radius: 4px;
   color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em;
 }
 .chips-label { color: var(--muted); font-size: 13px; align-self: center; margin-right: 2px; }

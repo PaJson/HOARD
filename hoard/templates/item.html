@@ -6,8 +6,9 @@
 <div class="item-head">
   <div class="cover large">
     <span class="initial">{{ item.title[:1]|upper }}</span>
-    {% if item.subcategory %}
-    <span class="badge" style="background: {{ badge_color(item.subcategory, none) }}">{{ item.subcategory }}</span>
+    {% set badges = fields.origins or ([item.subcategory] if item.subcategory else []) %}
+    {% if badges %}
+    <span class="badges">{% for b in badges %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
     {% endif %}
   </div>
   <div>

@@ -86,6 +86,24 @@ def test_poster_tags_and_no_game_style(web):
     assert "tag" not in card(html, "Zeta Game").replace("ptitle", "")
 
 
+def test_every_origin_gets_a_badge_and_a_filter_match(web):
+    client = web[0]
+    token = create_source(db.connect(client.app.state.db_path), "folder", "Multi")
+    two = item("m", "Two Origins", "P2P", fields={"origins": ["P2P", "SCS"]},
+               versions=[{"label": "P2P: a", "kind": "files"}, {"label": "SCS: b", "kind": "files"}])
+    r = client.put(f"/api/v1/sources/{token[0]}/snapshot",
+                   json={"generated_at": "2026-10-24T18:00:00Z", "items": [two]},
+                   headers={"Authorization": f"Bearer {token[1]}"})
+    assert r.status_code == 200
+
+    html = client.get("/games").text
+    block = card(html, "Two Origins")
+    assert ">P2P<" in block and ">SCS<" in block
+    assert ">SCS<" in html.split('class="grid"')[0]  # chip exists for the second origin
+    assert "Two Origins" in client.get("/games?sub=SCS").text
+    assert "Alpha Quest" not in client.get("/games?sub=SCS").text
+
+
 def test_has_filter(web):
     client = web[0]
     html = client.get("/games?has=extra").text

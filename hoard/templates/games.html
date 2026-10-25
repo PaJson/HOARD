@@ -45,8 +45,9 @@
     <div class="cover{{ ' no-game' if it.no_game }}"
          {% if it.no_game %}title="No copy of the game itself, only the files listed"{% endif %}>
       <span class="initial">{{ it.title[:1]|upper }}</span>
-      {% set b = it.subcategory or it.badge_text %}
-      {% if b %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endif %}
+      {% if it.badges %}
+      <span class="badges">{% for b in it.badges %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
+      {% endif %}
       {% if it.tags %}
       <span class="tags">{% for t in it.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>
       {% endif %}

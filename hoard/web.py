@@ -19,6 +19,7 @@ ROLE_SECTIONS = [
     ("main", "Game"),
     ("patch", "Patches"),
     ("update", "Updates"),
+    ("dlc", "DLC"),
     ("extra", "Extras"),
 ]
 
@@ -51,7 +52,10 @@ def home():
 
 # Roles shown as tags and filters (the game itself is not a tag): role -> (tag, filter label)
 EXTRA_ROLES = {"patch": ("PATCH", "Patches"), "update": ("UPD", "Updates"),
-               "extra": ("EXTRA", "Extras")}
+               "dlc": ("DLC", "DLC"), "extra": ("EXTRA", "Extras")}
+
+# A game's origins live in fields.origins; the single subcategory column is the first one.
+ORIGIN_SQL = "SELECT value FROM json_each(i.fields, '$.origins')"
 
 
 @router.get("/games", response_class=HTMLResponse, include_in_schema=False)
@@ -74,9 +78,11 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         where.append("i.title LIKE ?")
         params.append(f"%{q.strip()}%")
 
+    clause = " AND ".join(where)
     subs = [r[0] for r in conn.execute(
-        f"SELECT DISTINCT i.subcategory FROM items i WHERE {' AND '.join(where)}"
-        " AND i.subcategory IS NOT NULL ORDER BY i.subcategory COLLATE NOCASE", params)]
+        f"SELECT DISTINCT s FROM (SELECT i.subcategory AS s FROM items i WHERE {clause}"
+        f" UNION SELECT je.value FROM items i, json_each(i.fields, '$.origins') je"
+        f" WHERE {clause}) WHERE s IS NOT NULL ORDER BY s COLLATE NOCASE", params + params)]
     present = {r[0] for r in conn.execute(
         "SELECT DISTINCT v.role FROM versions v JOIN items i ON i.id = v.item_id"
         f" WHERE {' AND '.join(where)}", params)}
@@ -84,8 +90,8 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
                    if role in present]
 
     if sub:
-        where.append("i.subcategory = ?")
-        params.append(sub)
+        where.append(f"(i.subcategory = ? OR ? IN ({ORIGIN_SQL}))")
+        params += [sub, sub]
     if has in EXTRA_ROLES:
         where.append("EXISTS (SELECT 1 FROM versions v WHERE v.item_id = i.id AND v.role = ?)")
         params.append(has)
@@ -93,7 +99,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         has = None
 
     rows = conn.execute(
-        "SELECT i.id, i.title, i.subcategory, s.label AS source_label,"
+        "SELECT i.id, i.title, i.subcategory, i.fields, s.label AS source_label,"
         " s.badge_text, s.badge_color,"
         " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
         " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles"
@@ -102,7 +108,9 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
     items = []
     for r in rows:
         roles = set((r["roles"] or "").split(","))
+        origins = json.loads(r["fields"]).get("origins") or [r["subcategory"] or r["badge_text"]]
         items.append({**dict(r),
+                      "badges": [o for o in origins if o],
                       "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
                       "no_game": "main" not in roles})
 

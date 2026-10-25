@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 # @ folders that hold something other than the game itself.
-ROLE_BY_ORIGIN = {"Patches": "patch", "Update": "update", "Xtra": "extra"}
+ROLE_BY_ORIGIN = {"Patches": "patch", "Update": "update", "DLC": "dlc", "Xtra": "extra"}
 
 
 class ScanError(Exception):
@@ -84,7 +84,8 @@ def _scan_at_folders(lib, game):
             version = _version(label, entry.path, role)
             if version["file_count"]:
                 versions.append(version)
-                if origin not in origins:
+                # Only folders holding the game itself count as an origin.
+                if role == "main" and origin not in origins:
                     origins.append(origin)
     return versions, {"origins": origins}
 
@@ -113,12 +114,9 @@ def scan_library(lib: Library):
         versions, fields = scan(lib, game)
         if not versions:
             continue
-        origins = fields.get("origins", [])
-        main_origins = [
-            o for o in origins if ROLE_BY_ORIGIN.get(o, "main") == "main"
-        ]
-        # Patches and extras are not an origin: a game with only those has no sub-category.
-        subcategory = lib.subcategory or next(iter(main_origins), None)
+        # Patches, updates, DLC and extras are not an origin: a game with only those has no
+        # sub-category. With several origins the first (alphabetical) is the sub-category.
+        subcategory = lib.subcategory or next(iter(fields.get("origins", [])), None)
         items.append({
             "key": f"folder:{lib.name}/{game.name}",
             "category": lib.category,
