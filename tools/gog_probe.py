@@ -10,8 +10,9 @@ full signed URLs. Your login stays on this machine, in a private file.
 
 Setup (once):
     pip install requests
-    export GOG_CLIENT_ID=...       # copy both values from gogdl/auth.py in your
-    export GOG_CLIENT_SECRET=...   # heroic-gogdl fork (CLIENT_ID / CLIENT_SECRET)
+    copy .env.example to .env (repo root) and fill in GOG_CLIENT_ID and
+    GOG_CLIENT_SECRET from gogdl/auth.py in your heroic-gogdl fork.
+    Real environment variables take precedence over .env.
 
 Use:
     python3 gog_probe.py login                     # prints a link; sign in; paste the result
@@ -39,18 +40,45 @@ REDIRECT = "https://embed.gog.com/on_login_success?origin=client"
 UA = "hoard-probe/0.1"
 
 
+def load_dotenv():
+    """Read KEY=VALUE lines from .env (current folder, then repo root) into os.environ.
+
+    Existing environment variables are not overwritten.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    for folder in (os.getcwd(), os.path.dirname(here)):
+        path = os.path.join(folder, ".env")
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                value = value.strip().strip("'\"")
+                os.environ.setdefault(key.strip(), value)
+        return
+
+
 def client_creds():
+    load_dotenv()
     cid = os.environ.get("GOG_CLIENT_ID")
     sec = os.environ.get("GOG_CLIENT_SECRET")
     if not cid or not sec:
-        sys.exit("Set GOG_CLIENT_ID and GOG_CLIENT_SECRET first (see the top of this file).")
+        sys.exit("Set GOG_CLIENT_ID and GOG_CLIENT_SECRET in .env (see .env.example).")
     return cid, sec
 
 
 def redact(url):
-    """scheme://host/path only: drops the query string, which holds signatures."""
+    """scheme://host/path only: drops the query string, which holds signatures.
+
+    GOG's CDN also puts its signature in the path ("/token=...~token=.../"), so that
+    segment is replaced too.
+    """
     p = urllib.parse.urlsplit(url)
-    return f"{p.scheme}://{p.netloc}{p.path}"
+    path = re.sub(r"/token=[^/]*", "/token=<redacted>", p.path)
+    return f"{p.scheme}://{p.netloc}{path}"
 
 
 def save_tokens(data):
