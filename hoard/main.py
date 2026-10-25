@@ -1,5 +1,6 @@
 """FastAPI app: the versioned agent API and the web pages."""
 import os
+import sqlite3
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -14,7 +15,7 @@ from .schemas import SnapshotIn, SnapshotResult
 from .snapshot import apply_snapshot
 
 
-def create_app(db_path=None):
+def create_app(db_path: str | None = None) -> FastAPI:
     """Build the app: database, static files, web pages, file downloads and the agent API."""
     db_path = db_path or os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH)
     db.init_db(db_path)
@@ -27,13 +28,13 @@ def create_app(db_path=None):
     app.include_router(files.router)
 
     @app.get("/api/v1/info")
-    def get_info():
+    def get_info() -> dict[str, str]:
         """Return the app name, version and API version."""
         return {"name": app_info.APP_NAME, "version": app_info.__version__,
                 "api": app_info.API_VERSION}
 
     def source_from_token(source_id: int, authorization: str = Header(default=""),
-                          conn=Depends(get_conn)):
+                          conn: sqlite3.Connection = Depends(get_conn)) -> int:
         """The bearer token must belong to the source named in the URL."""
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token:
@@ -49,12 +50,13 @@ def create_app(db_path=None):
 
     @app.put("/api/v1/sources/{source_id}/snapshot", response_model=SnapshotResult)
     def put_snapshot(snap: SnapshotIn, source_id: int = Depends(source_from_token),
-                     conn=Depends(get_conn)):
+                     conn: sqlite3.Connection = Depends(get_conn)) -> SnapshotResult:
         """Replace the calling source's items with the posted snapshot."""
         return apply_snapshot(conn, source_id, snap)
 
     @app.post("/api/v1/sources/{source_id}/heartbeat", status_code=204)
-    def post_heartbeat(source_id: int = Depends(source_from_token), conn=Depends(get_conn)):
+    def post_heartbeat(source_id: int = Depends(source_from_token),
+                       conn: sqlite3.Connection = Depends(get_conn)) -> None:
         """Record that the agent is alive without changing any data."""
         with conn:
             conn.execute(
@@ -65,6 +67,6 @@ def create_app(db_path=None):
     return app
 
 
-def app():
+def app() -> FastAPI:
     """Factory entry point: uvicorn hoard.main:app --factory"""
     return create_app()

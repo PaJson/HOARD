@@ -20,7 +20,7 @@ Use --drop KEY (repeatable) to leave items out and see them marked missing.
 """
 
 
-def main():
+def main() -> None:
     """Read a snapshot file and PUT it to the server, optionally dropping items."""
     ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

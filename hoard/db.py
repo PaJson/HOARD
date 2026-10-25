@@ -55,12 +55,12 @@ CREATE INDEX IF NOT EXISTS idx_versions_item ON versions(item_id);
 """
 
 
-def utcnow_iso(now=None):
+def utcnow_iso(now: datetime | None = None) -> str:
     """Format a time (default: now) as UTC text like 2026-10-25T18:00:00Z."""
     return (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def connect(path):
+def connect(path: str) -> sqlite3.Connection:
     """Open the database with rows addressable by name and foreign keys on."""
     if path != ":memory:":
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -70,7 +70,7 @@ def connect(path):
     return conn
 
 
-def init_db(path):
+def init_db(path: str) -> None:
     """Create the tables if missing; use write-ahead logging for file databases."""
     conn = connect(path)
     conn.executescript(SCHEMA)

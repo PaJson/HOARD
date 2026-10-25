@@ -9,11 +9,12 @@ import json
 import os
 import sys
 import tomllib
+from typing import Any
 
 from .scanner import Library, ScanError, build_snapshot
 
 
-def load_dotenv(path=".env"):
+def load_dotenv(path: str = ".env") -> None:
     """Read KEY=VALUE lines from a .env file into the environment, keeping set variables."""
     if not os.path.isfile(path):
         return
@@ -25,7 +26,7 @@ def load_dotenv(path=".env"):
                 os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
-def load_config(path):
+def load_config(path: str) -> tuple[dict[str, Any], list[Library]]:
     """Load the TOML config and build the Library list; exit if it has no libraries."""
     with open(path, "rb") as f:
         cfg = tomllib.load(f)
@@ -35,7 +36,7 @@ def load_config(path):
     return cfg, libraries
 
 
-def print_summary(snapshot):
+def print_summary(snapshot: dict[str, Any]) -> None:
     """Print each scanned game with its versions, roles, file counts and sizes."""
     for item in snapshot["items"]:
         print(f"{item['subcategory'] or '-':10} {item['title']}")
@@ -45,7 +46,7 @@ def print_summary(snapshot):
     print(f"\n{len(snapshot['items'])} items")
 
 
-def main():
+def main() -> None:
     """Scan the libraries, then print the result (--dry-run) or PUT the snapshot to the server.
 
     Nothing is sent when any library cannot be read.

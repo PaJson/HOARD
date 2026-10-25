@@ -5,7 +5,9 @@ download of "the whole version" is just the shortest path. No path may leave the
 """
 import json
 import os
+import sqlite3
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
@@ -18,7 +20,7 @@ router = APIRouter()
 MAX_ENTRIES = 2000
 
 
-def version_root(conn, version_id):
+def version_root(conn: sqlite3.Connection, version_id: int) -> str:
     """Return the file or folder path behind a downloadable version, or raise 404."""
     row = conn.execute("SELECT kind, location FROM versions WHERE id = ?",
                        (version_id,)).fetchone()
@@ -30,7 +32,7 @@ def version_root(conn, version_id):
     return location["path"]
 
 
-def resolve_inside(root, rel):
+def resolve_inside(root: str, rel: str) -> Path:
     """The real path of `rel` below `root`, or 404 if it does not exist or escapes the root.
 
     The root and the target are both fully resolved (symlinks followed) before comparing,
@@ -46,7 +48,7 @@ def resolve_inside(root, rel):
     return target
 
 
-def list_dir(directory, rel):
+def list_dir(directory: Path, rel: str) -> list[dict[str, Any]]:
     """Folders first, then files, by name. Symlinks are skipped."""
     entries = []
     with os.scandir(directory) as it:
@@ -64,7 +66,8 @@ def list_dir(directory, rel):
 
 
 @router.get("/v/{version_id}/list", response_class=HTMLResponse, include_in_schema=False)
-def list_version(request: Request, version_id: int, path: str = "", conn=Depends(get_conn)):
+def list_version(request: Request, version_id: int, path: str = "",
+                 conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """One folder level of a version, as rows for the item page."""
     target = resolve_inside(version_root(conn, version_id), path)
     ctx = {"version_id": version_id, "entries": [], "more": 0, "error": None}
@@ -82,7 +85,8 @@ def list_version(request: Request, version_id: int, path: str = "", conn=Depends
 
 
 @router.get("/dl/{version_id}/{path:path}", include_in_schema=False)
-def download(version_id: int, path: str = "", conn=Depends(get_conn)):
+def download(version_id: int, path: str = "",
+             conn: sqlite3.Connection = Depends(get_conn)) -> FileResponse:
     """A single file, with HTTP range support. Folders come with the zip step."""
     target = resolve_inside(version_root(conn, version_id), path)
     if target.is_dir():

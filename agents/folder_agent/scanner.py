@@ -15,6 +15,7 @@ old catalog. The two folder layouts and the link-file rule are described just be
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any, NoReturn
 
 # @ folders that hold something other than the game itself.
 ROLE_BY_ORIGIN = {"Patches": "patch", "Update": "update", "DLC": "dlc", "Xtra": "extra"}
@@ -37,12 +38,12 @@ class Library:
     bundle: list[str] = field(default_factory=list)
 
 
-def _raise(err):
+def _raise(err: OSError) -> NoReturn:
     """Turn an os.walk error into a ScanError (os.walk ignores errors unless told)."""
     raise ScanError(f"Cannot read {err.filename}: {err.strerror}")
 
 
-def tree_stats(path):
+def tree_stats(path: str) -> tuple[int, int, float | None]:
     """(total bytes, file count, newest file mtime or None) of a file or a folder tree.
     Symlinks are not followed."""
     try:
@@ -62,14 +63,14 @@ def tree_stats(path):
         raise ScanError(f"Cannot read {path}: {e.strerror}") from e
 
 
-def _iso(timestamp):
+def _iso(timestamp: float | None) -> str | None:
     """Format a timestamp as UTC text like 2026-10-25T18:00:00Z, or None."""
     if timestamp is None:
         return None
     return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _created(path):
+def _created(path: str) -> float | None:
     """When the entry itself was created on its disk, where the platform tells us
     (Windows does; a Linux mount of a share may not)."""
     try:
@@ -78,7 +79,7 @@ def _created(path):
         raise ScanError(f"Cannot read {path}: {e.strerror}") from e
 
 
-def _listdir(path):
+def _listdir(path: str) -> list[os.DirEntry[str]]:
     """Return the entries of a folder sorted by name, or raise ScanError."""
     try:
         with os.scandir(path) as it:
@@ -87,12 +88,12 @@ def _listdir(path):
         raise ScanError(f"Cannot read {path}: {e.strerror}") from e
 
 
-def _loose_file(entry):
+def _loose_file(entry: os.DirEntry[str]) -> bool:
     """True for a loose shortcut or web page: a link file, never a download."""
     return entry.name.lower().endswith(LOOSE_SUFFIXES) and entry.is_file()
 
 
-def _version(label, path, role="main"):
+def _version(label: str, path: str, role: str = "main") -> dict[str, Any]:
     """Build one snapshot version for a file or folder, with size, count and dates."""
     size, count, newest = tree_stats(path)
     return {
@@ -108,7 +109,8 @@ def _version(label, path, role="main"):
     }
 
 
-def _scan_at_folders(lib, game):
+def _scan_at_folders(lib: Library,
+                     game: os.DirEntry[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Scan <game>/@Origin/<entry> into versions and the list of main origins."""
     versions, origins = [], []
     for at in _listdir(game.path):
@@ -130,7 +132,8 @@ def _scan_at_folders(lib, game):
     return versions, {"origins": origins}
 
 
-def _scan_children(lib, game):
+def _scan_children(lib: Library,
+                   game: os.DirEntry[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Scan <game>/<release> folders into versions (the Scene layout)."""
     versions = []
     for child in _listdir(game.path):
@@ -141,7 +144,7 @@ def _scan_children(lib, game):
     return versions, {}
 
 
-def scan_library(lib: Library):
+def scan_library(lib: Library) -> list[dict[str, Any]]:
     """Scan one library into snapshot items; raise ScanError if it cannot be read."""
     if not os.path.isdir(lib.path):
         raise ScanError(f"Library folder not found: {lib.path}")
@@ -170,7 +173,7 @@ def scan_library(lib: Library):
     return items
 
 
-def build_snapshot(libraries, now=None):
+def build_snapshot(libraries: list[Library], now: datetime | None = None) -> dict[str, Any]:
     """Scan all libraries into one snapshot dict."""
     items = []
     for lib in libraries:
