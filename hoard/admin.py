@@ -2,6 +2,7 @@
 import argparse
 import os
 import sqlite3
+from contextlib import closing
 
 from . import db
 from .auth import hash_token, new_token
@@ -45,14 +46,16 @@ def main() -> None:
     args = ap.parse_args()
 
     db.init_db(args.db)
-    conn = db.connect(args.db)
-    if args.cmd == "create-source":
-        sid, token = create_source(conn, args.kind, args.label, args.badge_text,
-                                   args.badge_color, args.root_path)
-        print(f"Source {sid} created. Token (shown once, store it safely):\n{token}")
-    else:
-        for r in conn.execute("SELECT id, kind, label, last_snapshot_at FROM sources"):
-            print(f"{r['id']}\t{r['kind']}\t{r['label']}\tlast snapshot: {r['last_snapshot_at']}")
+    # closing() because sqlite3's own `with` only ends the transaction and leaves the file open
+    with closing(db.connect(args.db)) as conn:
+        if args.cmd == "create-source":
+            sid, token = create_source(conn, args.kind, args.label, args.badge_text,
+                                       args.badge_color, args.root_path)
+            print(f"Source {sid} created. Token (shown once, store it safely):\n{token}")
+        else:
+            for r in conn.execute("SELECT id, kind, label, last_snapshot_at FROM sources"):
+                print(f"{r['id']}\t{r['kind']}\t{r['label']}\t"
+                      f"last snapshot: {r['last_snapshot_at']}")
 
 
 if __name__ == "__main__":
