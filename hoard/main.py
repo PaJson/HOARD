@@ -1,12 +1,15 @@
-"""FastAPI app: the versioned agent API."""
+"""FastAPI app: the versioned agent API and the web pages."""
 import os
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
 
-from . import db
+from . import db, web
 from .auth import hash_token
+from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
 from .snapshot import apply_snapshot
 
@@ -18,18 +21,13 @@ def create_app(db_path=None):
     app = FastAPI(title=app_info.APP_NAME, version=app_info.__version__,
                   description=app_info.APP_TAGLINE)
     app.state.db_path = db_path
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+    app.include_router(web.router)
 
     @app.get("/api/v1/info")
     def get_info():
         return {"name": app_info.APP_NAME, "version": app_info.__version__,
                 "api": app_info.API_VERSION}
-
-    def get_conn(request: Request):
-        conn = db.connect(request.app.state.db_path)
-        try:
-            yield conn
-        finally:
-            conn.close()
 
     def source_from_token(source_id: int, authorization: str = Header(default=""),
                           conn=Depends(get_conn)):

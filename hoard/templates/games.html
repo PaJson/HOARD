@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Games &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block content %}
+<h1>Games</h1>
+
+<nav class="tabs">
+  <a href="{{ link(source=none, sub=none) }}"
+     class="{{ 'on' if source is none }}">All <span>{{ total }}</span></a>
+  {% for t in tabs %}
+  <a href="{{ link(source=t.id, sub=none) }}"
+     class="{{ 'on' if source == t.id }}">{{ t.label }} <span>{{ t.n }}</span></a>
+  {% endfor %}
+</nav>
+
+<form class="filters" method="get" action="/games">
+  {% if source is not none %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
+  {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
+</form>
+
+{% if subs %}
+<div class="chips">
+  <a href="{{ link(sub=none) }}" class="{{ 'on' if not sub }}">Any origin</a>
+  {% for s in subs %}
+  <a href="{{ link(sub=s) }}" class="{{ 'on' if sub == s }}">{{ s }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if items %}
+<div class="grid">
+  {% for it in items %}
+  <a class="poster" href="/games/{{ it.id }}">
+    <div class="cover">
+      <span class="initial">{{ it.title[:1]|upper }}</span>
+      {% set b = it.subcategory or it.badge_text %}
+      {% if b %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endif %}
+    </div>
+    <div class="ptitle">{{ it.title }}</div>
+    <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}</div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">No games found.</p>
+{% endif %}
+{% endblock %}

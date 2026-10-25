@@ -1,0 +1,96 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from hoard import db
+from hoard.admin import create_source
+from hoard.main import create_app
+from hoard.web import filesize
+
+
+def item(key, title, sub="P2P", **kw):
+    return {"key": key, "category": "games", "subcategory": sub, "title": title, **kw}
+
+
+@pytest.fixture
+def web(tmp_path):
+    path = str(tmp_path / "t.sqlite3")
+    client = TestClient(create_app(path))
+    conn = db.connect(path)
+    sid, token = create_source(conn, "folder", "Local")
+    sid2, token2 = create_source(conn, "folder", "Other")
+
+    def put(source, token_, *items):
+        r = client.put(f"/api/v1/sources/{source}/snapshot",
+                       json={"generated_at": "2026-10-24T18:00:00Z", "items": list(items)},
+                       headers={"Authorization": f"Bearer {token_}"})
+        assert r.status_code == 200
+
+    alpha = item("a", "Alpha Quest", "GOG", fields={"origins": ["GOG", "Xtra"]}, versions=[
+        {"label": "GOG", "kind": "files", "size_bytes": 3 * 1024**3, "file_count": 5,
+         "location": {"type": "server_path", "path": "/srv/x/@GOG"}},
+        {"label": "Xtra: Dox", "kind": "files", "role": "extra", "size_bytes": 2048}])
+    beta = item("b", "Beta <script>alert(1)</script>", "Scene")
+    put(sid, token, alpha, beta, item("c", "Gone Game"))
+    put(sid, token, alpha, beta)  # "Gone Game" is now missing
+    put(sid2, token2, item("z", "Zeta Game"))
+    ids = {r["key"]: r["id"] for r in conn.execute("SELECT id, key FROM items")}
+    yield client, ids, sid, sid2
+    conn.close()
+
+
+def test_home_redirects_to_games(web):
+    r = web[0].get("/", follow_redirects=False)
+    assert r.status_code in (302, 307) and r.headers["location"] == "/games"
+
+
+def test_games_page_lists_items_and_hides_missing(web):
+    html = web[0].get("/games").text
+    assert "Alpha Quest" in html and "Zeta Game" in html
+    assert "Gone Game" not in html
+
+
+def test_titles_are_escaped(web):
+    html = web[0].get("/games").text
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;" in html
+
+
+def test_filter_by_source_sub_and_search(web):
+    client, _, sid, sid2 = web
+    assert "Zeta Game" not in client.get(f"/games?source={sid}").text
+    only = client.get(f"/games?source={sid2}").text
+    assert "Zeta Game" in only and "Alpha Quest" not in only
+    gog = client.get("/games?sub=GOG").text
+    assert "Alpha Quest" in gog and "Zeta Game" not in gog
+    assert "Alpha Quest" in client.get("/games?q=alph").text
+    assert "No games found" in client.get("/games?q=nothing-like-this").text
+
+
+def test_item_page_shows_sections_sizes_and_paths(web):
+    client, ids, _, _ = web
+    html = client.get(f"/games/{ids['a']}").text
+    assert "Alpha Quest" in html
+    assert "<h2>Game</h2>" in html and "<h2>Extras</h2>" in html
+    assert "3.00 GiB" in html and "2.00 KiB" in html
+    assert "/srv/x/@GOG" in html
+    assert "Origins: GOG, Xtra" in html
+
+
+def test_missing_item_page_404(web):
+    assert web[0].get("/games/99999").status_code == 404
+
+
+def test_item_without_versions(web):
+    client, ids, _, _ = web
+    assert "No downloads for this game" in client.get(f"/games/{ids['b']}").text
+
+
+def test_static_css_served(web):
+    assert web[0].get("/static/style.css").status_code == 200
+
+
+def test_filesize():
+    assert filesize(None) == "-"
+    assert filesize(512) == "512 B"
+    assert filesize(1536) == "1.50 KiB"
+    assert filesize(5 * 1024**3) == "5.00 GiB"

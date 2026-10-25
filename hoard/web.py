@@ -1,0 +1,126 @@
+"""Server-rendered pages."""
+import json
+import zlib
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from modules import app_info
+
+from .deps import get_conn
+
+router = APIRouter()
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+ROLE_SECTIONS = [
+    ("main", "Game"),
+    ("patch", "Patches"),
+    ("update", "Updates"),
+    ("extra", "Extras"),
+]
+
+
+def filesize(num):
+    if num is None:
+        return "-"
+    num = float(num)
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if num < 1024 or unit == "GiB":
+            return f"{num:.0f} {unit}" if unit == "B" else f"{num:.2f} {unit}"
+        num /= 1024
+
+
+def badge_color(text, source_color=None):
+    """The source's own colour if it has one, otherwise a stable colour from the text."""
+    if source_color:
+        return source_color
+    return f"hsl({zlib.crc32((text or '').encode()) % 360} 55% 38%)"
+
+
+templates.env.filters["filesize"] = filesize
+templates.env.globals.update(badge_color=badge_color, app_info=app_info)
+
+
+@router.get("/", include_in_schema=False)
+def home():
+    return RedirectResponse("/games")
+
+
+@router.get("/games", response_class=HTMLResponse, include_in_schema=False)
+def games(request: Request, source: int | None = None, sub: str | None = None, q: str = "",
+          conn=Depends(get_conn)):
+    base = "i.category = 'games' AND i.missing_since IS NULL"
+
+    tabs = conn.execute(
+        f"SELECT s.id, s.label, COUNT(i.id) AS n FROM sources s"
+        f" LEFT JOIN items i ON i.source_id = s.id AND {base}"
+        " GROUP BY s.id ORDER BY s.label COLLATE NOCASE"
+    ).fetchall()
+    total = sum(t["n"] for t in tabs)
+
+    where, params = [base], []
+    if source is not None:
+        where.append("i.source_id = ?")
+        params.append(source)
+    if q.strip():
+        where.append("i.title LIKE ?")
+        params.append(f"%{q.strip()}%")
+
+    subs = [r[0] for r in conn.execute(
+        f"SELECT DISTINCT i.subcategory FROM items i WHERE {' AND '.join(where)}"
+        " AND i.subcategory IS NOT NULL ORDER BY i.subcategory COLLATE NOCASE", params)]
+    if sub:
+        where.append("i.subcategory = ?")
+        params.append(sub)
+
+    items = conn.execute(
+        "SELECT i.id, i.title, i.subcategory, s.label AS source_label,"
+        " s.badge_text, s.badge_color,"
+        " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count"
+        f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {' AND '.join(where)}"
+        " ORDER BY i.title COLLATE NOCASE", params).fetchall()
+
+    def link(**changes):
+        """URL of this page with some filters changed; empty ones are left out."""
+        params = {"source": source, "sub": sub, "q": q.strip() or None, **changes}
+        query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
+        return "/games" + (f"?{query}" if query else "")
+
+    return templates.TemplateResponse(request, "games.html", {
+        "items": items, "tabs": tabs, "total": total, "subs": subs,
+        "source": source, "sub": sub, "q": q, "link": link,
+    })
+
+
+@router.get("/games/{item_id}", response_class=HTMLResponse, include_in_schema=False)
+def game(request: Request, item_id: int, conn=Depends(get_conn)):
+    item = conn.execute(
+        "SELECT i.*, s.label AS source_label, s.badge_color FROM items i"
+        " JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.category = 'games'",
+        (item_id,)).fetchone()
+    if item is None:
+        raise HTTPException(404, "Game not found")
+
+    rows = conn.execute(
+        "SELECT * FROM versions WHERE item_id = ? ORDER BY label COLLATE NOCASE",
+        (item_id,)).fetchall()
+    sections = []
+    for role, title in ROLE_SECTIONS:
+        group = []
+        for r in rows:
+            if r["role"] != role:
+                continue
+            location = json.loads(r["location"]) if r["location"] else {}
+            group.append({"label": r["label"], "kind": r["kind"],
+                          "size_bytes": r["size_bytes"], "file_count": r["file_count"],
+                          "path": location.get("path")})
+        if group:
+            sections.append((title, group))
+
+    return templates.TemplateResponse(request, "item.html", {
+        "item": item, "fields": json.loads(item["fields"]), "sections": sections,
+        "missing": item["missing_since"],
+    })

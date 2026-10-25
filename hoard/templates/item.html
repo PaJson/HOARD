@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }} &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/games">Games</a> &rsaquo; {{ item.title }}</p>
+
+<div class="item-head">
+  <div class="cover large">
+    <span class="initial">{{ item.title[:1]|upper }}</span>
+    {% if item.subcategory %}
+    <span class="badge" style="background: {{ badge_color(item.subcategory, none) }}">{{ item.subcategory }}</span>
+    {% endif %}
+  </div>
+  <div>
+    <h1>{{ item.title }}</h1>
+    <p class="meta">
+      Source: {{ item.source_label }}
+      {% if fields.origins %}&middot; Origins: {{ fields.origins|join(", ") }}{% endif %}
+    </p>
+    {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
+    {% if item.description %}<p>{{ item.description }}</p>{% endif %}
+  </div>
+</div>
+
+{% for title, versions in sections %}
+<section class="versions">
+  <h2>{{ title }}</h2>
+  <table>
+    <thead><tr><th>Name</th><th class="num">Files</th><th class="num">Size</th><th></th></tr></thead>
+    <tbody>
+    {% for v in versions %}
+      <tr>
+        <td>{{ v.label }}{% if v.path %}<div class="path">{{ v.path }}</div>{% endif %}</td>
+        <td class="num">{{ v.file_count if v.file_count is not none else '-' }}</td>
+        <td class="num">{{ v.size_bytes|filesize }}</td>
+        <td class="act"><button disabled title="Downloads come in a later step">Download</button></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<p class="empty">No downloads for this game.</p>
+{% endfor %}
+{% endblock %}

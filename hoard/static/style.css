@@ -1,0 +1,108 @@
+:root {
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --text: #1c1f24;
+  --muted: #6a717c;
+  --line: #dde0e5;
+  --accent: #2f6fed;
+  --warn: #9a5b00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a;
+    --panel: #1d2026;
+    --text: #e6e8eb;
+    --muted: #9aa1ac;
+    --line: #2d323a;
+    --accent: #6c9bff;
+    --warn: #e0a84a;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+.top { display: flex; align-items: center; gap: 24px; height: 56px; }
+.brand { font-weight: 700; letter-spacing: .08em; color: var(--text); font-size: 18px; }
+.top nav a { color: var(--muted); }
+.top nav a.active { color: var(--text); font-weight: 600; }
+h1 { margin: 16px 0 12px; font-size: 24px; }
+h2 { font-size: 16px; margin: 24px 0 8px; }
+footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs a {
+  padding: 8px 14px; color: var(--muted);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tabs a.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs span { color: var(--muted); font-size: 12px; margin-left: 4px; }
+
+.filters { margin: 12px 0 8px; }
+.filters input {
+  width: 100%; max-width: 360px; padding: 8px 10px; font: inherit;
+  color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; }
+.chips a {
+  padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); font-size: 13px;
+}
+.chips a.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.grid {
+  display: grid; gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.poster { color: var(--text); }
+.poster:hover { text-decoration: none; }
+.poster:hover .cover { outline: 2px solid var(--accent); }
+.cover {
+  position: relative; aspect-ratio: 3 / 4; border-radius: 8px;
+  background: linear-gradient(160deg, var(--panel), var(--line));
+  border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center;
+}
+.cover .initial { font-size: 56px; font-weight: 700; color: var(--muted); opacity: .5; }
+.badge {
+  position: absolute; top: 8px; right: 8px; padding: 1px 8px; border-radius: 4px;
+  color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+}
+.ptitle { margin-top: 6px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.pmeta { color: var(--muted); font-size: 12px; }
+
+.crumbs { color: var(--muted); margin: 16px 0 0; }
+.item-head { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.cover.large { width: 180px; flex: none; }
+.meta { color: var(--muted); margin: 0; }
+.warn { color: var(--warn); }
+
+.versions table {
+  width: 100%; border-collapse: collapse; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.versions th, .versions td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.versions tr:last-child td { border-bottom: 0; }
+.versions th { color: var(--muted); font-size: 12px; font-weight: 600; }
+.num { text-align: right !important; white-space: nowrap; }
+.act { text-align: right !important; }
+.path { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+button {
+  font: inherit; padding: 4px 12px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text);
+}
+button:disabled { opacity: .5; cursor: not-allowed; }
+.empty { color: var(--muted); padding: 24px 0; }
+
+@media (max-width: 560px) {
+  .cover.large { width: 120px; }
+  .versions td:nth-child(2) { display: none; }
+  .versions th:nth-child(2) { display: none; }
+}

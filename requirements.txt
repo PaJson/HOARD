@@ -1,4 +1,5 @@
-# Runtime dependencies. Jinja2 is added with the web UI step.
+# Runtime dependencies.
 fastapi~=0.162
 uvicorn~=0.54
+jinja2~=3.1
 requests~=2.34
