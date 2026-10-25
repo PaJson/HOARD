@@ -14,6 +14,7 @@ from .scanner import Library, ScanError, build_snapshot
 
 
 def load_dotenv(path=".env"):
+    """Read KEY=VALUE lines from a .env file into the environment, keeping set variables."""
     if not os.path.isfile(path):
         return
     with open(path, encoding="utf-8") as f:
@@ -25,6 +26,7 @@ def load_dotenv(path=".env"):
 
 
 def load_config(path):
+    """Load the TOML config and build the Library list; exit if it has no libraries."""
     with open(path, "rb") as f:
         cfg = tomllib.load(f)
     libraries = [Library(**lib) for lib in cfg.get("library", [])]
@@ -34,6 +36,7 @@ def load_config(path):
 
 
 def print_summary(snapshot):
+    """Print each scanned game with its versions, roles, file counts and sizes."""
     for item in snapshot["items"]:
         print(f"{item['subcategory'] or '-':10} {item['title']}")
         for v in item["versions"]:
@@ -43,6 +46,10 @@ def print_summary(snapshot):
 
 
 def main():
+    """Scan the libraries, then print the result (--dry-run) or PUT the snapshot to the server.
+
+    Nothing is sent when any library cannot be read.
+    """
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True)

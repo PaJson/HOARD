@@ -1,18 +1,20 @@
-"""Command line admin: create sources and their tokens.
-
-    python -m hoard.admin create-source --kind folder --label Local --badge-text LOCAL
-    python -m hoard.admin list-sources
-
-The token is printed once; only its hash is stored.
-"""
+"""Command line admin: create sources and their tokens (the token is shown once)."""
 import argparse
 import os
 
 from . import db
 from .auth import hash_token, new_token
 
+USAGE = """
+python -m hoard.admin create-source --kind folder --label Local --badge-text LOCAL
+python -m hoard.admin list-sources
+
+The token is printed once; only its hash is stored.
+"""
+
 
 def create_source(conn, kind, label, badge_text=None, badge_color=None, root_path=None):
+    """Add a source and return (id, token); only the token's hash is stored."""
     token = new_token()
     with conn:
         cur = conn.execute(
@@ -24,7 +26,8 @@ def create_source(conn, kind, label, badge_text=None, badge_color=None, root_pat
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
+    """Parse the command line and run create-source or list-sources."""
+    ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", default=os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH))
     sub = ap.add_subparsers(dest="cmd", required=True)

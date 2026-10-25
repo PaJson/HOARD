@@ -253,6 +253,14 @@ Each stage must leave the earlier ones working.
 - A desktop client, notifications first: a small Python GUI (GHAADD style) that polls the events endpoint, shows desktop notifications, keeps an unread count on its tray icon, lists the latest events and opens the game's page on a click. It complements ntfy and does not replace it. Catalog browsing in the client can follow later.
 - Direct GOG zips without staging, if GOG's download links allow it.
 
+## Code rules
+
+- **No legacy baggage, no migrations before v1.0:** do not add migration code, dead columns or tables, or compatibility shims. When the schema or a stored format changes, change it in place (`hoard/db.py` `SCHEMA`) and wipe the database: delete `data/hoard.sqlite3*`, create the source again with `python -m hoard.admin create-source` (the token hash lives in the database, so put the new token in `.env`) and rescan. Say so when a change needs a wipe. Migrations are considered only after v1.0 is live, and only when asked.
+- **Comment style** (same as GHAADD): every module, class and function (nested helpers too) gets a `"""docstring"""`: one summary line (imperative, "Return ...", "Build ..."), then at most 3-4 lines of why/how/gotchas, 5 lines in total, lines of at most 120 characters, no Args/Returns sections (the type hints carry that; mention a parameter only when its meaning is not obvious). Everything inside a function body is a `# comment`, never a bare string. Rationale that does not fit the docstring goes into a `#` comment at the code it explains. Command line tools put their usage text in a `USAGE` constant (used as the argparse epilog), not in the module docstring. Tests are not covered; `tests/test_docstrings.py` enforces the rule on `hoard/`, `agents/`, `modules/` and `tools/`.
+- **Line endings:** LF everywhere (`.gitattributes`, `.editorconfig`), also on Windows.
+- **Verification:** after each code change run `ruff check .` and `python -m pytest -q`, and only then report the work as done; say plainly if either is red or was not run. Add or update tests for new behaviour.
+- **Version:** `modules/app_info.py` is the single source of the version number; do not copy it elsewhere.
+
 ## How to work with me
 
 - I am comfortable with Python; my C# is rusty and I have not used Kotlin. Prefer Python and shell for new code; use C# only for the SteamKit2 part.

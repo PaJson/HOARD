@@ -19,6 +19,7 @@ MAX_ENTRIES = 2000
 
 
 def version_root(conn, version_id):
+    """Return the file or folder path behind a downloadable version, or raise 404."""
     row = conn.execute("SELECT kind, location FROM versions WHERE id = ?",
                        (version_id,)).fetchone()
     if row is None or row["kind"] != "files":

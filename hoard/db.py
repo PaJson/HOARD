@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 
 DEFAULT_DB_PATH = "data/hoard.sqlite3"
 
+# Before v1.0 there are no migrations: change the schema here, delete data/hoard.sqlite3*,
+# create the source again with hoard.admin and rescan.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
     id                INTEGER PRIMARY KEY,
@@ -30,7 +32,7 @@ CREATE TABLE IF NOT EXISTS items (
     links         TEXT NOT NULL DEFAULT '[]',
     fields        TEXT NOT NULL DEFAULT '{}',
     last_seen     TEXT NOT NULL,
-    first_seen    TEXT,
+    first_seen    TEXT NOT NULL,
     missing_since TEXT,
     UNIQUE (source_id, key)
 );
@@ -40,7 +42,7 @@ CREATE TABLE IF NOT EXISTS versions (
     item_id    INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
     label      TEXT NOT NULL,
     kind       TEXT NOT NULL,
-    role       TEXT NOT NULL DEFAULT 'main',
+    role       TEXT NOT NULL,
     location   TEXT,
     size_bytes INTEGER,
     file_count INTEGER,
@@ -54,10 +56,12 @@ CREATE INDEX IF NOT EXISTS idx_versions_item ON versions(item_id);
 
 
 def utcnow_iso(now=None):
+    """Format a time (default: now) as UTC text like 2026-10-25T18:00:00Z."""
     return (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def connect(path):
+    """Open the database with rows addressable by name and foreign keys on."""
     if path != ":memory:":
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)
@@ -66,29 +70,10 @@ def connect(path):
     return conn
 
 
-# Columns added after the first release of the schema: (table, column, definition).
-# CREATE TABLE IF NOT EXISTS does not touch an existing table, so they are added here.
-ADDED_COLUMNS = [
-    ("versions", "role", "TEXT NOT NULL DEFAULT 'main'"),
-    ("versions", "created_at", "TEXT"),
-    ("versions", "modified_at", "TEXT"),
-    ("items", "first_seen", "TEXT"),
-]
-
-
-def migrate(conn):
-    for table, column, definition in ADDED_COLUMNS:
-        existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-        if column not in existing:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
-    conn.execute("UPDATE items SET first_seen = last_seen WHERE first_seen IS NULL")
-
-
 def init_db(path):
+    """Create the tables if missing; use write-ahead logging for file databases."""
     conn = connect(path)
     conn.executescript(SCHEMA)
-    migrate(conn)
-    conn.commit()  # WAL mode cannot be switched on inside a transaction
     if path != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
     conn.commit()

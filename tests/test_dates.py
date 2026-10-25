@@ -1,6 +1,5 @@
 import os
 import re
-import sqlite3
 from datetime import UTC, datetime
 
 import pytest
@@ -87,42 +86,6 @@ def test_sort_by_newly_added(app_env):
 
 def _id(conn, key):
     return conn.execute("SELECT id FROM items WHERE key = ?", (key,)).fetchone()[0]
-
-
-def test_old_database_is_migrated_in_place(tmp_path):
-    path = str(tmp_path / "old.sqlite3")
-    old = sqlite3.connect(path)
-    old.executescript("""
-        CREATE TABLE sources (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL,
-            badge_text TEXT, badge_color TEXT, root_path TEXT, token_hash TEXT NOT NULL UNIQUE,
-            last_snapshot_at TEXT, last_heartbeat_at TEXT);
-        CREATE TABLE items (id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL, key TEXT NOT NULL,
-            category TEXT NOT NULL, subcategory TEXT, title TEXT NOT NULL, description TEXT,
-            external_ids TEXT NOT NULL DEFAULT '{}', links TEXT NOT NULL DEFAULT '[]',
-            fields TEXT NOT NULL DEFAULT '{}', last_seen TEXT NOT NULL, missing_since TEXT,
-            UNIQUE (source_id, key));
-        CREATE TABLE versions (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL,
-            label TEXT NOT NULL, kind TEXT NOT NULL, location TEXT, size_bytes INTEGER,
-            file_count INTEGER);
-        INSERT INTO sources (kind, label, token_hash) VALUES ('folder', 'Local', 'h');
-        INSERT INTO items (source_id, key, category, title, last_seen)
-            VALUES (1, 'k', 'games', 'T', '2025-01-02T03:04:05Z');
-        INSERT INTO versions (item_id, label, kind) VALUES (1, 'v', 'files');
-    """)
-    old.commit()
-    old.close()
-
-    db.init_db(path)
-    db.init_db(path)  # running it again must be harmless
-
-    conn = db.connect(path)
-    try:
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(versions)")}
-        assert {"role", "created_at", "modified_at"} <= cols
-        assert conn.execute("SELECT first_seen FROM items").fetchone()[0] == "2025-01-02T03:04:05Z"
-        assert conn.execute("SELECT role FROM versions").fetchone()[0] == "main"
-    finally:
-        conn.close()
 
 
 def test_aware_datetime_helper_is_utc():

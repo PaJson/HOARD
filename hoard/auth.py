@@ -4,9 +4,11 @@ import secrets
 
 
 def new_token():
+    """Return a new random token (256 bits, URL-safe)."""
     return secrets.token_urlsafe(32)
 
 
 def hash_token(token):
+    """Return the SHA-256 hex digest that is stored instead of the token."""
     # Tokens are 256-bit random values, so a plain fast hash is enough.
     return hashlib.sha256(token.encode()).hexdigest()
