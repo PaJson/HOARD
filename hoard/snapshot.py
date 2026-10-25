@@ -8,6 +8,15 @@ from .schemas import SnapshotIn, SnapshotResult
 MISSING_GRACE = timedelta(days=30)
 
 
+def _iso(moment):
+    """A timestamp from an agent as UTC text. A time without a zone is taken as UTC."""
+    if moment is None:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return utcnow_iso(moment.astimezone(UTC))
+
+
 def apply_snapshot(conn, source_id, snap: SnapshotIn, now=None):
     """Replace one source's items, matched by key.
 
@@ -34,8 +43,9 @@ def apply_snapshot(conn, source_id, snap: SnapshotIn, now=None):
             if item_id is None:
                 cur = conn.execute(
                     "INSERT INTO items (category, subcategory, title, description, external_ids,"
-                    " links, fields, last_seen, source_id, key) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    values + (source_id, item.key),
+                    " links, fields, last_seen, source_id, key, first_seen)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    values + (source_id, item.key, stamp),
                 )
                 item_id = cur.lastrowid
                 added += 1
@@ -50,11 +60,11 @@ def apply_snapshot(conn, source_id, snap: SnapshotIn, now=None):
                 updated += 1
             conn.executemany(
                 "INSERT INTO versions (item_id, label, kind, role, location, size_bytes,"
-                " file_count) VALUES (?,?,?,?,?,?,?)",
+                " file_count, created_at, modified_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 [
                     (item_id, v.label, v.kind, v.role,
                      json.dumps(v.location) if v.location is not None else None,
-                     v.size_bytes, v.file_count)
+                     v.size_bytes, v.file_count, _iso(v.created_at), _iso(v.modified_at))
                     for v in item.versions
                 ],
             )

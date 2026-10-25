@@ -17,6 +17,7 @@
     <p class="meta">
       Source: {{ item.source_label }}
       {% if fields.origins %}&middot; Origins: {{ fields.origins|join(", ") }}{% endif %}
+      {% if added %}&middot; Added: {{ added }}{% endif %}
     </p>
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if item.description %}<p>{{ item.description }}</p>{% endif %}

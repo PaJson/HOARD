@@ -42,16 +42,36 @@ def _raise(err):
 
 
 def tree_stats(path):
-    """(total bytes, file count) of a file or a folder tree. Symlinks are not followed."""
+    """(total bytes, file count, newest file mtime or None) of a file or a folder tree.
+    Symlinks are not followed."""
     try:
         if os.path.isfile(path):
-            return os.lstat(path).st_size, 1
+            st = os.lstat(path)
+            return st.st_size, 1, st.st_mtime
         size = count = 0
+        newest = None
         for root, _dirs, files in os.walk(path, onerror=_raise):
             for name in files:
-                size += os.lstat(os.path.join(root, name)).st_size
+                st = os.lstat(os.path.join(root, name))
+                size += st.st_size
                 count += 1
-        return size, count
+                newest = st.st_mtime if newest is None else max(newest, st.st_mtime)
+        return size, count, newest
+    except OSError as e:
+        raise ScanError(f"Cannot read {path}: {e.strerror}") from e
+
+
+def _iso(timestamp):
+    if timestamp is None:
+        return None
+    return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _created(path):
+    """When the entry itself was created on its disk, where the platform tells us
+    (Windows does; a Linux mount of a share may not)."""
+    try:
+        return getattr(os.lstat(path), "st_birthtime", None)
     except OSError as e:
         raise ScanError(f"Cannot read {path}: {e.strerror}") from e
 
@@ -70,7 +90,7 @@ def _loose_file(entry):
 
 
 def _version(label, path, role="main"):
-    size, count = tree_stats(path)
+    size, count, newest = tree_stats(path)
     return {
         "label": label,
         "kind": "files",
@@ -79,6 +99,8 @@ def _version(label, path, role="main"):
         "location": {"type": "server_path", "path": str(path), "is_dir": os.path.isdir(path)},
         "size_bytes": size,
         "file_count": count,
+        "created_at": _iso(_created(path)),
+        "modified_at": _iso(newest),
     }
 
 

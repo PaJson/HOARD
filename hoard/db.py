@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS items (
     links         TEXT NOT NULL DEFAULT '[]',
     fields        TEXT NOT NULL DEFAULT '{}',
     last_seen     TEXT NOT NULL,
+    first_seen    TEXT,
     missing_since TEXT,
     UNIQUE (source_id, key)
 );
@@ -42,7 +43,9 @@ CREATE TABLE IF NOT EXISTS versions (
     role       TEXT NOT NULL DEFAULT 'main',
     location   TEXT,
     size_bytes INTEGER,
-    file_count INTEGER
+    file_count INTEGER,
+    created_at TEXT,
+    modified_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
@@ -63,9 +66,29 @@ def connect(path):
     return conn
 
 
+# Columns added after the first release of the schema: (table, column, definition).
+# CREATE TABLE IF NOT EXISTS does not touch an existing table, so they are added here.
+ADDED_COLUMNS = [
+    ("versions", "role", "TEXT NOT NULL DEFAULT 'main'"),
+    ("versions", "created_at", "TEXT"),
+    ("versions", "modified_at", "TEXT"),
+    ("items", "first_seen", "TEXT"),
+]
+
+
+def migrate(conn):
+    for table, column, definition in ADDED_COLUMNS:
+        existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    conn.execute("UPDATE items SET first_seen = last_seen WHERE first_seen IS NULL")
+
+
 def init_db(path):
     conn = connect(path)
     conn.executescript(SCHEMA)
+    migrate(conn)
+    conn.commit()  # WAL mode cannot be switched on inside a transaction
     if path != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
     conn.commit()

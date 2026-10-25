@@ -13,6 +13,10 @@ class VersionIn(BaseModel):
     location: dict[str, Any] | None = None
     size_bytes: int | None = Field(default=None, ge=0)
     file_count: int | None = Field(default=None, ge=0)
+    # When the version appeared on the source's disk (if known) and when its newest file
+    # was last changed. Both optional; used to sort by "newly added".
+    created_at: datetime | None = None
+    modified_at: datetime | None = None
 
 
 class ItemIn(BaseModel):

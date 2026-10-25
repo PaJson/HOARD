@@ -16,6 +16,7 @@
   {% if source is not none %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
   {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
   {% if has %}<input type="hidden" name="has" value="{{ has }}">{% endif %}
+  {% if sort != 'title' %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
 </form>
 
@@ -37,6 +38,13 @@
   {% endfor %}
 </div>
 {% endif %}
+
+<div class="chips">
+  <span class="chips-label">Sort</span>
+  {% for key, label in sorts.items() %}
+  <a href="{{ link(sort=key) }}" class="{{ 'on' if sort == key }}">{{ label }}</a>
+  {% endfor %}
+</div>
 
 {% if items %}
 <div class="grid">
