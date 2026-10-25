@@ -95,6 +95,11 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
   width: 100%; border-collapse: collapse; background: var(--panel);
   border: 1px solid var(--line); border-radius: 8px;
 }
+/* Fixed column widths so the Files, Size and button columns line up in every section. */
+.versions table { table-layout: fixed; }
+.versions th:nth-child(2), .versions td:nth-child(2) { width: 90px; }
+.versions th:nth-child(3), .versions td:nth-child(3) { width: 130px; }
+.versions th:nth-child(4), .versions td:nth-child(4) { width: 120px; }
 .versions th, .versions td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .versions tr:last-child td { border-bottom: 0; }
 .versions th { color: var(--muted); font-size: 12px; font-weight: 600; }
