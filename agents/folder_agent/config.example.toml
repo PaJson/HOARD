@@ -1,0 +1,27 @@
+# Copy to config.toml and adjust. The token is not stored here: set HOARD_AGENT_TOKEN
+# in the environment or in a .env file.
+
+server_url = "http://127.0.0.1:8000"
+source_id = 1
+
+# <game>/@Origin/<entry>. The sub-category comes from the @ folder name (P2P, GitHub, ...).
+# @Patches become patch versions and @Xtras become extra versions.
+[[library]]
+name = "Games"
+path = "/srv/Storage1/Games"
+layout = "at-folders"
+
+# <game>/@GOG/<files>: the whole @GOG folder is one version (installer + .bin parts).
+[[library]]
+name = "Games (GOG)"
+path = "/srv/Storage1/Games (GOG)"
+layout = "at-folders"
+subcategory = "GOG"
+bundle = ["GOG"]
+
+# <game>/<release name and version>: every sub-folder is one version.
+[[library]]
+name = "Games (Scene)"
+path = "/srv/Storage1/Games (Scene)"
+layout = "children"
+subcategory = "Scene"

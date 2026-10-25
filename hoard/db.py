@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS versions (
     item_id    INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
     label      TEXT NOT NULL,
     kind       TEXT NOT NULL,
+    role       TEXT NOT NULL DEFAULT 'main',
     location   TEXT,
     size_bytes INTEGER,
     file_count INTEGER

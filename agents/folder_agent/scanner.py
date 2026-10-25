@@ -1,0 +1,137 @@
+"""Turn game folders into snapshot items. Reads only; never changes a file.
+
+Layouts (see the config example):
+
+    at-folders   <game>/@Origin/<entry>   every entry (file or folder) under an @ folder is
+                                          one version; names in `bundle` make the whole @
+                                          folder one version (GOG installers + .bin parts)
+    children     <game>/<release>         every sub-folder is one version (Scene)
+
+Any unreadable path raises ScanError, so the caller sends nothing and the server keeps
+the old catalog.
+"""
+import os
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+# @ folders that hold something other than the game itself.
+ROLE_BY_ORIGIN = {"Patches": "patch", "Xtras": "extra"}
+
+
+class ScanError(Exception):
+    pass
+
+
+@dataclass
+class Library:
+    name: str
+    path: str
+    category: str = "games"
+    layout: str = "at-folders"
+    subcategory: str | None = None
+    bundle: list[str] = field(default_factory=list)
+
+
+def _raise(err):
+    raise ScanError(f"Cannot read {err.filename}: {err.strerror}")
+
+
+def tree_stats(path):
+    """(total bytes, file count) of a file or a folder tree. Symlinks are not followed."""
+    try:
+        if os.path.isfile(path):
+            return os.lstat(path).st_size, 1
+        size = count = 0
+        for root, _dirs, files in os.walk(path, onerror=_raise):
+            for name in files:
+                size += os.lstat(os.path.join(root, name)).st_size
+                count += 1
+        return size, count
+    except OSError as e:
+        raise ScanError(f"Cannot read {path}: {e.strerror}") from e
+
+
+def _listdir(path):
+    try:
+        with os.scandir(path) as it:
+            return sorted(it, key=lambda e: e.name.lower())
+    except OSError as e:
+        raise ScanError(f"Cannot read {path}: {e.strerror}") from e
+
+
+def _version(label, path, role="main"):
+    size, count = tree_stats(path)
+    return {
+        "label": label,
+        "kind": "files",
+        "role": role,
+        "location": {"type": "server_path", "path": str(path)},
+        "size_bytes": size,
+        "file_count": count,
+    }
+
+
+def _scan_at_folders(lib, game):
+    versions, origins = [], []
+    for at in _listdir(game.path):
+        if not (at.name.startswith("@") and at.is_dir()):
+            continue
+        origin = at.name[1:]
+        role = ROLE_BY_ORIGIN.get(origin, "main")
+        entries = [at] if origin in lib.bundle else _listdir(at.path)
+        for entry in entries:
+            label = origin if entry is at else f"{origin}: {entry.name}"
+            version = _version(label, entry.path, role)
+            if version["file_count"]:
+                versions.append(version)
+                if origin not in origins:
+                    origins.append(origin)
+    return versions, {"origins": origins}
+
+
+def _scan_children(lib, game):
+    versions = []
+    for child in _listdir(game.path):
+        if child.is_dir():
+            version = _version(child.name, child.path)
+            if version["file_count"]:
+                versions.append(version)
+    return versions, {}
+
+
+def scan_library(lib: Library):
+    if not os.path.isdir(lib.path):
+        raise ScanError(f"Library folder not found: {lib.path}")
+    scan = {"at-folders": _scan_at_folders, "children": _scan_children}.get(lib.layout)
+    if scan is None:
+        raise ScanError(f"Unknown layout '{lib.layout}' for library {lib.name}")
+
+    items = []
+    for game in _listdir(lib.path):
+        if not game.is_dir():
+            continue
+        versions, fields = scan(lib, game)
+        if not versions:
+            continue
+        origins = fields.get("origins", [])
+        main_origins = [
+            o for o in origins if ROLE_BY_ORIGIN.get(o, "main") == "main"
+        ]
+        subcategory = lib.subcategory or next(iter(main_origins or origins), None)
+        items.append({
+            "key": f"folder:{lib.name}/{game.name}",
+            "category": lib.category,
+            "subcategory": subcategory,
+            "title": game.name,
+            "fields": fields,
+            "versions": versions,
+        })
+    return items
+
+
+def build_snapshot(libraries, now=None):
+    items = []
+    for lib in libraries:
+        items.extend(scan_library(lib))
+    stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"generated_at": stamp, "items": items}

@@ -49,10 +49,10 @@ def apply_snapshot(conn, source_id, snap: SnapshotIn, now=None):
                 conn.execute("DELETE FROM versions WHERE item_id = ?", (item_id,))
                 updated += 1
             conn.executemany(
-                "INSERT INTO versions (item_id, label, kind, location, size_bytes, file_count)"
-                " VALUES (?,?,?,?,?,?)",
+                "INSERT INTO versions (item_id, label, kind, role, location, size_bytes,"
+                " file_count) VALUES (?,?,?,?,?,?,?)",
                 [
-                    (item_id, v.label, v.kind,
+                    (item_id, v.label, v.kind, v.role,
                      json.dumps(v.location) if v.location is not None else None,
                      v.size_bytes, v.file_count)
                     for v in item.versions
