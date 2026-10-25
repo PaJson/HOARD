@@ -16,7 +16,7 @@ A private web app that catalogs everything I own (games, apps, music, ROMs), whe
 ## Decisions made
 
 - Web app first. A small desktop client (a Python GUI like the GHAADD one) may come later as a separate program that reads the events API.
-- One Python server with SQLite, server-rendered pages with Jinja and a little htmx, no JavaScript build step. Framework (Flask or FastAPI) not chosen yet; FastAPI is my suggestion.
+- One Python server with SQLite, server-rendered pages with Jinja and a little htmx, no JavaScript build step. Framework: FastAPI (chosen 2026-10-25).
 - Agents are separate programs in any language. They report facts; the server does all enrichment (unless an agent supplies its own metadata).
 - Everything runs on the Debian server, including the folder scanner, which is an agent too: it ships in this repo, compose starts it by default, and its token is created automatically on first start. The Windows PC needs no agent, only its shares being mounted.
 - The project is meant to be public. Build games only, but keep the data model and API generic (see "Public contract").
@@ -51,8 +51,8 @@ Categories and sub-categories are plain text paths on the item (for example game
 
 Each agent has its own bearer token, stored hashed on the server.
 
-- `PUT /api/sources/{id}/snapshot`: replace everything this source currently knows.
-- `POST /api/sources/{id}/heartbeat`: agent is alive, no data change.
+- `PUT /api/v1/sources/{id}/snapshot`: replace everything this source currently knows.
+- `POST /api/v1/sources/{id}/heartbeat`: agent is alive, no data change.
 
 Snapshot shape:
 
@@ -235,6 +235,33 @@ Both store tools use unofficial endpoints and can break; keep each agent a thin 
 5. Fetch to staging: the job above, once the three store agents work reliably.
 
 Each stage must leave the earlier ones working.
+
+## Current status (keep this section current with each change)
+
+As of 2026-10-25, version 0.1.0 (nothing tagged or released yet). Stage 1 is done except the zip (step 4b).
+
+**Built and working**
+
+- Server (FastAPI, SQLite): `PUT /api/v1/sources/{id}/snapshot`, `POST .../heartbeat`, `GET /api/v1/info`. Versions have a `role` (main, patch, update, dlc, extra) and `created_at` / `modified_at`; items have `first_seen`.
+- Folder agent: `python -m agents.folder_agent --config agents/folder_agent/config.toml [--dry-run]`. Layouts `at-folders` (`<game>/@P2P|@GitHub|@GitLab|@Release|@SCS|@GOG|@Patches|@Update|@DLC|@Xtra/<entry>`) and `children` (Scene). Loose `.url`/`.htm(l)` files are skipped. If any library cannot be read, nothing is sent. My test data is `D:\Games_P2P`, `D:\Games_GOG`, `D:\Games_Scene` (kept for all future tests); the local `config.toml` is gitignored.
+- Web UI: `/games` (source tabs, origin chips, "Has" filter, title search, sort Title / Newly added, at most two badges plus `+N`) and `/games/{id}` (sections with count and total size, collapsible when over 6 rows, nested rows that load one folder level at a time with htmx). Files download from `/dl/{version_id}/{path}` with HTTP range support; path safety is in `hoard/files.py` (`resolve_inside`).
+- Tooling: CI (tests on 3 OS x Python 3.11 and 3.14, ruff, Pyright), the `ANN` annotation rule, the docstring test, a release workflow (untested until the first tag), and a GitHub ruleset on `main` (pull request, the 8 checks, squash only). Run locally: `python -m uvicorn hoard.main:app --factory`; the agent token is `HOARD_AGENT_TOKEN` in `.env`.
+- `tools/gog_probe.py` was run: GOG's installer link works (Range 206, MD5 per 10 MiB chunk), so the GOG downloader will be our own Python. Not built yet.
+
+**Next: step 4b, the streamed stored zip**
+
+- Folder rows and "Download all as zip" are disabled placeholders; `/dl` answers 501 for a folder. The zip root is a version's path or a sub-path of it (same path rules as files).
+- Also from the Downloads section: a copyable `aria2c` / `wget` command per file.
+- After that: stage 2 (IGDB, covers, duplicate groups).
+
+**Open decisions and ideas**
+
+- Folder naming rules (":" becomes "-", forbidden characters become "_") are not decoded into real titles yet.
+- Versions: no version column for now; wait for a bigger data sample. The GOG file name pattern is noted above.
+- Origins table (logo, colour, priority per origin) comes with the Admin page in stage 2. "Newly released" comes from IGDB. "Newly added" uses `created_at` (a Windows creation date; a Linux mount of the shares may not report it, then `modified_at`, then `first_seen`): check this on the server.
+- `@GitHub|@GitLab/Repo` is source code and `Release` the built game, but both count as main for now. A `Crack` folder left under `@P2P` is listed as main.
+- Folder sizes are not shown in nested rows (listing is lazy; sizes on a share are slow).
+- The folder agent's token is still made by hand with `hoard.admin`; the automatic first-start token and the Docker/compose setup are not built.
 
 ## Open questions
 
