@@ -9,7 +9,7 @@ from hoard.main import create_app
 from hoard.web import filesize
 
 
-def item(key, title, sub="P2P", **kw):
+def item(key, title, sub: str | None = "P2P", **kw):
     return {"key": key, "category": "games", "subcategory": sub, "title": title, **kw}
 
 

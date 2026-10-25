@@ -1,0 +1,81 @@
+name: Release
+
+# Runs when a version tag (vX.Y.Z) is pushed and creates the GitHub release from it: the title
+# is "HOARD X.Y.Z", the release notes are the message of the ANNOTATED tag and a zip with only
+# the files needed to run the app (the list is in the "Build the zip" step) is attached.
+# Write the notes as Markdown in HOARD_RELEASE_NOTES.md (gitignored) and tag with:
+#   git tag -a vX.Y.Z -F HOARD_RELEASE_NOTES.md --cleanup=verbatim
+#   git push origin vX.Y.Z
+# --cleanup=verbatim matters: without it git deletes every line that starts with # (the headings).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Create the GitHub release
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # actions/checkout can turn an annotated tag into a plain one, which would lose the notes.
+      - name: Fetch the real tag object
+        run: git fetch --force origin "+refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+
+      - name: Check the tag
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME}"
+
+          if [ "$(git cat-file -t "refs/tags/${tag}")" != "tag" ]; then
+            echo "::error::${tag} is a lightweight tag. Make an annotated one: git tag -a ${tag} -F HOARD_RELEASE_NOTES.md --cleanup=verbatim"
+            exit 1
+          fi
+
+          if [ -z "$(git tag -l --format='%(contents)' "${tag}" | tr -d '[:space:]')" ]; then
+            echo "::error::The message of ${tag} is empty, so there would be no release notes."
+            exit 1
+          fi
+
+          version="$(python3 - <<'PY'
+          import re
+          text = open("modules/app_info.py", encoding="utf-8").read()
+          match = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']', text, re.M)
+          print(match.group(1) if match else "")
+          PY
+          )"
+          echo "tag=${tag#v} __version__=${version}"
+          if [ "${tag#v}" != "${version}" ]; then
+            echo "::error::Tag ${tag} does not match __version__ = \"${version}\" in modules/app_info.py"
+            exit 1
+          fi
+
+      # Only what is needed to run the server, the agents and the tools, taken from the tagged
+      # commit (git archive knows only tracked files, so .env, data/ and config.toml can never
+      # end up in it). A new file the app needs at run time must be added to this list.
+      - name: Build the zip
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          git archive --format=zip --prefix="HOARD-${version}/" \
+            -o "dist/HOARD-${version}.zip" "refs/tags/${GITHUB_REF_NAME}" -- \
+            hoard agents modules tools samples \
+            requirements.txt .env.example README.md LICENSE
+          unzip -l "dist/HOARD-${version}.zip" | tail -n 1
+
+      - name: Create the release
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/HOARD-${GITHUB_REF_NAME#v}.zip" \
+            --title "HOARD ${GITHUB_REF_NAME#v}" \
+            --notes-from-tag \
+            --verify-tag
