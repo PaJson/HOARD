@@ -3,6 +3,8 @@ import os
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 
+from modules import app_info
+
 from . import db
 from .auth import hash_token
 from .schemas import SnapshotIn, SnapshotResult
@@ -13,8 +15,14 @@ def create_app(db_path=None):
     db_path = db_path or os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH)
     db.init_db(db_path)
 
-    app = FastAPI(title="HOARD", version="0.1.0")
+    app = FastAPI(title=app_info.APP_NAME, version=app_info.__version__,
+                  description=app_info.APP_TAGLINE)
     app.state.db_path = db_path
+
+    @app.get("/api/v1/info")
+    def get_info():
+        return {"name": app_info.APP_NAME, "version": app_info.__version__,
+                "api": app_info.API_VERSION}
 
     def get_conn(request: Request):
         conn = db.connect(request.app.state.db_path)

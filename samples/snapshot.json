@@ -1,0 +1,49 @@
+{
+  "generated_at": "2026-10-24T18:00:00Z",
+  "items": [
+    {
+      "key": "gog:qomp",
+      "category": "games",
+      "subcategory": "GOG",
+      "title": "qomp",
+      "versions": [
+        {
+          "label": "GOG installer 1.0",
+          "kind": "files",
+          "location": {"type": "server_path", "path": "/srv/Storage1/Games (GOG)/qomp/@GOG"},
+          "size_bytes": 52428800,
+          "file_count": 1
+        }
+      ]
+    },
+    {
+      "key": "gog:zwei_the_arges_adventure",
+      "category": "games",
+      "subcategory": "GOG",
+      "title": "Zwei- The Arges Adventure",
+      "external_ids": {"gog": "1234567890"},
+      "fields": {"platform": "Windows"},
+      "versions": [
+        {
+          "label": "GOG installer 1.0.10",
+          "kind": "files",
+          "location": {
+            "type": "server_path",
+            "path": "/srv/Storage1/Games (GOG)/Zwei- The Arges Adventure/@GOG"
+          },
+          "size_bytes": 1234567890,
+          "file_count": 2
+        }
+      ]
+    },
+    {
+      "key": "steam:220",
+      "category": "games",
+      "subcategory": "Steam",
+      "title": "Half-Life 2",
+      "external_ids": {"steam": "220"},
+      "links": ["https://store.steampowered.com/app/220"],
+      "versions": [{"label": "Steam", "kind": "store"}]
+    }
+  ]
+}

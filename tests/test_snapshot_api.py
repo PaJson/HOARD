@@ -117,6 +117,23 @@ def test_auth(env):
     assert put(env, snap(item("a")), token=env["token2"]).status_code == 403
 
 
+def test_info_reports_version(env):
+    from modules import app_info
+
+    r = env["client"].get("/api/v1/info")
+    assert r.status_code == 200
+    assert r.json() == {"name": "HOARD", "version": app_info.__version__, "api": "v1"}
+
+
+def test_sample_snapshot_file_is_valid(env):
+    import json
+    from pathlib import Path
+
+    body = json.loads(Path("samples/snapshot.json").read_text(encoding="utf-8"))
+    r = put(env, body)
+    assert r.status_code == 200 and r.json()["added"] == 3
+
+
 def test_heartbeat(env):
     url = f"/api/v1/sources/{env['sid']}/heartbeat"
     assert env["client"].post(url).status_code == 401
