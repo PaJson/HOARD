@@ -90,7 +90,9 @@ def test_poster_tags_and_no_game_style(web):
 
 def test_every_origin_gets_a_badge_and_a_filter_match(web):
     client = web[0]
-    token = create_source(db.connect(client.app.state.db_path), "folder", "Multi")
+    conn = db.connect(client.app.state.db_path)
+    token = create_source(conn, "folder", "Multi")
+    conn.close()
     two = item("m", "Two Origins", "P2P", fields={"origins": ["P2P", "SCS"]},
                versions=[{"label": "P2P: a", "kind": "files"}, {"label": "SCS: b", "kind": "files"}])
     r = client.put(f"/api/v1/sources/{token[0]}/snapshot",

@@ -1,6 +1,7 @@
 """SQLite access and schema."""
 import os
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 
 DEFAULT_DB_PATH = "data/hoard.sqlite3"
@@ -72,9 +73,9 @@ def connect(path: str) -> sqlite3.Connection:
 
 def init_db(path: str) -> None:
     """Create the tables if missing; use write-ahead logging for file databases."""
-    conn = connect(path)
-    conn.executescript(SCHEMA)
-    if path != ":memory:":
-        conn.execute("PRAGMA journal_mode = WAL")
-    conn.commit()
-    conn.close()
+    # closing() so the file handle is released even if the schema fails
+    with closing(connect(path)) as conn:
+        conn.executescript(SCHEMA)
+        if path != ":memory:":
+            conn.execute("PRAGMA journal_mode = WAL")
+        conn.commit()
