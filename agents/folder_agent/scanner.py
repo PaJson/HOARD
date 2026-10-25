@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 # @ folders that hold something other than the game itself.
-ROLE_BY_ORIGIN = {"Patches": "patch", "Xtras": "extra"}
+ROLE_BY_ORIGIN = {"Patches": "patch", "Update": "update", "Xtra": "extra"}
 
 
 class ScanError(Exception):

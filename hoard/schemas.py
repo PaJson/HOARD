@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field, model_validator
 class VersionIn(BaseModel):
     label: str
     kind: Literal["files", "store", "remote"]
-    # What the download is for: the game itself, an official patch, or extra material.
-    role: Literal["main", "patch", "extra"] = "main"
+    # What the download is for: the game itself, an official patch, an update, or extras.
+    role: Literal["main", "patch", "update", "extra"] = "main"
     location: dict[str, Any] | None = None
     size_bytes: int | None = Field(default=None, ge=0)
     file_count: int | None = Field(default=None, ge=0)

@@ -5,7 +5,7 @@ server_url = "http://127.0.0.1:8000"
 source_id = 1
 
 # <game>/@Origin/<entry>. The sub-category comes from the @ folder name (P2P, GitHub, ...).
-# @Patches become patch versions and @Xtras become extra versions.
+# @Patches become patch versions, @Update update versions and @Xtra extra versions.
 [[library]]
 name = "Games"
 path = "/srv/Storage1/Games"

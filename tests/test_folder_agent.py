@@ -38,9 +38,10 @@ def test_games_library_origins_patches_and_xtras(tmp_path):
     make(tmp_path, "Game A/@P2P/Game.A-GROUP/setup.exe", 100)
     make(tmp_path, "Game A/@GitHub/GameA-1.2.zip", 30)
     make(tmp_path, "Game A/@Patches/patch-1.1.exe", 5)
-    make(tmp_path, "Game A/@Xtras/Dox/readme.txt", 1)
-    make(tmp_path, "Game A/@Xtras/Maps/map.png", 2)
-    make(tmp_path, "Game A/@Xtras/Maps/map2.png", 2)
+    make(tmp_path, "Game A/@Update/update-1.2.exe", 5)
+    make(tmp_path, "Game A/@Xtra/Dox/readme.txt", 1)
+    make(tmp_path, "Game A/@Xtra/Maps/map.png", 2)
+    make(tmp_path, "Game A/@Xtra/Maps/map2.png", 2)
     (tmp_path / "Empty Game/@P2P").mkdir(parents=True)
     lib = Library("Games", str(tmp_path))
 
@@ -49,20 +50,21 @@ def test_games_library_origins_patches_and_xtras(tmp_path):
     assert list(items) == ["Game A"]  # the empty game is skipped
     game = items["Game A"]
     assert game["subcategory"] == "GitHub"  # first main origin, alphabetical
-    assert game["fields"]["origins"] == ["GitHub", "P2P", "Patches", "Xtras"]
+    assert game["fields"]["origins"] == ["GitHub", "P2P", "Patches", "Update", "Xtra"]
     got = {v["label"]: (v["role"], v["file_count"]) for v in game["versions"]}
     assert got == {
         "GitHub: GameA-1.2.zip": ("main", 1),
         "P2P: Game.A-GROUP": ("main", 1),
         "Patches: patch-1.1.exe": ("patch", 1),
-        "Xtras: Dox": ("extra", 1),
-        "Xtras: Maps": ("extra", 2),
+        "Update: update-1.2.exe": ("update", 1),
+        "Xtra: Dox": ("extra", 1),
+        "Xtra: Maps": ("extra", 2),
     }
 
 
 def test_game_with_only_extras_has_no_subcategory(tmp_path):
-    make(tmp_path, "Beyond Shadowgate/@Xtras/Dox/manual.pdf")
-    make(tmp_path, "Beyond Shadowgate/@Xtras/OST/track1.mp3")
+    make(tmp_path, "Beyond Shadowgate/@Xtra/Dox/manual.pdf")
+    make(tmp_path, "Beyond Shadowgate/@Xtra/OST/track1.mp3")
 
     (game,) = scan_library(Library("Games", str(tmp_path)))
 
