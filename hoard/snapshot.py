@@ -1,0 +1,78 @@
+"""Apply an agent's snapshot to the catalog."""
+import json
+from datetime import UTC, datetime, timedelta
+
+from .db import utcnow_iso
+from .schemas import SnapshotIn, SnapshotResult
+
+MISSING_GRACE = timedelta(days=30)
+
+
+def apply_snapshot(conn, source_id, snap: SnapshotIn, now=None):
+    """Replace one source's items, matched by key.
+
+    Runs in a single transaction, so a failure leaves the catalog untouched.
+    Items absent from the snapshot are marked missing and purged after 30 days.
+    Manual overrides live in their own table (later) and are never touched here.
+    """
+    now = now or datetime.now(UTC)
+    stamp = utcnow_iso(now)
+    added = updated = 0
+
+    with conn:
+        existing = {
+            r["key"]: r["id"]
+            for r in conn.execute("SELECT id, key FROM items WHERE source_id = ?", (source_id,))
+        }
+        for item in snap.items:
+            values = (
+                item.category, item.subcategory, item.title, item.description,
+                json.dumps(item.external_ids), json.dumps(item.links),
+                json.dumps(item.fields), stamp,
+            )
+            item_id = existing.get(item.key)
+            if item_id is None:
+                cur = conn.execute(
+                    "INSERT INTO items (category, subcategory, title, description, external_ids,"
+                    " links, fields, last_seen, source_id, key) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    values + (source_id, item.key),
+                )
+                item_id = cur.lastrowid
+                added += 1
+            else:
+                conn.execute(
+                    "UPDATE items SET category=?, subcategory=?, title=?, description=?,"
+                    " external_ids=?, links=?, fields=?, last_seen=?, missing_since=NULL"
+                    " WHERE id=?",
+                    values + (item_id,),
+                )
+                conn.execute("DELETE FROM versions WHERE item_id = ?", (item_id,))
+                updated += 1
+            conn.executemany(
+                "INSERT INTO versions (item_id, label, kind, location, size_bytes, file_count)"
+                " VALUES (?,?,?,?,?,?)",
+                [
+                    (item_id, v.label, v.kind,
+                     json.dumps(v.location) if v.location is not None else None,
+                     v.size_bytes, v.file_count)
+                    for v in item.versions
+                ],
+            )
+
+        seen = {i.key for i in snap.items}
+        gone = [(stamp, existing[k]) for k in existing if k not in seen]
+        conn.executemany(
+            "UPDATE items SET missing_since = COALESCE(missing_since, ?) WHERE id = ?", gone
+        )
+        marked = len(gone)
+
+        cutoff = utcnow_iso(now - MISSING_GRACE)
+        purged = conn.execute(
+            "DELETE FROM items WHERE source_id = ? AND missing_since IS NOT NULL"
+            " AND missing_since < ?",
+            (source_id, cutoff),
+        ).rowcount
+
+        conn.execute("UPDATE sources SET last_snapshot_at = ? WHERE id = ?", (stamp, source_id))
+
+    return SnapshotResult(added=added, updated=updated, marked_missing=marked, purged=purged)

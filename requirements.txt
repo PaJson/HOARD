@@ -1,3 +1,4 @@
-# Runtime dependencies. The web framework is not chosen yet (see CLAUDE.md),
-# so only what is needed today is listed. Add server packages with stage 1.
-requests
+# Runtime dependencies. Jinja2 is added with the web UI step.
+fastapi~=0.162
+uvicorn~=0.54
+requests~=2.34

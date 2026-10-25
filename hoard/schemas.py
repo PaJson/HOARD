@@ -1,0 +1,47 @@
+"""The agent API contract: what a snapshot looks like."""
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class VersionIn(BaseModel):
+    label: str
+    kind: Literal["files", "store", "remote"]
+    location: dict[str, Any] | None = None
+    size_bytes: int | None = Field(default=None, ge=0)
+    file_count: int | None = Field(default=None, ge=0)
+
+
+class ItemIn(BaseModel):
+    key: str = Field(min_length=1)
+    category: str = Field(min_length=1)
+    subcategory: str | None = None
+    title: str = Field(min_length=1)
+    description: str | None = None
+    external_ids: dict[str, str] = {}
+    links: list[str] = []
+    fields: dict[str, Any] = {}
+    versions: list[VersionIn] = []
+
+
+class SnapshotIn(BaseModel):
+    generated_at: datetime
+    allow_empty: bool = False
+    items: list[ItemIn]
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not self.items and not self.allow_empty:
+            raise ValueError('empty snapshot rejected; send "allow_empty": true to confirm')
+        keys = [i.key for i in self.items]
+        if len(keys) != len(set(keys)):
+            raise ValueError("duplicate item keys in snapshot")
+        return self
+
+
+class SnapshotResult(BaseModel):
+    added: int
+    updated: int
+    marked_missing: int
+    purged: int

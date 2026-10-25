@@ -1,0 +1,52 @@
+"""Command line admin: create sources and their tokens.
+
+    python -m hoard.admin create-source --kind folder --label Local --badge-text LOCAL
+    python -m hoard.admin list-sources
+
+The token is printed once; only its hash is stored.
+"""
+import argparse
+import os
+
+from . import db
+from .auth import hash_token, new_token
+
+
+def create_source(conn, kind, label, badge_text=None, badge_color=None, root_path=None):
+    token = new_token()
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO sources (kind, label, badge_text, badge_color, root_path, token_hash)"
+            " VALUES (?,?,?,?,?,?)",
+            (kind, label, badge_text, badge_color, root_path, hash_token(token)),
+        )
+    return cur.lastrowid, token
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--db", default=os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("create-source")
+    c.add_argument("--kind", required=True, help="folder, steam, gog, epic or agent")
+    c.add_argument("--label", required=True)
+    c.add_argument("--badge-text")
+    c.add_argument("--badge-color")
+    c.add_argument("--root-path")
+    sub.add_parser("list-sources")
+    args = ap.parse_args()
+
+    db.init_db(args.db)
+    conn = db.connect(args.db)
+    if args.cmd == "create-source":
+        sid, token = create_source(conn, args.kind, args.label, args.badge_text,
+                                   args.badge_color, args.root_path)
+        print(f"Source {sid} created. Token (shown once, store it safely):\n{token}")
+    else:
+        for r in conn.execute("SELECT id, kind, label, last_snapshot_at FROM sources"):
+            print(f"{r['id']}\t{r['kind']}\t{r['label']}\tlast snapshot: {r['last_snapshot_at']}")
+
+
+if __name__ == "__main__":
+    main()
