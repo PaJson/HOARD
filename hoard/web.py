@@ -25,6 +25,7 @@ ROLE_SECTIONS = [
 
 
 def filesize(num):
+    """Format a byte count like 3.00 GiB; '-' when it is unknown."""
     if num is None:
         return "-"
     num = float(num)
@@ -47,6 +48,7 @@ templates.env.globals.update(badge_color=badge_color, app_info=app_info)
 
 @router.get("/", include_in_schema=False)
 def home():
+    """Redirect the front page to the games list."""
     return RedirectResponse("/games")
 
 
@@ -73,6 +75,7 @@ ORIGIN_SQL = "SELECT value FROM json_each(i.fields, '$.origins')"
 @router.get("/games", response_class=HTMLResponse, include_in_schema=False)
 def games(request: Request, source: int | None = None, sub: str | None = None,
           has: str | None = None, sort: str = "title", q: str = "", conn=Depends(get_conn)):
+    """Render the games grid with source tabs, origin and role filters, search and sorting."""
     sort = sort if sort in SORTS else "title"
     base = "i.category = 'games' AND i.missing_since IS NULL"
 
@@ -144,6 +147,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
 
 @router.get("/games/{item_id}", response_class=HTMLResponse, include_in_schema=False)
 def game(request: Request, item_id: int, conn=Depends(get_conn)):
+    """Render one game with its versions grouped by role."""
     item = conn.execute(
         "SELECT i.*, s.label AS source_label, s.badge_color FROM items i"
         " JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.category = 'games'",

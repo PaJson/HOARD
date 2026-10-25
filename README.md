@@ -18,6 +18,14 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 ```
 
+Checks (run all three before a change is done; CI runs the same):
+
+```
+python -m pytest -q
+python -m ruff check .
+python -m pyright
+```
+
 Secrets (API keys, tokens) go in an env file that is never committed.
 
 ## Licence

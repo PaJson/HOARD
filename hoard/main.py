@@ -15,6 +15,7 @@ from .snapshot import apply_snapshot
 
 
 def create_app(db_path=None):
+    """Build the app: database, static files, web pages, file downloads and the agent API."""
     db_path = db_path or os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH)
     db.init_db(db_path)
 
@@ -27,6 +28,7 @@ def create_app(db_path=None):
 
     @app.get("/api/v1/info")
     def get_info():
+        """Return the app name, version and API version."""
         return {"name": app_info.APP_NAME, "version": app_info.__version__,
                 "api": app_info.API_VERSION}
 
@@ -48,10 +50,12 @@ def create_app(db_path=None):
     @app.put("/api/v1/sources/{source_id}/snapshot", response_model=SnapshotResult)
     def put_snapshot(snap: SnapshotIn, source_id: int = Depends(source_from_token),
                      conn=Depends(get_conn)):
+        """Replace the calling source's items with the posted snapshot."""
         return apply_snapshot(conn, source_id, snap)
 
     @app.post("/api/v1/sources/{source_id}/heartbeat", status_code=204)
     def post_heartbeat(source_id: int = Depends(source_from_token), conn=Depends(get_conn)):
+        """Record that the agent is alive without changing any data."""
         with conn:
             conn.execute(
                 "UPDATE sources SET last_heartbeat_at = ? WHERE id = ?",

@@ -1,25 +1,9 @@
 #!/usr/bin/env python3
-"""
-gog_probe.py - read-only probe of GOG's installer download API.
+"""Read-only probe of GOG's installer download API.
 
-Question it answers: does GET api.gog.com/products/{id}/downlink/installer/{file_id}
-still give a usable download link and a checksum link for an offline installer?
-
-It never downloads a whole file (only the first 1 KiB) and never prints tokens or
-full signed URLs. Your login stays on this machine, in a private file.
-
-Setup (once):
-    pip install requests
-    copy .env.example to .env (repo root) and fill in GOG_CLIENT_ID and
-    GOG_CLIENT_SECRET from gogdl/auth.py in your heroic-gogdl fork.
-    Real environment variables take precedence over .env.
-
-Use:
-    python3 gog_probe.py login                     # prints a link; sign in; paste the result
-    python3 gog_probe.py probe --slug knytt_classic
-    python3 gog_probe.py probe --id 1234567890     # if you know the product id
-
-Copy the output of "probe" back into the chat; it contains no secrets.
+Asks whether GET api.gog.com/products/{id}/downlink/installer/{file_id} still gives a usable
+download link and checksum link. It never downloads more than the first 1 KiB of a file and
+never prints tokens or signed links; the login stays in a private file on this machine.
 """
 import argparse
 import json
@@ -38,6 +22,21 @@ except ImportError:
 TOKEN_FILE = os.path.expanduser("~/.config/hoard-probe/gog_tokens.json")
 REDIRECT = "https://embed.gog.com/on_login_success?origin=client"
 UA = "hoard-probe/0.1"
+
+USAGE = """
+Setup (once):
+    pip install requests
+    copy .env.example to .env (repo root) and fill in GOG_CLIENT_ID and
+    GOG_CLIENT_SECRET from gogdl/auth.py in your heroic-gogdl fork.
+    Real environment variables take precedence over .env.
+
+Use:
+    python3 gog_probe.py login                     # prints a link; sign in; paste the result
+    python3 gog_probe.py probe --slug knytt_classic
+    python3 gog_probe.py probe --id 1234567890     # if you know the product id
+
+Copy the output of "probe" back into the chat; it contains no secrets.
+"""
 
 
 def load_dotenv():
@@ -62,6 +61,7 @@ def load_dotenv():
 
 
 def client_creds():
+    """Return the GOG client id and secret from the environment or .env, or exit."""
     load_dotenv()
     cid = os.environ.get("GOG_CLIENT_ID")
     sec = os.environ.get("GOG_CLIENT_SECRET")
@@ -82,6 +82,7 @@ def redact(url):
 
 
 def save_tokens(data):
+    """Write the login tokens to the private token file (owner-only)."""
     os.makedirs(os.path.dirname(TOKEN_FILE), mode=0o700, exist_ok=True)
     data["loginTime"] = time.time()
     with open(TOKEN_FILE, "w") as f:
@@ -90,6 +91,7 @@ def save_tokens(data):
 
 
 def token_request(params):
+    """Ask GOG's token endpoint for tokens; exit with the HTTP status on failure."""
     r = requests.get("https://auth.gog.com/token", params=params,
                      headers={"User-Agent": UA}, timeout=20)
     if not r.ok:
@@ -98,6 +100,7 @@ def token_request(params):
 
 
 def cmd_login(_args):
+    """Walk through the browser login and save the tokens."""
     cid, _ = client_creds()
     url = ("https://auth.gog.com/auth?" + urllib.parse.urlencode({
         "client_id": cid, "redirect_uri": REDIRECT,
@@ -118,6 +121,7 @@ def cmd_login(_args):
 
 
 def get_session():
+    """Return a requests session with a valid bearer token, refreshing it when due."""
     if not os.path.exists(TOKEN_FILE):
         sys.exit("Not logged in. Run: python3 gog_probe.py login")
     with open(TOKEN_FILE) as f:
@@ -135,18 +139,22 @@ def get_session():
 
 
 def step(n, title):
+    """Print a numbered step heading."""
     print(f"\n[{n}] {title}")
 
 
 def ok(msg):
+    """Print a passing result line."""
     print("    OK   " + msg)
 
 
 def fail(msg):
+    """Print a failing result line."""
     print("    FAIL " + msg)
 
 
 def resolve_slug(s, owned, slug):
+    """Return the product id of an owned game's slug, or None."""
     for i in range(0, len(owned), 50):
         batch = owned[i:i + 50]
         r = s.get("https://api.gog.com/products",
@@ -161,6 +169,7 @@ def resolve_slug(s, owned, slug):
 
 
 def cmd_probe(args):
+    """Run the read-only checks of the installer download API against one game."""
     s = get_session()
 
     step(1, "Owned games: GET embed.gog.com/user/data/games")
@@ -280,7 +289,8 @@ def cmd_probe(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
+    """Parse the command line and run login or probe."""
+    ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("login")

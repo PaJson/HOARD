@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class VersionIn(BaseModel):
+    """One downloadable version, or a store entitlement, of an item."""
     label: str
     kind: Literal["files", "store", "remote"]
     # What the download is for: the game itself, an official patch, an update, DLC or extras.
@@ -20,6 +21,7 @@ class VersionIn(BaseModel):
 
 
 class ItemIn(BaseModel):
+    """One thing a source reports, with its versions."""
     key: str = Field(min_length=1)
     category: str = Field(min_length=1)
     subcategory: str | None = None
@@ -32,12 +34,14 @@ class ItemIn(BaseModel):
 
 
 class SnapshotIn(BaseModel):
+    """Everything a source currently knows; replaces its earlier snapshot."""
     generated_at: datetime
     allow_empty: bool = False
     items: list[ItemIn]
 
     @model_validator(mode="after")
     def _check(self):
+        """Reject an empty snapshot (unless allowed) and duplicate item keys."""
         if not self.items and not self.allow_empty:
             raise ValueError('empty snapshot rejected; send "allow_empty": true to confirm')
         keys = [i.key for i in self.items]
@@ -47,6 +51,7 @@ class SnapshotIn(BaseModel):
 
 
 class SnapshotResult(BaseModel):
+    """Counts returned after a snapshot has been applied."""
     added: int
     updated: int
     marked_missing: int

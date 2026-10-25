@@ -1,18 +1,17 @@
 """Turn game folders into snapshot items. Reads only; never changes a file.
 
-Layouts (see the config example):
-
-    at-folders   <game>/@Origin/<entry>   every entry (file or folder) under an @ folder is
-                                          one version; names in `bundle` make the whole @
-                                          folder one version (GOG installers + .bin parts)
-    children     <game>/<release>         every sub-folder is one version (Scene)
-
-Loose .url, .htm and .html files are link files, never part of a game, so they are skipped
-(their contents are not read). Inside a folder they are left alone: they belong to it.
-
-Any unreadable path raises ScanError, so the caller sends nothing and the server keeps
-the old catalog.
+Any unreadable path raises ScanError, so the caller sends nothing and the server keeps the
+old catalog. The two folder layouts and the link-file rule are described just below.
 """
+# Layouts (see the config example):
+#
+#   at-folders   <game>/@Origin/<entry>   every entry (file or folder) under an @ folder is
+#                                         one version; names in `bundle` make the whole @
+#                                         folder one version (GOG installers + .bin parts)
+#   children     <game>/<release>         every sub-folder is one version (Scene)
+#
+# Loose .url, .htm and .html files are link files, never part of a game, so they are skipped
+# (their contents are not read). Inside a folder they are left alone: they belong to it.
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -24,11 +23,12 @@ LOOSE_SUFFIXES = (".url", ".htm", ".html")
 
 
 class ScanError(Exception):
-    pass
+    """A library could not be read: the scan is abandoned and nothing is sent."""
 
 
 @dataclass
 class Library:
+    """One configured library root and how its folders are laid out."""
     name: str
     path: str
     category: str = "games"
@@ -38,6 +38,7 @@ class Library:
 
 
 def _raise(err):
+    """Turn an os.walk error into a ScanError (os.walk ignores errors unless told)."""
     raise ScanError(f"Cannot read {err.filename}: {err.strerror}")
 
 
@@ -62,6 +63,7 @@ def tree_stats(path):
 
 
 def _iso(timestamp):
+    """Format a timestamp as UTC text like 2026-10-25T18:00:00Z, or None."""
     if timestamp is None:
         return None
     return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -77,6 +79,7 @@ def _created(path):
 
 
 def _listdir(path):
+    """Return the entries of a folder sorted by name, or raise ScanError."""
     try:
         with os.scandir(path) as it:
             return sorted(it, key=lambda e: e.name.lower())
@@ -90,6 +93,7 @@ def _loose_file(entry):
 
 
 def _version(label, path, role="main"):
+    """Build one snapshot version for a file or folder, with size, count and dates."""
     size, count, newest = tree_stats(path)
     return {
         "label": label,
@@ -105,6 +109,7 @@ def _version(label, path, role="main"):
 
 
 def _scan_at_folders(lib, game):
+    """Scan <game>/@Origin/<entry> into versions and the list of main origins."""
     versions, origins = [], []
     for at in _listdir(game.path):
         if not (at.name.startswith("@") and at.is_dir()):
@@ -126,6 +131,7 @@ def _scan_at_folders(lib, game):
 
 
 def _scan_children(lib, game):
+    """Scan <game>/<release> folders into versions (the Scene layout)."""
     versions = []
     for child in _listdir(game.path):
         if child.is_dir():
@@ -136,6 +142,7 @@ def _scan_children(lib, game):
 
 
 def scan_library(lib: Library):
+    """Scan one library into snapshot items; raise ScanError if it cannot be read."""
     if not os.path.isdir(lib.path):
         raise ScanError(f"Library folder not found: {lib.path}")
     scan = {"at-folders": _scan_at_folders, "children": _scan_children}.get(lib.layout)
@@ -164,6 +171,7 @@ def scan_library(lib: Library):
 
 
 def build_snapshot(libraries, now=None):
+    """Scan all libraries into one snapshot dict."""
     items = []
     for lib in libraries:
         items.extend(scan_library(lib))

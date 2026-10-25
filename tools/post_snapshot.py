@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""
-post_snapshot.py - send a snapshot JSON file to a running HOARD server.
-
-For trying the API with fake data:
-    python -m hoard.admin create-source --kind folder --label Local     # prints a token
-    python -m uvicorn hoard.main:app --factory
-    python tools/post_snapshot.py samples/snapshot.json --source 1 --token <token>
-
-The token can also come from the HOARD_TOKEN environment variable.
-Use --drop KEY (repeatable) to leave items out and see them marked missing.
-"""
+"""Send a snapshot JSON file to a running HOARD server, to try the API with fake data."""
 import argparse
 import json
 import os
@@ -20,9 +10,19 @@ try:
 except ImportError:
     sys.exit("This script needs 'requests': pip install requests")
 
+USAGE = """
+python -m hoard.admin create-source --kind folder --label Local     # prints a token
+python -m uvicorn hoard.main:app --factory
+python tools/post_snapshot.py samples/snapshot.json --source 1 --token <token>
+
+The token can also come from the HOARD_TOKEN environment variable.
+Use --drop KEY (repeatable) to leave items out and see them marked missing.
+"""
+
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
+    """Read a snapshot file and PUT it to the server, optionally dropping items."""
+    ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file")
     ap.add_argument("--url", default="http://127.0.0.1:8000")
