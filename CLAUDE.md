@@ -238,7 +238,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-10-25, version 0.1.0 (nothing tagged or released yet). Stage 1 is done except the zip (step 4b).
+As of 2026-11-01, version 0.1.0 (nothing tagged or released yet). Stage 1 is done.
 
 **Built and working**
 
@@ -248,11 +248,14 @@ As of 2026-10-25, version 0.1.0 (nothing tagged or released yet). Stage 1 is don
 - Tooling: CI (tests on 3 OS x Python 3.11 and 3.14, ruff, Pyright), the `ANN` annotation rule, the docstring test, a release workflow (untested until the first tag), and a GitHub ruleset on `main` (pull request, the 8 checks, squash only). Run locally: `python -m uvicorn hoard.main:app --factory`; the agent token is `HOARD_AGENT_TOKEN` in `.env`.
 - `tools/gog_probe.py` was run: GOG's installer link works (Range 206, MD5 per 10 MiB chunk), so the GOG downloader will be our own Python. Not built yet.
 
-**Next: step 4b, the streamed stored zip**
+**Downloads (step 4b, done)**
 
-- Folder rows and "Download all as zip" are disabled placeholders; `/dl` answers 501 for a folder. The zip root is a version's path or a sub-path of it (same path rules as files).
-- Also from the Downloads section: a copyable `aria2c` / `wget` command per file.
-- After that: stage 2 (IGDB, covers, duplicate groups).
+- `hoard/zipstream.py` streams a stored zip with an exact Content-Length (header, 512 KB chunks with CRC32, data descriptor, central directory; ZIP64 only when needed). Symlinks are skipped; a file that shrinks mid-stream aborts the download. Tested with `zipfile`, ZIP64 only structurally (no 4 GiB file was streamed).
+- `/dl/{version}/{folder}` downloads a folder as `<folder>.zip`; `/zip/{item}/{role}` ("Download all as zip" per section) has one top folder per version. No range support for zips: a dropped download starts over.
+- File rows have "aria2c" and "wget" buttons that copy a resuming command (`app.js`; needs HTTPS or localhost for the clipboard, else a prompt shows the command). Hidden on phones.
+- Not done: nginx settings (`proxy_buffering off`, long timeouts), zipping from an agent's HTTP address (the `remote` kind), empty folders are not stored in a zip.
+
+**Next:** stage 2 (IGDB, covers, duplicate groups).
 
 **Open decisions and ideas**
 

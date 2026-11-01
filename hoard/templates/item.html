@@ -34,7 +34,11 @@
   <summary>
     <h2>{{ s.title }}</h2>
     <span class="sum">{{ s.versions|length }} &middot; {{ s.size|filesize }}</span>
-    <button disabled title="Downloads come in a later step">Download all as zip</button>
+    {% if s.zippable -%}
+    <a class="btn" href="/zip/{{ item.id }}/{{ s.role }}" title="Everything in this section as one zip">Download all as zip</a>
+    {%- else -%}
+    <button disabled title="Nothing to download from the server in this section">Download all as zip</button>
+    {%- endif %}
   </summary>
   <div class="vlist">
     <div class="vrow vhead"><span>Name</span><span class="num files">Files</span><span class="num">Size</span><span></span></div>

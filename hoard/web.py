@@ -174,11 +174,13 @@ def game(request: Request, item_id: int,
             group.append({"id": r["id"], "label": r["label"], "kind": r["kind"],
                           "size": r["size_bytes"], "files": r["file_count"], "rel": "",
                           "path": location.get("path"),
+                          "filename": Path(location["path"]).name if location.get("path") else None,
                           "is_dir": browsable and location.get("is_dir", r["file_count"] != 1),
                           "browsable": browsable})
         if group:
             sections.append({
-                "title": title, "versions": group,
+                "title": title, "role": role, "versions": group,
+                "zippable": any(v["browsable"] for v in group),
                 "size": sum(v["size"] or 0 for v in group),
                 # Long sections start collapsed; the game itself is always open.
                 "open": role == "main" or len(group) <= COLLAPSE_OVER,
