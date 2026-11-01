@@ -141,8 +141,58 @@ def test_single_file_version_downloads_without_a_path(site):
     assert r.status_code == 200 and r.content == b"ZIPDATA"
 
 
-def test_folder_download_is_not_available_yet(site):
-    assert site["client"].get(f"/dl/{site['ids']['Release']}/sub").status_code == 501
+def test_folder_downloads_as_one_stored_zip_with_exact_length(site):
+    import io
+    import zipfile
+
+    r = site["client"].get(f"/dl/{site['ids']['Release']}/sub")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert int(r.headers["content-length"]) == len(r.content)
+    assert 'filename="sub.zip"' in r.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert z.testzip() is None
+        assert sorted(z.namelist()) == ["sub/b.txt", "sub/deeper/c.txt"]
+        assert z.read("sub/b.txt") == b"bee"
+
+
+def test_whole_version_zip_is_named_after_the_folder(site):
+    r = site["client"].get(f"/dl/{site['ids']['Release']}/")
+    assert 'filename="Release.zip"' in r.headers["content-disposition"]
+
+
+def test_empty_folder_has_nothing_to_zip(site):
+    (site["root"] / "Release" / "empty").mkdir()
+    assert site["client"].get(f"/dl/{site['ids']['Release']}/empty").status_code == 404
+
+
+def test_unreadable_share_answers_503_before_sending(site, monkeypatch):
+    from hoard import zipstream
+
+    def boom(*_a):
+        raise OSError(5, "I/O error")
+
+    monkeypatch.setattr(zipstream, "collect", boom)
+    assert site["client"].get(f"/dl/{site['ids']['Release']}/sub").status_code == 503
+
+
+def test_section_zip_has_one_top_folder_per_version(site):
+    import io
+    import zipfile
+
+    r = site["client"].get(f"/zip/{site['item']}/main")
+    assert r.status_code == 200 and int(r.headers["content-length"]) == len(r.content)
+    assert "Game - Game.zip" in r.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert z.testzip() is None
+        assert sorted(z.namelist()) == ["Release/a.txt", "Release/sub/b.txt",
+                                        "Release/sub/deeper/c.txt", "single.zip"]
+
+
+def test_section_zip_unknown_item_or_role_is_404(site):
+    c = site["client"]
+    assert c.get("/zip/9999/main").status_code == 404
+    assert c.get(f"/zip/{site['item']}/nonsense").status_code == 404
+    assert c.get(f"/zip/{site['item']}/dlc").status_code == 404  # no such versions
 
 
 def test_unknown_and_store_versions_are_404(site):
@@ -174,6 +224,8 @@ def test_item_page_rows_expand_for_folders_and_link_files(site):
     ids = site["ids"]
     assert f'<details class="node" hx-get="/v/{ids["Release"]}/list?path="' in html
     assert f'href="/dl/{ids["single.zip"]}/"' in html  # file version: direct link, no expander
+    assert f'href="/zip/{site["item"]}/main"' in html  # the section's "Download all as zip"
+    assert 'data-tool="aria2c"' in html and 'data-tool="wget"' in html  # copyable commands
     steam_row = html[html.index(">Steam<"):]
     assert "Nothing to download from the server" in steam_row
 

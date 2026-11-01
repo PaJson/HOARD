@@ -8,12 +8,14 @@ import os
 import sqlite3
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 
+from . import zipstream
 from .deps import get_conn
-from .web import templates
+from .web import ROLE_SECTIONS, templates
 
 router = APIRouter()
 
@@ -84,11 +86,58 @@ def list_version(request: Request, version_id: int, path: str = "",
     return templates.TemplateResponse(request, "_children.html", ctx)
 
 
+def zip_response(roots: list[tuple[str, Path]], zip_name: str) -> StreamingResponse:
+    """Stream the given (name, path) roots as one stored zip with an exact Content-Length."""
+    try:
+        entries = zipstream.collect(roots)
+    except OSError as e:
+        # A share can be offline or slow: refuse before sending anything.
+        raise HTTPException(503, f"Cannot read the files: {e.strerror or e}") from None
+    if not entries:
+        raise HTTPException(404, "Nothing to put in a zip")
+    # The ASCII name is for old clients; filename* carries the real UTF-8 name.
+    ascii_name = zip_name.encode("ascii", "replace").decode().replace('"', "_").replace("?", "_")
+    headers = {
+        "Content-Length": str(zipstream.total_length(entries)),
+        "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(zip_name)}",
+    }
+    return StreamingResponse(zipstream.stream(entries), media_type="application/zip", headers=headers)
+
+
 @router.get("/dl/{version_id}/{path:path}", include_in_schema=False)
 def download(version_id: int, path: str = "",
-             conn: sqlite3.Connection = Depends(get_conn)) -> FileResponse:
-    """A single file, with HTTP range support. Folders come with the zip step."""
+             conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """A file with HTTP range support, or a folder as one streamed zip (no ranges: a drop restarts)."""
     target = resolve_inside(version_root(conn, version_id), path)
     if target.is_dir():
-        raise HTTPException(501, "Downloading a folder is not available yet")
+        return zip_response([(target.name, target)], f"{target.name}.zip")
     return FileResponse(target, filename=target.name, media_type="application/octet-stream")
+
+
+@router.get("/zip/{item_id}/{role}", include_in_schema=False)
+def download_section(item_id: int, role: str,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> StreamingResponse:
+    """Every downloadable version of one role of a game in one zip, one top folder per version."""
+    item = conn.execute("SELECT title FROM items WHERE id = ? AND category = 'games'",
+                        (item_id,)).fetchone()
+    titles = dict(ROLE_SECTIONS)
+    if item is None or role not in titles:
+        raise HTTPException(404, "Not found")
+    rows = conn.execute("SELECT id FROM versions WHERE item_id = ? AND role = ? AND kind = 'files'"
+                        " ORDER BY label COLLATE NOCASE", (item_id, role)).fetchall()
+    roots: list[tuple[str, Path]] = []
+    taken: set[str] = set()
+    for r in rows:
+        try:
+            base = resolve_inside(version_root(conn, r["id"]), "")
+        except HTTPException:
+            continue  # a version whose files are gone must not block the others
+        # Two versions can share a folder name: number the later ones.
+        name, n = base.name, 2
+        while name.lower() in taken:
+            name, n = f"{base.name} ({n})", n + 1
+        taken.add(name.lower())
+        roots.append((name, base))
+    if not roots:
+        raise HTTPException(404, "Nothing to put in a zip")
+    return zip_response(roots, f"{item['title']} - {titles[role]}.zip")
