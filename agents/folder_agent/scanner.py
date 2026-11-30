@@ -12,7 +12,10 @@ old catalog. The two folder layouts and the link-file rule are described just be
 #
 # Loose .url, .htm and .html files are link files, never part of a game, so they are skipped
 # (their contents are not read). Inside a folder they are left alone: they belong to it.
+import ctypes
 import os
+import struct
+import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NoReturn
@@ -70,13 +73,46 @@ def _iso(timestamp: float | None) -> str | None:
     return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _created(path: str) -> float | None:
-    """When the entry itself was created on its disk, where the platform tells us
-    (Windows does; a Linux mount of a share may not)."""
+# struct statx (linux/stat.h): the birth time is a (seconds: s64, nanoseconds: u32) pair at byte 80.
+STATX_BTIME = 0x800
+STATX_BTIME_OFFSET = 80
+AT_FDCWD = -100
+AT_SYMLINK_NOFOLLOW = 0x100
+
+
+def _statx_birthtime(path: str) -> float | None:
+    """Return the creation time through the Linux statx call, or None if it is not available.
+
+    Python's os.lstat has no st_birthtime on Linux, but statx does report it for filesystems
+    that store one (ext4, btrfs, CIFS). None also covers old kernels, musl and other platforms.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
     try:
-        return getattr(os.lstat(path), "st_birthtime", None)
+        libc = ctypes.CDLL(None, use_errno=True)
+        buf = ctypes.create_string_buffer(256)
+        rc = libc.statx(AT_FDCWD, os.fsencode(path), AT_SYMLINK_NOFOLLOW, STATX_BTIME, buf)
+    except (OSError, AttributeError):
+        return None
+    if rc != 0:
+        return None
+    (mask,) = struct.unpack_from("<I", buf, 0)
+    if not mask & STATX_BTIME:
+        return None
+    seconds, nanoseconds = struct.unpack_from("<qI", buf, STATX_BTIME_OFFSET)
+    return seconds + nanoseconds / 1e9
+
+
+def _created(path: str) -> float | None:
+    """When the entry itself was created on its disk, or None if the filesystem does not say.
+
+    Windows and macOS give st_birthtime; on Linux it comes from statx.
+    """
+    try:
+        birth = getattr(os.lstat(path), "st_birthtime", None)
     except OSError as e:
         raise ScanError(f"Cannot read {path}: {e.strerror}") from e
+    return birth if birth is not None else _statx_birthtime(path)
 
 
 def _listdir(path: str) -> list[os.DirEntry[str]]:
