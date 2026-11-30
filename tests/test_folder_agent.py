@@ -147,3 +147,69 @@ def test_scan_result_is_accepted_by_the_server(tmp_path):
     roles = sorted(x[0] for x in conn.execute("SELECT role FROM versions"))
     assert roles == ["main", "main", "patch"]
     conn.close()
+
+
+def test_read_credentials_prefers_the_file_then_the_environment(tmp_path, monkeypatch):
+    import json
+
+    from agents.folder_agent.__main__ import read_credentials
+
+    creds = tmp_path / "c.json"
+    creds.write_text(json.dumps({"source_id": 3, "token": "abc"}))
+    assert read_credentials(str(creds), {"source_id": 1}) == (3, "abc")
+
+    monkeypatch.setenv("HOARD_AGENT_TOKEN", "env-token")
+    assert read_credentials(None, {"source_id": 1}) == (1, "env-token")
+
+    monkeypatch.delenv("HOARD_AGENT_TOKEN")
+    with pytest.raises(RuntimeError):
+        read_credentials(None, {"source_id": 1})
+
+
+def test_run_once_sends_the_snapshot_with_the_credentials(tmp_path, monkeypatch):
+    import argparse
+    import json
+
+    import requests
+
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "Game A/@P2P/Game.A-GROUP/setup.exe", 100)
+    creds = tmp_path / "c.json"
+    creds.write_text(json.dumps({"source_id": 5, "token": "tok"}))
+    sent = {}
+
+    class Reply:
+        ok, status_code, text = True, 200, "{}"
+
+    def fake_put(url, json, headers, timeout):
+        sent.update(url=url, headers=headers, items=len(json["items"]))
+        return Reply()
+
+    monkeypatch.setattr(requests, "put", fake_put)
+    monkeypatch.setenv("HOARD_SERVER_URL", "http://hoard:8000/")
+    args = argparse.Namespace(dry_run=False, json=False, credentials=str(creds))
+    libs = [Library("Games", str(tmp_path), layout="at-folders")]
+
+    assert run_once({"server_url": "http://ignored"}, libs, args) is True
+    assert sent == {"url": "http://hoard:8000/api/v1/sources/5/snapshot",
+                    "headers": {"Authorization": "Bearer tok"}, "items": 1}
+
+
+def test_run_once_reports_a_failed_round_when_the_server_is_unreachable(tmp_path, monkeypatch):
+    import argparse
+
+    import requests
+
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "Game A/@P2P/Game.A-GROUP/setup.exe", 100)
+    monkeypatch.setenv("HOARD_AGENT_TOKEN", "tok")
+
+    def refuse(*a, **k):
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(requests, "put", refuse)
+    args = argparse.Namespace(dry_run=False, json=False, credentials=None)
+    libs = [Library("Games", str(tmp_path), layout="at-folders")]
+    assert run_once({"server_url": "http://x", "source_id": 1}, libs, args) is False

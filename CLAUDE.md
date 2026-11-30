@@ -238,12 +238,12 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-11-01, version 0.1.0 (nothing tagged or released yet). Stage 1 is done.
+As of 2026-11-30, version 0.1.0. Stage 1 is done. Docker/compose is written but not yet run on the server.
 
 **Built and working**
 
 - Server (FastAPI, SQLite): `PUT /api/v1/sources/{id}/snapshot`, `POST .../heartbeat`, `GET /api/v1/info`. Versions have a `role` (main, patch, update, dlc, extra) and `created_at` / `modified_at`; items have `first_seen`.
-- Folder agent: `python -m agents.folder_agent --config agents/folder_agent/config.toml [--dry-run]`. Layouts `at-folders` (`<game>/@P2P|@GitHub|@GitLab|@Release|@SCS|@GOG|@Patches|@Update|@DLC|@Xtra/<entry>`) and `children` (Scene). Loose `.url`/`.htm(l)` files are skipped. If any library cannot be read, nothing is sent. My test data is `D:\Games_P2P`, `D:\Games_GOG`, `D:\Games_Scene` (kept for all future tests); the local `config.toml` is gitignored.
+- Folder agent: `python -m agents.folder_agent --config agents/folder_agent/config.toml [--dry-run]`. Layouts `at-folders` (`<game>/@P2P|@GitHub|@GitLab|@Release|@SCS|@GOG|@Patches|@Update|@DLC|@Xtra/<entry>`) and `children` (Scene). Loose `.url`/`.htm(l)` files are skipped. If any library cannot be read, nothing is sent. The local `config.toml` is gitignored.
 - Web UI: `/games` (source tabs, origin chips, "Has" filter, title search, sort Title / Newly added, at most two badges plus `+N`) and `/games/{id}` (sections with count and total size, collapsible when over 6 rows, nested rows that load one folder level at a time with htmx). Files download from `/dl/{version_id}/{path}` with HTTP range support; path safety is in `hoard/files.py` (`resolve_inside`).
 - Tooling: CI (tests on 3 OS x Python 3.11 and 3.14, ruff, Pyright), the `ANN` annotation rule, the docstring test, a release workflow (untested until the first tag), and a GitHub ruleset on `main` (pull request, the 8 checks, squash only). Run locally: `python -m uvicorn hoard.main:app --factory`; the agent token is `HOARD_AGENT_TOKEN` in `.env`.
 - `tools/gog_probe.py` was run: GOG's installer link works (Range 206, MD5 per 10 MiB chunk), so the GOG downloader will be our own Python. Not built yet.
@@ -253,9 +253,16 @@ As of 2026-11-01, version 0.1.0 (nothing tagged or released yet). Stage 1 is don
 - `hoard/zipstream.py` streams a stored zip with an exact Content-Length (header, 512 KB chunks with CRC32, data descriptor, central directory; ZIP64 only when needed). Symlinks are skipped; a file that shrinks mid-stream aborts the download. Tested with `zipfile`, ZIP64 only structurally (no 4 GiB file was streamed).
 - `/dl/{version}/{folder}` downloads a folder as `<folder>.zip`; `/zip/{item}/{role}` ("Download all as zip" per section) has one top folder per version. No range support for zips: a dropped download starts over.
 - File rows have "aria2c" and "wget" buttons that copy a resuming command (`app.js`; needs HTTPS or localhost for the clipboard, else a prompt shows the command). Hidden on phones.
-- Not done: nginx settings (`proxy_buffering off`, long timeouts), zipping from an agent's HTTP address (the `remote` kind), empty folders are not stored in a zip.
+- Not done: nginx settings are only an untested example in `deploy/`, zipping from an agent's HTTP address (the `remote` kind), empty folders are not stored in a zip.
 
-**Next:** stage 2 (IGDB, covers, duplicate groups).
+**Docker and compose (written, not yet run)**
+
+- `Dockerfile` (one image, `python:3.14-slim`, user 10001) and `compose.yaml`: service `hoard` (runs `python -m hoard.admin ensure-source`, then uvicorn) and `folder-agent` (`--every` minutes, default 360). Shares are bind-mounted read-only with `rslave` propagation. Settings are in `.env.example`; `deploy/nginx.example.conf` has the download settings.
+- `ensure-source` makes the folder source and writes `{"source_id", "token"}` to `/data/folder-agent.json` (mode 600) if that file is missing or stale (for example after a wipe); the agent reads it with `--credentials`.
+- Checked here: the agent loop, `ensure-source` and the server end to end without Docker, and `docker compose config`. Not checked: `docker build`, a real compose run (Docker Desktop was off), `rslave` with the systemd automounts, whether user 10001 can read the shares, nginx.
+- My old test libraries `D:\Games_P2P`, `D:\Games_GOG` and `D:\Games_Scene` are gone from this PC; tests use synthetic trees.
+
+**Next:** run it on optiplex and fix what breaks, then stage 2 (IGDB, covers, duplicate groups).
 
 **Open decisions and ideas**
 
@@ -264,7 +271,6 @@ As of 2026-11-01, version 0.1.0 (nothing tagged or released yet). Stage 1 is don
 - Origins table (logo, colour, priority per origin) comes with the Admin page in stage 2. "Newly released" comes from IGDB. "Newly added" uses `created_at` (a Windows creation date; a Linux mount of the shares may not report it, then `modified_at`, then `first_seen`): check this on the server.
 - `@GitHub|@GitLab/Repo` is source code and `Release` the built game, but both count as main for now. A `Crack` folder left under `@P2P` is listed as main.
 - Folder sizes are not shown in nested rows (listing is lazy; sizes on a share are slow).
-- The folder agent's token is still made by hand with `hoard.admin`; the automatic first-start token and the Docker/compose setup are not built.
 
 ## Open questions
 
