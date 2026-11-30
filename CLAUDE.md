@@ -270,7 +270,7 @@ As of 2026-11-30, version 0.1.0. Stage 1 is done. Docker/compose runs on optiple
 
 - Folder naming rules (":" becomes "-", forbidden characters become "_") are not decoded into real titles yet.
 - Versions: no version column for now; wait for a bigger data sample. The GOG file name pattern is noted above.
-- Origins table (logo, colour, priority per origin) comes with the Admin page in stage 2. "Newly released" comes from IGDB. "Newly added" uses `created_at` (a Windows creation date, then `modified_at`, then `first_seen`). On optiplex all 2598 versions have no `created_at` (Python's `os.lstat` has no `st_birthtime` on Linux; whether the CIFS mount holds the date is unchecked, `stat -c %w` would tell), so "Newly added" there is the newest file date, which a copied folder keeps from its source.
+- Origins table (logo, colour, priority per origin) comes with the Admin page in stage 2. "Newly released" comes from IGDB. "Newly added" uses `created_at` (a Windows creation date, then `modified_at`, then `first_seen`). On optiplex the CIFS mount does store a birth time, but Python's `os.lstat` has no `st_birthtime` on Linux, so the agent reads it with `statx` through `ctypes` (`_statx_birthtime`; unchecked on the server until deployed). A game folder that was copied keeps its new creation date, which is what "Newly added" should show.
 - `@GitHub|@GitLab/Repo` is source code and `Release` the built game, but both count as main for now. A `Crack` folder left under `@P2P` is listed as main.
 - Folder sizes are not shown in nested rows (listing is lazy; sizes on a share are slow).
 

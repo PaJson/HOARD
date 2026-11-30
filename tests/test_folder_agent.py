@@ -213,3 +213,36 @@ def test_run_once_reports_a_failed_round_when_the_server_is_unreachable(tmp_path
     args = argparse.Namespace(dry_run=False, json=False, credentials=None)
     libs = [Library("Games", str(tmp_path), layout="at-folders")]
     assert run_once({"server_url": "http://x", "source_id": 1}, libs, args) is False
+
+
+def test_created_uses_statx_when_the_platform_has_no_birthtime(tmp_path, monkeypatch):
+    import os
+
+    from agents.folder_agent import scanner
+
+    folder = tmp_path / "Game"
+    folder.mkdir()
+    # Fake an os.lstat result without st_birthtime, as on Linux.
+    real = os.lstat(folder)
+    monkeypatch.setattr(scanner.os, "lstat", lambda p: os.stat_result(tuple(real)))
+    monkeypatch.setattr(scanner, "_statx_birthtime", lambda p: 1700000000.5)
+    assert scanner._created(str(folder)) == 1700000000.5
+
+    # Without any answer the date stays unknown.
+    monkeypatch.setattr(scanner, "_statx_birthtime", lambda p: None)
+    assert scanner._created(str(folder)) is None
+
+
+def test_statx_birthtime_is_none_or_plausible(tmp_path):
+    import sys
+    import time
+
+    from agents.folder_agent import scanner
+
+    (tmp_path / "f").write_text("x")
+    born = scanner._statx_birthtime(str(tmp_path / "f"))
+    if not sys.platform.startswith("linux"):
+        assert born is None
+    else:
+        # Not every filesystem stores a birth time (tmpfs often does not).
+        assert born is None or abs(time.time() - born) < 3600
