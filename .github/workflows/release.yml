@@ -69,7 +69,8 @@ jobs:
           git archive --format=zip --prefix="HOARD-${version}/" \
             -o "dist/HOARD-${version}.zip" "refs/tags/${GITHUB_REF_NAME}" -- \
             hoard agents modules tools samples \
-            requirements.txt .env.example README.md LICENSE
+            requirements.txt .env.example README.md LICENSE \
+            Dockerfile compose.yaml .dockerignore deploy
           unzip -l "dist/HOARD-${version}.zip" | tail -n 1
 
       - name: Create the release

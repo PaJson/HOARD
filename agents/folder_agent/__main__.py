@@ -1,17 +1,26 @@
-"""Command line: python -m agents.folder_agent --config agents/folder_agent/config.toml
+"""Scan the configured libraries and PUT a snapshot to the server (once, or every N minutes).
 
-Scans the configured libraries and PUTs a snapshot to the server. With --dry-run it
-only prints what it found. If any library cannot be read, nothing is sent.
-The token comes from HOARD_AGENT_TOKEN (environment or a .env file).
+If any library cannot be read, nothing is sent and the catalog keeps its old data.
 """
 import argparse
 import json
 import os
 import sys
+import time
 import tomllib
 from typing import Any
 
 from .scanner import Library, ScanError, build_snapshot
+
+USAGE = """
+python -m agents.folder_agent --config agents/folder_agent/config.toml [--dry-run]
+python -m agents.folder_agent --config /config/folder-agent.toml --credentials /data/folder-agent.json --every 360
+
+The token comes from HOARD_AGENT_TOKEN (environment or a .env file), or from a credentials file
+(--credentials) holding {"source_id", "token"}, which the server writes on first start.
+With --every N it keeps running and scans every N minutes; a failed round is logged and retried.
+HOARD_SERVER_URL overrides server_url from the config.
+"""
 
 
 def load_dotenv(path: str = ".env") -> None:
@@ -46,43 +55,70 @@ def print_summary(snapshot: dict[str, Any]) -> None:
     print(f"\n{len(snapshot['items'])} items")
 
 
-def main() -> None:
-    """Scan the libraries, then print the result (--dry-run) or PUT the snapshot to the server.
+def read_credentials(path: str | None, cfg: dict[str, Any]) -> tuple[int, str]:
+    """Return (source_id, token) from the credentials file, else from the config and environment."""
+    if path:
+        with open(path, encoding="utf-8") as f:
+            saved = json.load(f)
+        return int(saved["source_id"]), str(saved["token"])
+    token = os.environ.get("HOARD_AGENT_TOKEN")
+    if not token:
+        raise RuntimeError("Set HOARD_AGENT_TOKEN (environment or .env) or pass --credentials.")
+    return int(cfg["source_id"]), token
 
-    Nothing is sent when any library cannot be read.
+
+def run_once(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace) -> bool:
+    """Scan once, then print (--dry-run) or send; return False if the round failed.
+
+    Nothing is sent when any library cannot be read, so the catalog keeps its old data.
     """
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", required=True)
-    ap.add_argument("--dry-run", action="store_true", help="scan and print, do not send")
-    ap.add_argument("--json", action="store_true", help="with --dry-run: print the raw JSON")
-    args = ap.parse_args()
-
-    load_dotenv()
-    cfg, libraries = load_config(args.config)
     try:
         snapshot = build_snapshot(libraries)
     except ScanError as e:
-        sys.exit(f"Scan failed, nothing sent: {e}")
+        print(f"Scan failed, nothing sent: {e}", file=sys.stderr)
+        return False
 
     if args.dry_run:
         if args.json:
             print(json.dumps(snapshot, indent=2))
         else:
             print_summary(snapshot)
-        return
+        return True
 
     import requests
 
-    token = os.environ.get("HOARD_AGENT_TOKEN")
-    if not token:
-        sys.exit("Set HOARD_AGENT_TOKEN (environment or .env).")
-    url = f"{cfg['server_url'].rstrip('/')}/api/v1/sources/{cfg['source_id']}/snapshot"
-    r = requests.put(url, json=snapshot, headers={"Authorization": f"Bearer {token}"},
-                     timeout=60)
-    print(f"HTTP {r.status_code}: {r.text}")
-    if not r.ok:
-        sys.exit(1)
+    try:
+        source_id, token = read_credentials(args.credentials, cfg)
+        base = os.environ.get("HOARD_SERVER_URL") or cfg["server_url"]
+        r = requests.put(f"{base.rstrip('/')}/api/v1/sources/{source_id}/snapshot", json=snapshot,
+                         headers={"Authorization": f"Bearer {token}"}, timeout=60)
+    except (OSError, RuntimeError, ValueError, KeyError, requests.RequestException) as e:
+        # The server may still be starting, or the credentials file not written yet.
+        print(f"Could not send the snapshot: {e}", file=sys.stderr)
+        return False
+    print(f"HTTP {r.status_code}: {r.text}", flush=True)
+    return r.ok
+
+
+def main() -> None:
+    """Run one scan, or with --every keep scanning until stopped."""
+    ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--dry-run", action="store_true", help="scan and print, do not send")
+    ap.add_argument("--json", action="store_true", help="with --dry-run: print the raw JSON")
+    ap.add_argument("--credentials", help="JSON file with source_id and token")
+    ap.add_argument("--every", type=float, metavar="MINUTES", help="repeat the scan until stopped")
+    args = ap.parse_args()
+
+    load_dotenv()
+    cfg, libraries = load_config(args.config)
+    if args.every is None:
+        sys.exit(0 if run_once(cfg, libraries, args) else 1)
+    while True:
+        ok = run_once(cfg, libraries, args)
+        # After a failed round try again sooner (but not in a tight loop) than the normal interval.
+        time.sleep(60 * (args.every if ok else min(args.every, 5)))
 
 
 if __name__ == "__main__":

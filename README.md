@@ -8,7 +8,22 @@ Runs on a home server behind a reverse proxy. It is meant for LAN or Tailscale u
 
 ## Status
 
-Early planning. Nothing runs yet beyond `tools/gog_probe.py`, a read-only probe for GOG's installer links. See [CLAUDE.md](CLAUDE.md) for the design summary and build stages.
+Version 0.1.0: a server and a folder agent that catalog games from folders, with a web UI, file downloads and streamed zips. Store accounts, covers and metadata come later. See [CLAUDE.md](CLAUDE.md) for the design summary and build stages.
+
+## Run with Docker
+
+Needs Docker with compose. The shares are expected at `/srv/Storage1`, `/srv/Storage2` and `/srv/Storage3` (read-only, edit `compose.yaml` for other paths).
+
+```
+cp .env.example .env                                   # optional settings, see the file
+cp agents/folder_agent/config.example.toml agents/folder_agent/config.toml   # then edit the libraries
+install -d -o 10001 -g 10001 data                      # database and the agent's token live here
+docker compose up -d --build
+```
+
+The server listens on `127.0.0.1:8000`; put nginx in front (`deploy/nginx.example.conf`). On first start the server creates the folder agent's source and token in `data/folder-agent.json`; the agent then scans every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
+
+To start over, stop the containers and delete `data/hoard.sqlite3*` and `data/folder-agent.json`.
 
 ## Development
 

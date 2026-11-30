@@ -1,8 +1,10 @@
 """Command line admin: create sources and their tokens (the token is shown once)."""
 import argparse
+import json
 import os
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 from . import db
 from .auth import hash_token, new_token
@@ -10,8 +12,11 @@ from .auth import hash_token, new_token
 USAGE = """
 python -m hoard.admin create-source --kind folder --label Local --badge-text LOCAL
 python -m hoard.admin list-sources
+python -m hoard.admin ensure-source --kind folder --label Local --credentials /data/folder-agent.json
 
-The token is printed once; only its hash is stored.
+The token is printed once; only its hash is stored. ensure-source is for container start-up:
+it creates the source and writes {"source_id", "token"} to the credentials file only when
+that file is missing or no longer matches the database (for example after a wipe).
 """
 
 
@@ -30,8 +35,47 @@ def create_source(conn: sqlite3.Connection, kind: str, label: str,
     return cur.lastrowid, token
 
 
+def write_credentials(path: Path, source_id: int, token: str) -> None:
+    """Write the agent's credentials as JSON, readable only by the owner, replacing any old file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    # Create the file private from the start, so the token is never briefly world-readable.
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"source_id": source_id, "token": token}, f)
+    os.replace(tmp, path)
+
+
+def ensure_source(conn: sqlite3.Connection, kind: str, label: str, credentials: Path,
+                  badge_text: str | None = None, badge_color: str | None = None) -> bool:
+    """Make sure a source exists and the credentials file holds a working token; True if it wrote one.
+
+    A source with the same kind and label whose token was lost keeps its id and items; it only
+    gets a new token. Without such a source a new one is created.
+    """
+    try:
+        saved = json.loads(credentials.read_text(encoding="utf-8"))
+        row = conn.execute("SELECT id FROM sources WHERE id = ? AND token_hash = ?",
+                           (saved["source_id"], hash_token(saved["token"]))).fetchone()
+    except (OSError, ValueError, KeyError, TypeError):
+        row = None
+    if row is not None:
+        return False
+    existing = conn.execute("SELECT id FROM sources WHERE kind = ? AND label = ? ORDER BY id",
+                            (kind, label)).fetchone()
+    if existing is None:
+        source_id, token = create_source(conn, kind, label, badge_text, badge_color)
+    else:
+        source_id, token = existing["id"], new_token()
+        with conn:
+            conn.execute("UPDATE sources SET token_hash = ? WHERE id = ?",
+                         (hash_token(token), source_id))
+    write_credentials(credentials, source_id, token)
+    return True
+
+
 def main() -> None:
-    """Parse the command line and run create-source or list-sources."""
+    """Parse the command line and run create-source, ensure-source or list-sources."""
     ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", default=os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH))
@@ -42,6 +86,12 @@ def main() -> None:
     c.add_argument("--badge-text")
     c.add_argument("--badge-color")
     c.add_argument("--root-path")
+    e = sub.add_parser("ensure-source")
+    e.add_argument("--kind", required=True)
+    e.add_argument("--label", required=True)
+    e.add_argument("--badge-text")
+    e.add_argument("--badge-color")
+    e.add_argument("--credentials", required=True, help="JSON file the agent reads its token from")
     sub.add_parser("list-sources")
     args = ap.parse_args()
 
@@ -52,6 +102,10 @@ def main() -> None:
             sid, token = create_source(conn, args.kind, args.label, args.badge_text,
                                        args.badge_color, args.root_path)
             print(f"Source {sid} created. Token (shown once, store it safely):\n{token}")
+        elif args.cmd == "ensure-source":
+            wrote = ensure_source(conn, args.kind, args.label, Path(args.credentials),
+                                  args.badge_text, args.badge_color)
+            print("Wrote new credentials." if wrote else "Credentials are up to date.")
         else:
             for r in conn.execute("SELECT id, kind, label, last_snapshot_at FROM sources"):
                 print(f"{r['id']}\t{r['kind']}\t{r['label']}\t"

@@ -1,0 +1,19 @@
+# Keep secrets, data and local clutter out of the build context.
+.git
+.github
+.venv
+.env
+*.env
+data
+staging
+tests
+tools
+samples
+deploy
+.claude
+.vscode
+.pytest_cache
+.ruff_cache
+**/__pycache__
+agents/*/config.toml
+HOARD_RELEASE_NOTES.md
