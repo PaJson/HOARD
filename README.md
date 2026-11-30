@@ -21,7 +21,7 @@ install -d -o 10001 -g 10001 data                      # database and the agent'
 docker compose up -d --build
 ```
 
-The server listens on `127.0.0.1:8000`; put nginx in front (`deploy/nginx.example.conf`). On first start the server creates the folder agent's source and token in `data/folder-agent.json`; the agent then scans every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
+The server listens on `127.0.0.1:7777`; put nginx in front (`deploy/nginx.example.conf`). On first start the server creates the folder agent's source and token in `data/folder-agent.json`; the agent then scans every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
 
 To start over, stop the containers and delete `data/hoard.sqlite3*` and `data/folder-agent.json`.
 

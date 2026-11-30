@@ -238,7 +238,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-11-30, version 0.1.0. Stage 1 is done. Docker/compose is written but not yet run on the server.
+As of 2026-11-30, version 0.1.0. Stage 1 is done. Docker/compose runs on optiplex (Storage1 libraries scanned).
 
 **Built and working**
 
@@ -255,20 +255,22 @@ As of 2026-11-30, version 0.1.0. Stage 1 is done. Docker/compose is written but 
 - File rows have "aria2c" and "wget" buttons that copy a resuming command (`app.js`; needs HTTPS or localhost for the clipboard, else a prompt shows the command). Hidden on phones.
 - Not done: nginx settings are only an untested example in `deploy/`, zipping from an agent's HTTP address (the `remote` kind), empty folders are not stored in a zip.
 
-**Docker and compose (written, not yet run)**
+**Docker and compose (running on optiplex)**
 
 - `Dockerfile` (one image, `python:3.14-slim`, user 10001) and `compose.yaml`: service `hoard` (runs `python -m hoard.admin ensure-source`, then uvicorn) and `folder-agent` (`--every` minutes, default 360). Shares are bind-mounted read-only with `rslave` propagation. Settings are in `.env.example`; `deploy/nginx.example.conf` has the download settings.
 - `ensure-source` makes the folder source and writes `{"source_id", "token"}` to `/data/folder-agent.json` (mode 600) if that file is missing or stale (for example after a wipe); the agent reads it with `--credentials`.
-- Checked here: the agent loop, `ensure-source` and the server end to end without Docker, and `docker compose config`. Not checked: `docker build`, a real compose run (Docker Desktop was off), `rslave` with the systemd automounts, whether user 10001 can read the shares, nginx.
+- Server deployment: `/opt/docker/hoard` on optiplex (user `zio`, in the `docker` group, which is root-equivalent), code copied with `git archive main` over SSH (not a git clone). Server-only files, not in the repo: `.env` (`HOARD_UID=1000`, `HOARD_GID=1000`, `HOARD_PORT=7777`), `agents/folder_agent/config.toml` (the example, as the libraries are `/srv/Storage1/Games`, `Games (GOG)`, `Games (Scene)`) and `compose.override.yaml` (mounts only Storage1 for now). Port 7777 on `127.0.0.1` (8080 is Homer). First scan added 1437 items.
+- Checked on optiplex: build, start, health, automatic token, first scan, read access to Storage1 as uid 1000. Not checked: a scan when the share is idle and mounted later, a second scan, Storage2/3, nginx, a restart or reboot.
+- The folder agent's container has no health check (the image's one asks a web server it does not run).
 - My old test libraries `D:\Games_P2P`, `D:\Games_GOG` and `D:\Games_Scene` are gone from this PC; tests use synthetic trees.
 
-**Next:** run it on optiplex and fix what breaks, then stage 2 (IGDB, covers, duplicate groups).
+**Next:** nginx in front, then stage 2 (IGDB, covers, duplicate groups).
 
 **Open decisions and ideas**
 
 - Folder naming rules (":" becomes "-", forbidden characters become "_") are not decoded into real titles yet.
 - Versions: no version column for now; wait for a bigger data sample. The GOG file name pattern is noted above.
-- Origins table (logo, colour, priority per origin) comes with the Admin page in stage 2. "Newly released" comes from IGDB. "Newly added" uses `created_at` (a Windows creation date; a Linux mount of the shares may not report it, then `modified_at`, then `first_seen`): check this on the server.
+- Origins table (logo, colour, priority per origin) comes with the Admin page in stage 2. "Newly released" comes from IGDB. "Newly added" uses `created_at` (a Windows creation date, then `modified_at`, then `first_seen`). On optiplex all 2598 versions have no `created_at` (Python's `os.lstat` has no `st_birthtime` on Linux; whether the CIFS mount holds the date is unchecked, `stat -c %w` would tell), so "Newly added" there is the newest file date, which a copied folder keeps from its source.
 - `@GitHub|@GitLab/Repo` is source code and `Release` the built game, but both count as main for now. A `Crack` folder left under `@P2P` is listed as main.
 - Folder sizes are not shown in nested rows (listing is lazy; sizes on a share are slow).
 
