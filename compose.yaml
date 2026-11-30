@@ -16,10 +16,10 @@ services:
       - >-
         python -m hoard.admin ensure-source --kind folder --label Local --badge-text LOCAL
         --credentials /data/folder-agent.json &&
-        exec python -m uvicorn hoard.main:app --factory --host 0.0.0.0 --port 8000
+        exec python -m uvicorn hoard.main:app --factory --host 0.0.0.0 --port 7777
     ports:
       # Only this machine by default: put nginx in front. Use HOARD_BIND=0.0.0.0 only on a trusted LAN.
-      - "${HOARD_BIND:-127.0.0.1}:${HOARD_PORT:-8000}:8000"
+      - "${HOARD_BIND:-127.0.0.1}:${HOARD_PORT:-7777}:7777"
     volumes:
       - ${HOARD_DATA:-./data}:/data
       # Windows PC shares, read-only, at the same paths as on the host. rslave lets a share that
@@ -53,8 +53,11 @@ services:
     depends_on:
       hoard:
         condition: service_healthy
+    # The image's health check asks a web server, which this container does not run.
+    healthcheck:
+      disable: true
     environment:
-      HOARD_SERVER_URL: http://hoard:8000
+      HOARD_SERVER_URL: http://hoard:7777
     command:
       - python
       - -m
