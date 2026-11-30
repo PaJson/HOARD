@@ -53,6 +53,9 @@ services:
     depends_on:
       hoard:
         condition: service_healthy
+    # The image's health check asks a web server, which this container does not run.
+    healthcheck:
+      disable: true
     environment:
       HOARD_SERVER_URL: http://hoard:8000
     command:
