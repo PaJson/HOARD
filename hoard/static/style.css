@@ -76,6 +76,12 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
   font: inherit; padding: 5px 8px; color: var(--text); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; max-width: 170px;
 }
+.reverse {
+  padding: 4px 8px; color: var(--muted); font-size: 12px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px;
+}
+.reverse:hover { text-decoration: none; color: var(--accent); border-color: var(--accent); }
+.arrow { font-size: 10px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg a { padding: 5px 12px; color: var(--muted); font-size: 13px; }
 .seg a.on { background: var(--accent); color: #fff; }
@@ -139,6 +145,7 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 /* The header row stays at the top of the panel while the rows scroll under it. */
 .games.list .lhead { position: sticky; top: calc(-1 * var(--pad, 0px)); z-index: 2; background: var(--panel); }
 .lhead a { color: var(--muted); }
+.lhead a:hover { color: var(--text); text-decoration: none; }
 .lhead a.on { color: var(--accent); }
 
 /* A-Z column (title order only), right beside the scrollbar inside the panel. Each letter has a tall target; the

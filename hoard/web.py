@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -112,7 +112,19 @@ ADDED_SQL = (f"COALESCE((SELECT MIN({VERSION_DATE}) FROM versions v WHERE v.item
 UPDATED_SQL = (f"COALESCE((SELECT MAX({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id), i.first_seen)")
 
 # Sort orders for the games list: key -> label. The sorting itself is done in games(), on the merged entries.
-SORTS = {"title": "Title", "added": "Newly added", "updated": "Recently updated"}
+SORTS = {"title": "Title", "origin": "Origin", "downloads": "Downloads", "size": "Size",
+         "added": "Newly added", "updated": "Recently updated"}
+# The order a column starts in when it is chosen: text from A to Z, numbers and dates biggest first.
+DEFAULT_ORDER = {"title": "asc", "origin": "asc", "downloads": "desc", "size": "desc", "added": "desc",
+                 "updated": "desc"}
+SORT_KEYS = {
+    "title": lambda e: e["title"].casefold(),
+    "origin": lambda e: e["badges"][0].casefold() if e["badges"] else "",
+    "downloads": lambda e: e["version_count"],
+    "size": lambda e: e["total_size"] or 0,
+    "added": lambda e: e["added"],
+    "updated": lambda e: e["updated"],
+}
 
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
 VIEWS = ("grid", "list")
@@ -152,10 +164,11 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
 
 @router.get("/games", response_class=HTMLResponse, include_in_schema=False)
 def games(request: Request, source: int | None = None, sub: str | None = None,
-          has: str | None = None, sort: str = "title", q: str = "", view: str | None = None,
-          conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+          has: str | None = None, sort: str = "title", order: str = Query("", alias="dir"), q: str = "",
+          view: str | None = None, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the games grid or list: one entry per game, with source tabs, filters, search and sorting."""
     sort = sort if sort in SORTS else "title"
+    order = order if order in ("asc", "desc") else DEFAULT_ORDER[sort]
     # An explicit ?view= is remembered in a cookie; without it the cookie decides.
     chosen = view if view in VIEWS else None
     remembered = request.cookies.get(VIEW_COOKIE)
@@ -211,10 +224,9 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
     # A game is listed when any of its folders passes the filters; the entry then describes all of them.
     matched = {r[0] for r in conn.execute(f"SELECT i.id FROM items i WHERE {' AND '.join(where)}", params)}
     entries = [entry_of(group) for group in copies.values() if any(r["id"] in matched for r in group)]
-    entries.sort(key=lambda e: e["title"].casefold())
-    if sort != "title":
-        # A stable sort on the newest first keeps the title order among equal dates.
-        entries.sort(key=lambda e: e[sort], reverse=True)
+    # Sort by title first, then by the chosen column: the stable sort keeps the title order among equal values.
+    entries.sort(key=SORT_KEYS["title"])
+    entries.sort(key=SORT_KEYS[sort], reverse=order == "desc")
 
     seen_letters: set[str] = set()
     for entry in entries:
@@ -222,20 +234,28 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         # The first game of each letter gets the anchor the alphabet bar jumps to.
         entry["anchor"] = letter if letter not in seen_letters else None
         seen_letters.add(letter)
-    # The bar only makes sense in title order.
-    letters = [(c, c in seen_letters) for c in ALPHABET] if sort == "title" and entries else []
+    # The bar only makes sense in title order, from A to Z.
+    letters = [(c, c in seen_letters) for c in ALPHABET] if sort == "title" and order == "asc" and entries else []
 
     def link(**changes: str | int | None) -> str:
         """URL of this page with some filters changed; empty ones are left out."""
         params = {"source": source, "sub": sub, "has": has, "q": q.strip() or None,
-                  "sort": None if sort == "title" else sort, **changes}
+                  "sort": None if sort == "title" else sort,
+                  "dir": None if order == DEFAULT_ORDER[sort] else order, **changes}
         query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
         return "/games" + (f"?{query}" if query else "")
+
+    def sort_link(key: str) -> dict[str, str | bool]:
+        """Describe a column header: its link sorts by that column, or reverses the order if it is the active one."""
+        active = key == sort
+        flipped = "asc" if order == "desc" else "desc"
+        return {"href": link(sort=key, dir=flipped if active else None), "active": active,
+                "arrow": "\u25b2" if order == "asc" else "\u25bc"}
 
     response = templates.TemplateResponse(request, "games.html", {
         "items": entries, "tabs": tabs, "total": total, "subs": subs,
         "source": source, "sub": sub, "has": has, "has_options": has_options, "q": q,
-        "link": link, "sort": sort, "sorts": SORTS,
+        "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "view": view, "views": VIEWS, "letters": letters,
         "n_games": len(entries), "n_folders": sum(e["folders"] for e in entries),
     })

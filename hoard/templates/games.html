@@ -1,5 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Games &middot; {{ app_info.APP_NAME }}{% endblock %}
+{# A column header of the list: sorts by that column, and reverses the order when it is the active one. #}
+{% macro th(key, label, cls='') %}
+{% set l = sort_link(key) %}
+<a href="{{ l.href }}" class="{{ cls }} {{ 'on' if l.active }}" title="Sort by {{ label|lower }}">{{ label }}{% if l.active %} <span class="arrow">{{ l.arrow }}</span>{% endif %}</a>
+{% endmacro %}
 {% macro badge_list(it, limit) %}
 {% for b in it.badges[:limit] %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}
 {% if it.badges|length > limit %}<span class="badge more" title="{{ it.badges[limit:]|join(', ') }}">+{{ it.badges|length - limit }}</span>{% endif %}
@@ -38,6 +43,7 @@
       <select name="sort">
         {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ label }}</option>{% endfor %}
       </select>
+      <a class="reverse" href="{{ link(dir='asc' if order == 'desc' else 'desc') }}" title="Reverse the order">{{ '\u25b2' if order == 'asc' else '\u25bc' }}</a>
     </label>
     <span class="seg" aria-label="View">
       {% for v in views %}<a href="{{ link(view=v) }}" data-view="{{ v }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
@@ -54,12 +60,12 @@
 {# One set of elements for both layouts: the class on #games says which one is shown, and the browser switches it. #}
 <div class="games {{ view }}" id="games">
   <div class="lhead">
-    <a href="{{ link(sort='title') }}" class="{{ 'on' if sort == 'title' }}">Title</a>
-    <span class="c-origin">Origin</span>
-    <span class="num c-dl">Downloads</span>
-    <span class="num c-size">Size</span>
-    <a href="{{ link(sort='added') }}" class="num {{ 'on' if sort == 'added' }}">Added</a>
-    <a href="{{ link(sort='updated') }}" class="num c-upd {{ 'on' if sort == 'updated' }}">Updated</a>
+    {{ th('title', 'Title') }}
+    {{ th('origin', 'Origin', 'c-origin') }}
+    {{ th('downloads', 'Downloads', 'num c-dl') }}
+    {{ th('size', 'Size', 'num c-size') }}
+    {{ th('added', 'Added', 'num') }}
+    {{ th('updated', 'Updated', 'num c-upd') }}
   </div>
   {% for it in items %}
   <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="/games/{{ it.id }}">
@@ -74,7 +80,7 @@
       {% endif %}
     </div>
     <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
-    <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}{% if sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
+    <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}{% if sort == 'size' and it.total_size is not none %} &middot; {{ it.total_size|filesize }}{% elif sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
     <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>
     <span class="num c-dl">{{ it.version_count }}</span>
     <span class="num c-size">{{ it.total_size|filesize }}</span>
