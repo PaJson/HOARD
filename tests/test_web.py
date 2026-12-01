@@ -263,3 +263,25 @@ def test_letter_groups():
     assert letter_of("\u00c9lan") == "E"
     assert letter_of("8-Bit Adventures") == "#" and letter_of("") == "#"
     assert letter_of("\u6f22\u5b57") == "#"
+
+
+def test_requirement_and_installer_roles_get_sections_and_tags(web):
+    client = web[0]
+    conn = db.connect(client.app.state.db_path)
+    new_sid, new_token = create_source(conn, "folder", "Extra roles")
+    conn.close()
+    game = item("r", "Needs Things", versions=[
+        {"label": "P2P: g", "kind": "files"},
+        {"label": "Requirement: vcredist.exe", "kind": "files", "role": "requirement"},
+        {"label": "Installer: setup.exe", "kind": "files", "role": "installer"}])
+    r = client.put(f"/api/v1/sources/{new_sid}/snapshot",
+                   json={"generated_at": "2026-10-24T18:00:00Z", "items": [game]},
+                   headers={"Authorization": f"Bearer {new_token}"})
+    assert r.status_code == 200
+    html = client.get("/games").text
+    assert ">REQ<" in html and ">ONLINE<" in html and ">Online installers<" in html
+    conn = db.connect(client.app.state.db_path)
+    item_id = conn.execute("SELECT id FROM items WHERE key = 'r'").fetchone()[0]
+    conn.close()
+    page = client.get(f"/games/{item_id}").text
+    assert "Requirements" in page and "Online installers" in page

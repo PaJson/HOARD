@@ -52,17 +52,48 @@ def test_release_style_names_get_a_hint_only(tmp_path):
 
 
 def test_unknown_at_names_get_a_suggestion(tmp_path):
-    for rel in ("A/@Updates/u.exe", "B/@p2p/g.exe", "C/@Dox/d.txt", "D/@Zzz/z.bin", "E/@P2P/g.exe"):
+    for rel in ("A/@Updatez/u.exe", "B/@p2p/g.exe", "C/@Docs/d.txt", "D/@Zzz/z.bin", "E/@P2P/g.exe"):
         make(tmp_path, rel)
     chk = check_library(Library("Games", str(tmp_path)))
 
     unknown = findings(chk, "unknown-folder")
-    assert set(unknown) == {"A/@Updates", "B/@p2p", "C/@Dox", "D/@Zzz"}
-    assert "did you mean @Update?" in unknown["A/@Updates"]
+    assert set(unknown) == {"A/@Updatez", "B/@p2p", "C/@Docs", "D/@Zzz"}
+    assert "did you mean @Update?" in unknown["A/@Updatez"]
     assert "case-sensitive" in unknown["B/@p2p"]
-    assert 'Dox = "doc"' in unknown["C/@Dox"]
+    assert 'Docs = "doc"' in unknown["C/@Docs"]
     assert "[folders]" in unknown["D/@Zzz"]
-    assert sorted(chk.names) == ["Dox", "P2P", "Updates", "Zzz", "p2p"]
+    assert sorted(chk.names) == ["Docs", "P2P", "Updatez", "Zzz", "p2p"]
+
+
+def test_old_and_plural_spellings_work_but_are_reported(tmp_path):
+    for rel in ("F/@Patches/p.exe", "F/@MODs/m.zip", "F/@Installers/i.exe", "F/@Requirements/r.exe",
+                "F/@Updates/u.exe", "F/@P2P/Game-GRP/g.exe", "G/@Patch/p.exe", "G/@MOD/m.zip"):
+        make(tmp_path, rel)
+    lib = Library("Games", str(tmp_path))
+    chk = check_library(lib)
+
+    naming = findings(chk, "non-standard-name")
+    assert set(naming) == {"F/@Patches", "F/@MODs", "F/@Installers", "F/@Requirements", "F/@Updates"}
+    assert naming["F/@Patches"] == "rename it to @Patch" and naming["F/@MODs"] == "rename it to @MOD"
+    assert findings(chk, "unknown-folder") == {}
+
+    # The old spellings still scan as what they mean, so nothing turns into "the game itself".
+    roles = {v["label"].split(":")[0]: v["role"] for item in scan_library(lib) for v in item["versions"]}
+    assert roles == {"Patches": "patch", "MODs": "extra", "Installers": "installer", "Requirements": "requirement",
+                     "Updates": "update", "P2P": "main", "Patch": "patch", "MOD": "extra"}
+
+
+def test_new_kinds_installer_and_requirement(tmp_path):
+    make(tmp_path, "Game/@Installer/setup.exe")
+    make(tmp_path, "Game/@Requirement/vcredist.exe")
+    make(tmp_path, "Game/@P2P/Game-GRP/g.exe")
+    make(tmp_path, "Other/@P2P/Requirements/r.exe")
+    chk = check_library(Library("Games", str(tmp_path)))
+    assert chk.findings and {f.rule for f in chk.findings} == {"role-in-origin"}
+    assert "@Requirement/" in findings(chk, "role-in-origin")["Other/@P2P/Requirements"]
+    versions = {v["label"]: v["role"] for item in scan_library(Library("Games", str(tmp_path)))
+                for v in item["versions"]}
+    assert versions["Installer: setup.exe"] == "installer" and versions["Requirement: vcredist.exe"] == "requirement"
 
 
 def test_structure_problems(tmp_path):
@@ -128,15 +159,16 @@ def test_crack_and_doc_roles_and_configured_names(tmp_path):
     make(tmp_path, "Game/@P2P/Game-GRP/g.exe")
     make(tmp_path, "Game/@Crack/c.exe")
     make(tmp_path, "Game/@Dox/readme.txt")
+    make(tmp_path, "Game/@Zzz/z.bin")
     plain = scan_library(Library("Games", str(tmp_path)))
     roles = {v["label"]: v["role"] for v in plain[0]["versions"]}
-    assert roles["Crack: c.exe"] == "crack"
-    # Unclassified names stay main until the config says otherwise.
-    assert roles["Dox: readme.txt"] == "main"
+    assert roles["Crack: c.exe"] == "crack" and roles["Dox: readme.txt"] == "doc"
+    # A name nobody has classified stays main until the config says otherwise.
+    assert roles["Zzz: z.bin"] == "main"
 
-    kinds = merge_kinds({"Dox": "doc"})
+    kinds = merge_kinds({"Zzz": "doc"})
     configured = scan_library(Library("Games", str(tmp_path), kinds=kinds))
-    assert {v["label"]: v["role"] for v in configured[0]["versions"]}["Dox: readme.txt"] == "doc"
+    assert {v["label"]: v["role"] for v in configured[0]["versions"]}["Zzz: z.bin"] == "doc"
     assert findings(check_library(Library("Games", str(tmp_path), kinds=kinds)), "unknown-folder") == {}
 
 

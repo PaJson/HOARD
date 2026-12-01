@@ -8,7 +8,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from .kinds import CANONICAL
+from .kinds import ALIASES, CANONICAL
 from .releases import guess_kind
 from .scanner import Library, ScanError, _listdir, _loose_file
 
@@ -23,10 +23,14 @@ WORD_KIND = {
     "keygens": "crack", "xtra": "extra", "xtras": "extra", "extra": "extra", "extras": "extra",
     "tool": "extra", "tools": "extra", "dox": "doc", "doc": "doc", "docs": "doc",
     "manual": "doc", "manuals": "doc", "howto": "doc", "tutorial": "doc", "tutorials": "doc",
+    "mod": "extra", "mods": "extra", "requirement": "requirement", "requirements": "requirement",
+    "prerequisite": "requirement", "prerequisites": "requirement", "redist": "requirement",
+    "installer": "installer", "installers": "installer",
 }
 
 RULE_TITLES = {
     "unknown-folder": "@ folder with a name HOARD does not know",
+    "non-standard-name": "@ folder with an old or plural spelling (it works, but rename it)",
     "role-in-origin": "Folder inside an origin folder that looks like its own kind",
     "outside-at-folder": "Entry next to the @ folders (the scanner ignores it)",
     "no-at-folder": "Game folder without any @ folder (the scanner ignores it)",
@@ -74,16 +78,18 @@ def folder_for(kind: str, kinds: dict[str, str]) -> str:
 
 def suggest_name(origin: str, kinds: dict[str, str]) -> str:
     """Say what to do about an @ folder name HOARD does not know."""
-    folded = {name.lower(): name for name in kinds}
+    # Suggest standard names only, never an old spelling.
+    standard = [name for name in kinds if name not in ALIASES]
+    folded = {name.lower(): name for name in standard}
     if origin.lower() in folded:
         return f"did you mean @{folded[origin.lower()]}? (names are case-sensitive)"
-    close = difflib.get_close_matches(origin, list(kinds), n=1, cutoff=0.75)
+    close = difflib.get_close_matches(origin, standard, n=1, cutoff=0.75)
     word_kind = WORD_KIND.get(squash(origin))
     if close:
         return f"did you mean @{close[0]}? Rename it, or add {origin} = \"{kinds[close[0]]}\" under [folders] in the config"
     if word_kind:
         return f"looks like a '{word_kind}' folder: add {origin} = \"{word_kind}\" under [folders] in the config"
-    return f"add {origin} = \"<kind>\" under [folders] in the config (origin, patch, update, dlc, crack, extra or doc)"
+    return f"add {origin} = \"<kind>\" under [folders] in the config (origin, patch, update, dlc, crack, extra, doc, requirement or installer)"
 
 
 def check_entry(chk: LibraryCheck, rel: str, name: str, parent: str, game: str) -> None:
@@ -127,6 +133,8 @@ def check_at_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
         kind = lib.kinds.get(origin)
         if kind is None:
             chk.add("unknown-folder", f"{game.name}/{at.name}", suggest_name(origin, lib.kinds))
+        elif origin in ALIASES:
+            chk.add("non-standard-name", f"{game.name}/{at.name}", f"rename it to @{ALIASES[origin]}")
         children = _listdir(at.path)
         if not children:
             chk.add("empty", f"{game.name}/{at.name}", "empty @ folder")
@@ -187,7 +195,8 @@ def print_library(chk: LibraryCheck) -> None:
         print("\n@ folder names in use:")
         for name, games in sorted(chk.names.items(), key=lambda kv: (-len(kv[1]), kv[0].lower())):
             kind = chk.lib.kinds.get(name, "UNKNOWN")
-            print(f"  @{name:<14} {kind:<8} {len(games):>5} game{'' if len(games) == 1 else 's'}")
+            note = f"   rename to @{ALIASES[name]}" if name in ALIASES else ""
+            print(f"  @{name:<14} {kind:<12} {len(games):>5} game{'' if len(games) == 1 else 's'}{note}")
     if chk.release_kinds:
         print("\nRelease names read as:")
         for kind, count in sorted(chk.release_kinds.items(), key=lambda kv: (-kv[1], kv[0])):

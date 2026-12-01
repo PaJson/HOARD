@@ -23,6 +23,8 @@ ROLE_SECTIONS = [
     ("update", "Updates"),
     ("dlc", "DLC"),
     ("crack", "Cracks"),
+    ("requirement", "Requirements"),
+    ("installer", "Online installers"),
     ("extra", "Extras"),
     ("doc", "Documents"),
 ]
@@ -66,7 +68,8 @@ def home() -> RedirectResponse:
 # Roles shown as tags and filters (the game itself is not a tag): role -> (tag, filter label)
 EXTRA_ROLES = {"patch": ("PATCH", "Patches"), "update": ("UPD", "Updates"),
                "dlc": ("DLC", "DLC"), "crack": ("CRACK", "Cracks"), "extra": ("EXTRA", "Extras"),
-               "doc": ("DOC", "Documents")}
+               "doc": ("DOC", "Documents"), "requirement": ("REQ", "Requirements"),
+               "installer": ("ONLINE", "Online installers")}
 
 # Sort orders for the grid: key -> (label, SQL). "Added" is when the newest version appeared
 # on its disk (creation date, else file date), or when HOARD first saw the game.

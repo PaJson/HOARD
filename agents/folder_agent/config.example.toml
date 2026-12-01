@@ -4,10 +4,12 @@
 server_url = "http://127.0.0.1:8000"
 source_id = 1
 
-# What each @ folder name means. The built-in names (GOG, P2P, SCS, Release, GitHub, GitLab, SourceForge
-# are origins; Patches, Update, DLC, Crack, Xtra are patch, update, dlc, crack, extra) need no entry here.
-# Add your own: the kind is origin, patch, update, dlc, crack, extra or doc. A name that is nowhere
-# stays "the game itself" until you add it; `--check` lists such names.
+# What each @ folder name means. The standard names need no entry here: origins GOG, P2P, SCS, Release,
+# GitHub, GitLab, SourceForge; Patch, Update, DLC, Crack, Xtra, MOD (extra), Dox, HowTo, Manual, Tutorial (doc),
+# Requirement (software the game needs), Installer (an online installer). Plural and old spellings (Updates,
+# MODs, Patches...) still work, but `--check` asks you to rename them.
+# Add your own: the kind is origin, patch, update, dlc, crack, extra, doc, requirement or installer. A name
+# that is nowhere stays "the game itself" until you add it; `--check` lists such names.
 # [folders]
 # Dox = "doc"
 # Manuals = "doc"
