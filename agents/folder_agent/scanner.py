@@ -20,8 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NoReturn
 
-# @ folders that hold something other than the game itself.
-ROLE_BY_ORIGIN = {"Patches": "patch", "Update": "update", "DLC": "dlc", "Xtra": "extra"}
+from .kinds import KIND_ROLE, default_kinds
 
 LOOSE_SUFFIXES = (".url", ".htm", ".html")
 
@@ -39,6 +38,8 @@ class Library:
     layout: str = "at-folders"
     subcategory: str | None = None
     bundle: list[str] = field(default_factory=list)
+    # @ folder name -> kind; the agent fills it from the built-in names and the config's [folders].
+    kinds: dict[str, str] = field(default_factory=default_kinds)
 
 
 def _raise(err: OSError) -> NoReturn:
@@ -153,7 +154,8 @@ def _scan_at_folders(lib: Library,
         if not (at.name.startswith("@") and at.is_dir()):
             continue
         origin = at.name[1:]
-        role = ROLE_BY_ORIGIN.get(origin, "main")
+        # A name nobody has classified is treated as the game itself; --check lists such names.
+        role = KIND_ROLE.get(lib.kinds.get(origin, "origin"), "main")
         entries = [at] if origin in lib.bundle else _listdir(at.path)
         for entry in entries:
             if entry is not at and _loose_file(entry):

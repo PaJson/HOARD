@@ -10,16 +10,23 @@ import time
 import tomllib
 from typing import Any
 
+from .check import run_check
+from .kinds import merge_kinds
 from .scanner import Library, ScanError, build_snapshot
 
 USAGE = """
 python -m agents.folder_agent --config agents/folder_agent/config.toml [--dry-run]
+python -m agents.folder_agent --config agents/folder_agent/config.toml --check
 python -m agents.folder_agent --config /config/folder-agent.toml --credentials /data/folder-agent.json --every 360
 
 The token comes from HOARD_AGENT_TOKEN (environment or a .env file), or from a credentials file
 (--credentials) holding {"source_id", "token"}, which the server writes on first start.
 With --every N it keeps running and scans every N minutes; a failed round is logged and retried.
 HOARD_SERVER_URL overrides server_url from the config.
+--check only reads folder names and prints what does not follow the folder rules (wrong @ names,
+update or DLC folders inside @P2P, loose files...); it needs no token and sends nothing. Exit code 1
+means problems were found. In Docker: docker compose run --rm --no-deps folder-agent python -m
+agents.folder_agent --config /config/folder-agent.toml --check
 """
 
 
@@ -42,6 +49,12 @@ def load_config(path: str) -> tuple[dict[str, Any], list[Library]]:
     libraries = [Library(**lib) for lib in cfg.get("library", [])]
     if not libraries:
         sys.exit("The config has no [[library]] sections.")
+    try:
+        kinds = merge_kinds(cfg.get("folders", {}))
+    except ValueError as e:
+        sys.exit(str(e))
+    for lib in libraries:
+        lib.kinds = kinds
     return cfg, libraries
 
 
@@ -107,12 +120,15 @@ def main() -> None:
     ap.add_argument("--config", required=True)
     ap.add_argument("--dry-run", action="store_true", help="scan and print, do not send")
     ap.add_argument("--json", action="store_true", help="with --dry-run: print the raw JSON")
+    ap.add_argument("--check", action="store_true", help="check the folder names, print a report, send nothing")
     ap.add_argument("--credentials", help="JSON file with source_id and token")
     ap.add_argument("--every", type=float, metavar="MINUTES", help="repeat the scan until stopped")
     args = ap.parse_args()
 
     load_dotenv()
     cfg, libraries = load_config(args.config)
+    if args.check:
+        sys.exit(0 if run_check(libraries) else 1)
     if args.every is None:
         sys.exit(0 if run_once(cfg, libraries, args) else 1)
     while True:
