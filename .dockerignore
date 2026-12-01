@@ -15,5 +15,5 @@ deploy
 .pytest_cache
 .ruff_cache
 **/__pycache__
-agents/*/config.toml
+config
 HOARD_RELEASE_NOTES.md
