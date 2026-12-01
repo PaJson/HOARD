@@ -5,54 +5,46 @@
 {% if it.badges|length > limit %}<span class="badge more" title="{{ it.badges[limit:]|join(', ') }}">+{{ it.badges|length - limit }}</span>{% endif %}
 {% endmacro %}
 {% block content %}
-<h1>Games</h1>
+{# Stays in view while the games scroll underneath: tabs, then search, filters, sort and view. #}
+<div class="sticky-bar">
+  <nav class="tabs">
+    <a href="{{ link(source=none, sub=none) }}"
+       class="{{ 'on' if source is none }}">All <span>{{ total }}</span></a>
+    {% for t in tabs %}
+    <a href="{{ link(source=t.id, sub=none) }}"
+       class="{{ 'on' if source == t.id }}">{{ t.label }} <span>{{ t.n }}</span></a>
+    {% endfor %}
+  </nav>
 
-<nav class="tabs">
-  <a href="{{ link(source=none, sub=none) }}"
-     class="{{ 'on' if source is none }}">All <span>{{ total }}</span></a>
-  {% for t in tabs %}
-  <a href="{{ link(source=t.id, sub=none) }}"
-     class="{{ 'on' if source == t.id }}">{{ t.label }} <span>{{ t.n }}</span></a>
-  {% endfor %}
-</nav>
-
-<form class="filters" method="get" action="/games">
-  {% if source is not none %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
-  {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
-  {% if has %}<input type="hidden" name="has" value="{{ has }}">{% endif %}
-  {% if sort != 'title' %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
-  <input type="hidden" name="view" value="{{ view }}">
-  <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
-</form>
-
-{% if subs %}
-<div class="chips">
-  <a href="{{ link(sub=none) }}" class="{{ 'on' if not sub }}">Any origin</a>
-  {% for s in subs %}
-  <a href="{{ link(sub=s) }}" class="{{ 'on' if sub == s }}">{{ s }}</a>
-  {% endfor %}
-</div>
-{% endif %}
-
-{% if has_options %}
-<div class="chips">
-  <span class="chips-label">Has</span>
-  <a href="{{ link(has=none) }}" class="{{ 'on' if not has }}">Anything</a>
-  {% for role, label in has_options %}
-  <a href="{{ link(has=role) }}" class="{{ 'on' if has == role }}">{{ label }}</a>
-  {% endfor %}
-</div>
-{% endif %}
-
-<div class="chips">
-  <span class="chips-label">Sort</span>
-  {% for key, label in sorts.items() %}
-  <a href="{{ link(sort=key) }}" class="{{ 'on' if sort == key }}">{{ label }}</a>
-  {% endfor %}
-  <span class="chips-label spaced">View</span>
-  {% for v in views %}
-  <a href="{{ link(view=v) }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>
-  {% endfor %}
+  <form class="toolbar" method="get" action="/games">
+    {% if source is not none %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
+    <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
+    <label>Origin
+      <select name="sub">
+        <option value="">Any</option>
+        {% for s in subs %}<option value="{{ s }}" {{ 'selected' if sub == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    {% if has_options %}
+    <label>Has
+      <select name="has">
+        <option value="">Anything</option>
+        {% for role, label in has_options %}<option value="{{ role }}" {{ 'selected' if has == role }}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label>Sort
+      <select name="sort">
+        {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <span class="seg" aria-label="View">
+      {% for v in views %}<a href="{{ link(view=v) }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
+    </span>
+    <span class="counts" title="One entry per game folder in each library, so a game you have in several libraries counts once for each.">
+      {{ items|length|plural('folder') }} &middot; {{ titles|plural('different title') }}
+    </span>
+  </form>
 </div>
 
 {% if letters %}
