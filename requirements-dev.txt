@@ -1,6 +1,6 @@
 # Development tools (not needed to run HOARD): pip install -r requirements-dev.txt
 -r requirements.txt
-httpx~=0.28
+httpx2~=2.17
 pytest~=9.1
 pytest-cov~=7.1
 ruff~=0.17
