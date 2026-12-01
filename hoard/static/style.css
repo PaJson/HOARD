@@ -198,6 +198,12 @@ details.versions > summary button { margin-left: auto; }
 }
 .vlist > :last-child > .vrow:last-child, .vlist > .vrow:last-child { border-bottom: 0; }
 .vhead { color: var(--muted); font-size: 12px; font-weight: 600; }
+/* A sub-heading inside a section: where the versions below it come from. */
+.vsub {
+  display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.vsub .sum { color: var(--muted); font-size: 12px; }
 .num { text-align: right; white-space: nowrap; }
 .act { text-align: right; }
 /* Every row has the same gutter on the left: a folder's arrow sits in it, a file's stays empty, so the names and

@@ -6,6 +6,7 @@ import unicodedata
 import zlib
 from functools import cache
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,8 +14,10 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from modules import app_info
+from modules.titles import group_key
 
 from .deps import get_conn
+from .grouping import copy_ids
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -83,11 +86,13 @@ CATEGORY_PAGES = {"games": ("Games", "/games")}
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the start page: one tile per category that has a page, with how much it holds."""
-    counts = {r["category"]: (r["n"], r["t"]) for r in conn.execute(
-        "SELECT category, COUNT(*) AS n, COUNT(DISTINCT LOWER(title)) AS t FROM items"
-        " WHERE missing_since IS NULL GROUP BY category")}
-    categories = [{"name": name, "url": url, "folders": counts.get(key, (0, 0))[0],
-                   "titles": counts.get(key, (0, 0))[1]} for key, (name, url) in CATEGORY_PAGES.items()]
+    folders: dict[str, int] = {}
+    games: dict[str, set[str]] = {}
+    for r in conn.execute("SELECT category, title FROM items WHERE missing_since IS NULL"):
+        folders[r["category"]] = folders.get(r["category"], 0) + 1
+        games.setdefault(r["category"], set()).add(group_key(r["title"]))
+    categories = [{"name": name, "url": url, "folders": folders.get(key, 0), "games": len(games.get(key, ()))}
+                  for key, (name, url) in CATEGORY_PAGES.items()]
     return templates.TemplateResponse(request, "home.html", {"categories": categories})
 
 
@@ -106,12 +111,8 @@ ADDED_SQL = (f"COALESCE((SELECT MIN({VERSION_DATE}) FROM versions v WHERE v.item
              f" (SELECT MIN({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id), i.first_seen)")
 UPDATED_SQL = (f"COALESCE((SELECT MAX({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id), i.first_seen)")
 
-# Sort orders for the grid: key -> (label, SQL).
-SORTS = {
-    "title": ("Title", "i.title COLLATE NOCASE"),
-    "added": ("Newly added", "added DESC, i.title COLLATE NOCASE"),
-    "updated": ("Recently updated", "updated DESC, i.title COLLATE NOCASE"),
-}
+# Sort orders for the games list: key -> label. The sorting itself is done in games(), on the merged entries.
+SORTS = {"title": "Title", "added": "Newly added", "updated": "Recently updated"}
 
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
 VIEWS = ("grid", "list")
@@ -125,11 +126,35 @@ COLLAPSE_OVER = 6
 ORIGIN_SQL = "SELECT value FROM json_each(i.fields, '$.origins')"
 
 
+def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
+    """Merge the copies of one game (rows of the games query) into one entry of the list.
+
+    Origins and tags are the union over the copies, sizes and download counts add up, and the dates are the
+    earliest Added and the latest Updated. The entry links to its first copy; that page shows them all.
+    """
+    roles: set[str] = set()
+    badges: list[str] = []
+    for r in copies:
+        roles |= set((r["roles"] or "").split(","))
+        for origin in json.loads(r["fields"]).get("origins") or [r["subcategory"] or r["badge_text"]]:
+            if origin and origin not in badges:
+                badges.append(origin)
+    sizes = [r["total_size"] for r in copies if r["total_size"] is not None]
+    added = min((r["added"] for r in copies if r["added"]), default="")
+    updated = max((r["updated"] for r in copies if r["updated"]), default="")
+    return {"id": copies[0]["id"], "title": copies[0]["title"], "badges": badges,
+            "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
+            "no_game": "main" not in roles, "folders": len(copies),
+            "version_count": sum(r["version_count"] for r in copies),
+            "total_size": sum(sizes) if sizes else None,
+            "added": added, "updated": updated, "day": added[:10], "updated_day": updated[:10]}
+
+
 @router.get("/games", response_class=HTMLResponse, include_in_schema=False)
 def games(request: Request, source: int | None = None, sub: str | None = None,
           has: str | None = None, sort: str = "title", q: str = "", view: str | None = None,
           conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the games grid or list with source tabs, origin and role filters, search and sorting."""
+    """Render the games grid or list: one entry per game, with source tabs, filters, search and sorting."""
     sort = sort if sort in SORTS else "title"
     # An explicit ?view= is remembered in a cookie; without it the cookie decides.
     chosen = view if view in VIEWS else None
@@ -137,12 +162,23 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
     view = chosen or (remembered if remembered in VIEWS else "grid")
     base = "i.category = 'games' AND i.missing_since IS NULL"
 
-    tabs = conn.execute(
-        f"SELECT s.id, s.label, COUNT(i.id) AS n FROM sources s"
-        f" LEFT JOIN items i ON i.source_id = s.id AND {base}"
-        " GROUP BY s.id ORDER BY s.label COLLATE NOCASE"
-    ).fetchall()
-    total = sum(t["n"] for t in tabs)
+    # Every current game folder, with what the list shows; folders with the same name are merged below.
+    rows = conn.execute(
+        "SELECT i.id, i.title, i.source_id, i.subcategory, i.fields, s.badge_text,"
+        " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
+        " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles,"
+        " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
+        f" {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
+        f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {base} ORDER BY i.id").fetchall()
+    copies: dict[str, list[sqlite3.Row]] = {}
+    in_source: dict[int, set[str]] = {}
+    for r in rows:
+        key = group_key(r["title"])
+        copies.setdefault(key, []).append(r)
+        in_source.setdefault(r["source_id"], set()).add(key)
+    tabs = [{"id": s["id"], "label": s["label"], "n": len(in_source.get(s["id"], ()))}
+            for s in conn.execute("SELECT id, label FROM sources ORDER BY label COLLATE NOCASE")]
+    total = len(copies)
 
     where, params = [base], []
     if source is not None:
@@ -172,33 +208,22 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
     else:
         has = None
 
-    rows = conn.execute(
-        "SELECT i.id, i.title, i.subcategory, i.fields, s.label AS source_label,"
-        " s.badge_text, s.badge_color,"
-        " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
-        " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles,"
-        " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
-        f" {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
-        f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {' AND '.join(where)}"
-        f" ORDER BY {SORTS[sort][1]}", params).fetchall()
-    items = []
+    # A game is listed when any of its folders passes the filters; the entry then describes all of them.
+    matched = {r[0] for r in conn.execute(f"SELECT i.id FROM items i WHERE {' AND '.join(where)}", params)}
+    entries = [entry_of(group) for group in copies.values() if any(r["id"] in matched for r in group)]
+    entries.sort(key=lambda e: e["title"].casefold())
+    if sort != "title":
+        # A stable sort on the newest first keeps the title order among equal dates.
+        entries.sort(key=lambda e: e[sort], reverse=True)
+
     seen_letters: set[str] = set()
-    for r in rows:
-        roles = set((r["roles"] or "").split(","))
-        origins = json.loads(r["fields"]).get("origins") or [r["subcategory"] or r["badge_text"]]
-        letter = letter_of(r["title"])
+    for entry in entries:
+        letter = letter_of(entry["title"])
         # The first game of each letter gets the anchor the alphabet bar jumps to.
-        anchor = letter not in seen_letters
+        entry["anchor"] = letter if letter not in seen_letters else None
         seen_letters.add(letter)
-        items.append({**dict(r),
-                      "badges": [o for o in origins if o],
-                      "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
-                      "no_game": "main" not in roles,
-                      "day": (r["added"] or "")[:10],
-                      "updated_day": (r["updated"] or "")[:10],
-                      "anchor": letter if anchor else None})
     # The bar only makes sense in title order.
-    letters = [(c, c in seen_letters) for c in ALPHABET] if sort == "title" and items else []
+    letters = [(c, c in seen_letters) for c in ALPHABET] if sort == "title" and entries else []
 
     def link(**changes: str | int | None) -> str:
         """URL of this page with some filters changed; empty ones are left out."""
@@ -208,11 +233,11 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         return "/games" + (f"?{query}" if query else "")
 
     response = templates.TemplateResponse(request, "games.html", {
-        "items": items, "tabs": tabs, "total": total, "subs": subs,
+        "items": entries, "tabs": tabs, "total": total, "subs": subs,
         "source": source, "sub": sub, "has": has, "has_options": has_options, "q": q,
-        "link": link, "sort": sort, "sorts": {k: v[0] for k, v in SORTS.items()},
+        "link": link, "sort": sort, "sorts": SORTS,
         "view": view, "views": VIEWS, "letters": letters,
-        "titles": len({it["title"].lower() for it in items}),
+        "n_games": len(entries), "n_folders": sum(e["folders"] for e in entries),
     })
     if chosen:
         # Not HttpOnly on purpose: the page script writes the same cookie when it switches the layout.
@@ -220,10 +245,19 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
     return response
 
 
+def display_label(label: str, heading: str) -> str:
+    """Return a version's label without the 'Heading: ' prefix it is already listed under."""
+    prefix = f"{heading}: "
+    return label[len(prefix):] if heading and label.startswith(prefix) else label
+
+
 @router.get("/games/{item_id}", response_class=HTMLResponse, include_in_schema=False)
 def game(request: Request, item_id: int,
          conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render one game with its versions grouped by role."""
+    """Render one game: every copy of it, with the versions of each kind in one section.
+
+    Where a section has versions from more than one origin they are listed under a sub-heading per origin.
+    """
     item = conn.execute(
         "SELECT i.*, s.label AS source_label, s.badge_color FROM items i"
         " JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.category = 'games'",
@@ -231,9 +265,14 @@ def game(request: Request, item_id: int,
     if item is None:
         raise HTTPException(404, "Game not found")
 
+    ids = copy_ids(conn, item_id)
+    marks = ",".join("?" * len(ids))
+    copies = conn.execute(
+        f"SELECT i.*, s.label AS source_label FROM items i JOIN sources s ON s.id = i.source_id"
+        f" WHERE i.id IN ({marks}) ORDER BY i.id", ids).fetchall()
     rows = conn.execute(
-        "SELECT * FROM versions WHERE item_id = ? ORDER BY label COLLATE NOCASE",
-        (item_id,)).fetchall()
+        f"SELECT v.*, i.subcategory AS subcategory FROM versions v JOIN items i ON i.id = v.item_id"
+        f" WHERE v.item_id IN ({marks})", ids).fetchall()
     sections = []
     for role, title in ROLE_SECTIONS:
         group = []
@@ -243,31 +282,49 @@ def game(request: Request, item_id: int,
             location = json.loads(r["location"]) if r["location"] else {}
             # Only a files version with a server path can be opened or downloaded.
             browsable = r["kind"] == "files" and location.get("type") == "server_path"
-            group.append({"id": r["id"], "label": r["label"], "kind": r["kind"],
-                          "size": r["size_bytes"], "files": r["file_count"], "rel": "",
+            heading = r["heading"] or r["subcategory"] or ""
+            group.append({"id": r["id"], "label": display_label(r["label"], heading), "kind": r["kind"],
+                          "heading": heading, "size": r["size_bytes"], "files": r["file_count"], "rel": "",
                           "date": (r["created_at"] or r["modified_at"] or "")[:10],
                           "path": location.get("path"),
                           "is_dir": browsable and location.get("is_dir", r["file_count"] != 1),
                           "browsable": browsable})
         if group:
+            group.sort(key=lambda v: (v["heading"].casefold(), v["label"].casefold()))
+            names = sorted({v["heading"] for v in group}, key=str.casefold)
             sections.append({
                 "title": title, "role": role, "versions": group,
+                # Sub-headings only where there is more than one origin to tell apart.
+                "headings": [{"name": n, "versions": [v for v in group if v["heading"] == n],
+                              "size": sum(v["size"] or 0 for v in group if v["heading"] == n)}
+                             for n in names] if len(names) > 1 else [],
                 "zippable": any(v["browsable"] for v in group),
                 "size": sum(v["size"] or 0 for v in group),
                 # Long sections start collapsed; the game itself is always open.
                 "open": role == "main" or len(group) <= COLLAPSE_OVER,
             })
 
-    # Only plain web links: the stored value comes from an agent, so never trust its scheme.
-    links = [u for u in json.loads(item["links"]) if u.lower().startswith(("http://", "https://"))]
+    origins: list[str] = []
+    links: list[str] = []
+    for c in copies:
+        for origin in json.loads(c["fields"]).get("origins") or [c["subcategory"]]:
+            if origin and origin not in origins:
+                origins.append(origin)
+        # Only plain web links: the stored value comes from an agent, so never trust its scheme.
+        links += [u for u in json.loads(c["links"])
+                  if u.lower().startswith(("http://", "https://")) and u not in links]
+    sources = list(dict.fromkeys(c["source_label"] for c in copies))
 
-    added, updated = conn.execute(
-        f"SELECT {ADDED_SQL}, {UPDATED_SQL} FROM items i WHERE i.id = ?", (item_id,)).fetchone()
+    dates = conn.execute(f"SELECT {ADDED_SQL} AS added, {UPDATED_SQL} AS updated FROM items i"
+                         f" WHERE i.id IN ({marks})", ids).fetchall()
+    added = min((d["added"] for d in dates if d["added"]), default="")[:10]
+    updated = max((d["updated"] for d in dates if d["updated"]), default="")[:10]
 
     return templates.TemplateResponse(request, "item.html", {
-        "item": item, "fields": json.loads(item["fields"]), "sections": sections,
-        "added": (added or "")[:10],
+        "item": item, "origins": origins, "sections": sections, "sources": sources,
+        "description": next((c["description"] for c in copies if c["description"]), None),
+        "folders": len(copies), "added": added,
         # Only worth showing when something arrived after the game itself.
-        "updated": (updated or "")[:10] if (updated or "")[:10] != (added or "")[:10] else "",
+        "updated": updated if updated != added else "",
         "links": links, "missing": item["missing_since"],
     })

@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS versions (
     size_bytes INTEGER,
     file_count INTEGER,
     created_at TEXT,
-    modified_at TEXT
+    modified_at TEXT,
+    heading    TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);

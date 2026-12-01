@@ -7,21 +7,21 @@
 <div class="item-head">
   <div class="cover large">
     <span class="initial">{{ item.title[:1]|upper }}</span>
-    {% set badges = fields.origins or ([item.subcategory] if item.subcategory else []) %}
-    {% if badges %}
-    <span class="badges">{% for b in badges %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
+    {% if origins %}
+    <span class="badges">{% for b in origins %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
     {% endif %}
   </div>
   <div>
     <h1>{{ item.title }}</h1>
     <p class="meta">
-      Source: {{ item.source_label }}
-      {% if fields.origins %}&middot; Origins: {{ fields.origins|join(", ") }}{% endif %}
+      {{ 'Sources' if sources|length > 1 else 'Source' }}: {{ sources|join(", ") }}
+      {% if origins %}&middot; Origins: {{ origins|join(", ") }}{% endif %}
+      {% if folders > 1 %}&middot; {{ folders }} folders{% endif %}
       {% if added %}&middot; Added: {{ added }}{% endif %}
       {% if updated %}&middot; Updated: {{ updated }}{% endif %}
     </p>
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
-    {% if item.description %}<p>{{ item.description }}</p>{% endif %}
+    {% if description %}<p>{{ description }}</p>{% endif %}
     {% if links %}
     <p class="links">Links:
       {% for u in links %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ u }}</a>{% endfor %}
@@ -43,7 +43,17 @@
   </summary>
   <div class="vlist">
     <div class="vrow vhead"><span>Name</span><span class="num files">Files</span><span class="num">Size</span><span class="num date">Added</span><span></span></div>
+    {% if s.headings %}
+    {% for h in s.headings %}
+    <div class="vsub">
+      <span class="badge" style="background: {{ badge_color(h.name, none) }}">{{ h.name or 'Other' }}</span>
+      <span class="sum">{{ h.versions|length }} &middot; {{ h.size|filesize }}</span>
+    </div>
+    {% for v in h.versions %}{{ node(v.id, v) }}{% endfor %}
+    {% endfor %}
+    {% else %}
     {% for v in s.versions %}{{ node(v.id, v) }}{% endfor %}
+    {% endif %}
   </div>
 </details>
 {% else %}

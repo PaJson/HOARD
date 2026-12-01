@@ -49,11 +49,11 @@ def test_home_is_a_start_page_with_a_tile_per_category(web):
     r = web[0].get("/", follow_redirects=False)
     assert r.status_code == 200
     assert 'class="tile" href="/games"' in r.text and "Games" in r.text
-    assert "5 folders" in r.text and "5 different titles" in r.text
+    assert "5 games" in r.text and "5 folders" in r.text
     assert 'class="brand" href="/"' in r.text
 
 
-def test_games_toolbar_counts_folders_and_different_titles(web):
+def test_games_toolbar_counts_games_and_folders(web):
     client = web[0]
     conn = db.connect(client.app.state.db_path)
     sid, token = create_source(conn, "folder", "Copies")
@@ -63,10 +63,11 @@ def test_games_toolbar_counts_folders_and_different_titles(web):
                    headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
     html = client.get("/games").text
-    # The same game in two libraries is two folders but one title.
-    assert "6 folders" in html and "5 different titles" in html
+    # The same game in two places is two folders but one game, listed once.
+    assert "5 games" in html and "6 folders" in html
+    assert html.count('class="ptitle"') == 5
     one = " ".join(client.get("/games?q=zeta").text.split())
-    assert "1 folder &middot; 1 different title" in one
+    assert "1 game &middot; 1 folder" in one
 
 
 def test_games_toolbar_uses_selects_and_keeps_the_choice(web):

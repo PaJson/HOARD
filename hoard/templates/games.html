@@ -42,8 +42,8 @@
     <span class="seg" aria-label="View">
       {% for v in views %}<a href="{{ link(view=v) }}" data-view="{{ v }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
     </span>
-    <span class="counts" title="One entry per game folder in each library, so a game you have in several libraries counts once for each.">
-      {{ items|length|plural('folder') }} &middot; {{ titles|plural('different title') }}
+    <span class="counts" title="A game found under the same name in several libraries is listed once; folders counts every copy.">
+      {{ n_games|plural('game') }} &middot; {{ n_folders|plural('folder') }}
     </span>
   </form>
 </div></div>
