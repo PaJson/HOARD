@@ -12,7 +12,7 @@ Version 0.1.0: a server and a folder agent that catalog games from folders, with
 
 ## Check your folders
 
-`python -m agents.folder_agent --config agents/folder_agent/config.toml --check` only reads folder names and prints what does not follow the folder rules: `@` names HOARD does not know (with a suggestion), update, DLC, crack or document folders sitting inside `@P2P` and the like, loose files, game folders without an `@` folder, empty folders. It sends nothing and never changes a file; the exit code is 1 when it finds problems. In Docker, `./check-folders.sh [report-file]` runs it and saves the report as `folder_report.txt` (the headline numbers also show on screen). Names the check does not know can be classified under `[folders]` in the config (see `agents/folder_agent/config.example.toml`).
+`python -m agents.folder_agent --config agents/folder_agent/config.toml --check` only reads folder names and prints what does not follow the folder rules: `@` names HOARD does not know (with a suggestion), update, DLC, crack or document folders sitting inside `@P2P` and the like, loose files, game folders without an `@` folder, empty folders. It sends nothing and never changes a file; the exit code is 1 when it finds problems. In Docker, `./check-folders.sh [report-file]` runs it and saves the report as `folder_report.txt` (the headline numbers also show on screen). Names the check does not know can be classified under `[folders]` in the config (see `agents/folder_agent/config.example.toml`). For the Scene layout the check also shows how many release names read as update, crack, extra and so on, and asks you to confirm the weak guesses; the scan itself uses the same words (`[words]` adds or switches off single words).
 
 ## Run with Docker
 

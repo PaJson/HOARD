@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 
 from .kinds import CANONICAL
+from .releases import guess_kind
 from .scanner import Library, ScanError, _listdir, _loose_file
 
 # Files that are neither a game nor worth a remark.
@@ -23,11 +24,6 @@ WORD_KIND = {
     "tool": "extra", "tools": "extra", "dox": "doc", "doc": "doc", "docs": "doc",
     "manual": "doc", "manuals": "doc", "howto": "doc", "tutorial": "doc", "tutorials": "doc",
 }
-
-# A word inside a release-style name (The.Sims.3.Update.1.67-GROUP) hints at what it is.
-HINT_KIND = {"update": "update", "patch": "patch", "hotfix": "patch", "dlc": "dlc", "crack": "crack",
-             "keygen": "crack", "tool": "extra", "tools": "extra", "ost": "extra", "soundtrack": "extra",
-             "artbook": "extra", "manual": "doc"}
 
 RULE_TITLES = {
     "unknown-folder": "@ folder with a name HOARD does not know",
@@ -55,6 +51,8 @@ class LibraryCheck:
     lib: Library
     games: int = 0
     names: dict[str, list[str]] = field(default_factory=dict)
+    # Scene layout: how many release names read as each kind ("main" = the game itself).
+    release_kinds: dict[str, int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
 
     def add(self, rule: str, path: str, message: str, hint: bool = False) -> None:
@@ -88,19 +86,23 @@ def suggest_name(origin: str, kinds: dict[str, str]) -> str:
     return f"add {origin} = \"<kind>\" under [folders] in the config (origin, patch, update, dlc, crack, extra or doc)"
 
 
-def check_entry(chk: LibraryCheck, rel: str, name: str, parent: str, kinds: dict[str, str]) -> None:
-    """Judge one entry inside an origin folder: a role-named folder, or a name that hints at a kind."""
+def check_entry(chk: LibraryCheck, rel: str, name: str, parent: str, game: str) -> None:
+    """Judge one entry inside an origin folder: a role-named folder, or a release name that reads as a kind."""
+    kinds = chk.lib.kinds
     word_kind = WORD_KIND.get(squash(name))
     if word_kind:
         target = folder_for(word_kind, kinds)
-        chk.add("role-in-origin", rel, f"'{name}' looks like a '{word_kind}' folder: move it to @{target}/ next to @{parent}")
+        chk.add("role-in-origin", rel,
+                f"'{name}' looks like a '{word_kind}' folder: move it to @{target}/ next to @{parent}")
         return
-    for token in re.split(r"[^A-Za-z0-9]+", name):
-        hinted = HINT_KIND.get(token.lower())
-        if hinted:
-            chk.add("name-hint", rel, f"contains '{token}': is it {hinted}? Then it belongs in @{folder_for(hinted, kinds)}/",
-                    hint=True)
-            return
+    guess = guess_kind(name, game, chk.lib.words)
+    if guess.kind:
+        target = folder_for(guess.kind, kinds)
+        chk.add("name-hint", rel, f"reads as '{guess.kind}' (word '{guess.word}'): then it belongs in @{target}/",
+                hint=True)
+    elif guess.dox:
+        chk.add("name-hint", rel, "a DOX release (documentation or extras) with no word that says which: "
+                "move it to the right @ folder", hint=True)
 
 
 def check_at_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
@@ -132,14 +134,30 @@ def check_at_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
         if kind in (None, "origin") and origin not in lib.bundle:
             for child in children:
                 if not _loose_file(child) and child.name.lower() not in IGNORED_FILES:
-                    check_entry(chk, f"{game.name}/{at.name}/{child.name}", child.name, origin, lib.kinds)
+                    check_entry(chk, f"{game.name}/{at.name}/{child.name}", child.name, origin, game.name)
 
 
 def check_children_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
-    """Check <game>/<release> (the Scene layout): empty folders and loose files next to the releases."""
+    """Check <game>/<release> (the Scene layout): empty folders, loose files and what each release reads as.
+
+    A weak word (Fix, Cracked, Addon...) or a DOX release with no known word is reported to be confirmed.
+    """
     entries = _listdir(game.path)
     if not any(e.is_dir() for e in entries):
         chk.add("empty", game.name, "no release folder inside")
+    for entry in entries:
+        if not entry.is_dir():
+            continue
+        guess = guess_kind(entry.name, game.name, chk.lib.words)
+        read_as = guess.kind or "main"
+        chk.release_kinds[read_as] = chk.release_kinds.get(read_as, 0) + 1
+        path = f"{game.name}/{entry.name}"
+        if guess.kind and guess.weak:
+            chk.add("name-hint", path, f"read as '{guess.kind}' only because of the word '{guess.word}'; if that is "
+                    f"wrong add {guess.word} = \"ignore\" under [words] in the config", hint=True)
+        elif guess.kind is None and guess.dox:
+            chk.add("name-hint", path, "a DOX release (documentation or extras) with no word that says which: "
+                    "add the word under [words] in the config", hint=True)
     for entry in entries:
         if entry.is_file() and not _loose_file(entry) and entry.name.lower() not in IGNORED_FILES:
             chk.add("loose-file", f"{game.name}/{entry.name}", "a file next to the release folders")
@@ -170,6 +188,10 @@ def print_library(chk: LibraryCheck) -> None:
         for name, games in sorted(chk.names.items(), key=lambda kv: (-len(kv[1]), kv[0].lower())):
             kind = chk.lib.kinds.get(name, "UNKNOWN")
             print(f"  @{name:<14} {kind:<8} {len(games):>5} game{'' if len(games) == 1 else 's'}")
+    if chk.release_kinds:
+        print("\nRelease names read as:")
+        for kind, count in sorted(chk.release_kinds.items(), key=lambda kv: (-kv[1], kv[0])):
+            print(f"  {kind:<8} {count:>5}" + ("   (the game itself)" if kind == "main" else ""))
     problems = [f for f in chk.findings if not f.hint]
     hints = [f for f in chk.findings if f.hint]
     print(f"\n{len(problems)} problems, {len(hints)} hints" + ("" if chk.findings else ": all good"))

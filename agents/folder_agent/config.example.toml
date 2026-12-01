@@ -12,6 +12,13 @@ source_id = 1
 # Dox = "doc"
 # Manuals = "doc"
 
+# Scene release names are read for words: Game.Update.v1.2-GRP is an update, ...Trainer-GRP an extra,
+# ...NoCD.Crack-GRP a crack. Add or change single words here (kind: update, patch, crack, dlc, extra, doc;
+# "ignore" switches a word off). `--check` lists the weak guesses and the DOX releases it could not place.
+# [words]
+# savefile = "extra"
+# fix = "ignore"
+
 # <game>/@Origin/<entry>. The sub-category comes from the @ folder name (P2P, GitHub, ...).
 # @Patches become patch versions, @Update update versions and @Xtra extra versions.
 [[library]]
