@@ -40,7 +40,7 @@
       </select>
     </label>
     <span class="seg" aria-label="View">
-      {% for v in views %}<a href="{{ link(view=v) }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
+      {% for v in views %}<a href="{{ link(view=v) }}" data-view="{{ v }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
     </span>
     <span class="counts" title="One entry per game folder in each library, so a game you have in several libraries counts once for each.">
       {{ items|length|plural('folder') }} &middot; {{ titles|plural('different title') }}
@@ -50,31 +50,19 @@
 
 <div class="panel">
 <div class="scroller">
-{% if items and view == 'list' %}
-<div class="list">
-  <div class="lrow lhead">
+{% if items %}
+{# One set of elements for both layouts: the class on #games says which one is shown, and the browser switches it. #}
+<div class="games {{ view }}" id="games">
+  <div class="lhead">
     <a href="{{ link(sort='title') }}" class="{{ 'on' if sort == 'title' }}">Title</a>
-    <span>Origin</span>
-    <span class="num">Downloads</span>
-    <span class="num">Size</span>
+    <span class="c-origin">Origin</span>
+    <span class="num c-dl">Downloads</span>
+    <span class="num c-size">Size</span>
     <a href="{{ link(sort='added') }}" class="num {{ 'on' if sort == 'added' }}">Added</a>
-    <a href="{{ link(sort='updated') }}" class="num {{ 'on' if sort == 'updated' }}">Updated</a>
+    <a href="{{ link(sort='updated') }}" class="num c-upd {{ 'on' if sort == 'updated' }}">Updated</a>
   </div>
   {% for it in items %}
-  <a class="lrow" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="/games/{{ it.id }}">
-    <span class="lname">{{ it.title }}{% for t in it.tags %} <span class="tag">{{ t }}</span>{% endfor %}</span>
-    <span class="lbadges">{{ badge_list(it, 3) }}</span>
-    <span class="num">{{ it.version_count }}</span>
-    <span class="num">{{ it.total_size|filesize }}</span>
-    <span class="num">{{ it.day or '-' }}</span>
-    <span class="num">{{ it.updated_day or '-' }}</span>
-  </a>
-  {% endfor %}
-</div>
-{% elif items %}
-<div class="grid">
-  {% for it in items %}
-  <a class="poster" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="/games/{{ it.id }}">
+  <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="/games/{{ it.id }}">
     <div class="cover{{ ' no-game' if it.no_game }}"
          {% if it.no_game %}title="No copy of the game itself, only the files listed"{% endif %}>
       <span class="initial">{{ it.title[:1]|upper }}</span>
@@ -85,8 +73,13 @@
       <span class="tags">{% for t in it.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>
       {% endif %}
     </div>
-    <div class="ptitle">{{ it.title }}</div>
+    <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
     <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}{% if sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
+    <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>
+    <span class="num c-dl">{{ it.version_count }}</span>
+    <span class="num c-size">{{ it.total_size|filesize }}</span>
+    <span class="num c-added">{{ it.day or '-' }}</span>
+    <span class="num c-upd">{{ it.updated_day or '-' }}</span>
   </a>
   {% endfor %}
 </div>
@@ -97,7 +90,7 @@
 {% if letters %}
 <nav class="alpha" aria-label="Jump to letter">
   {% for c, present in letters %}
-  {% if present %}<a href="#letter-{{ 'hash' if c == '#' else c }}">{{ c }}</a>{% else %}<span>{{ c }}</span>{% endif %}
+  {% if present %}<a href="#letter-{{ 'hash' if c == '#' else c }}"><i>{{ c }}</i></a>{% else %}<span><i>{{ c }}</i></span>{% endif %}
   {% endfor %}
 </nav>
 {% endif %}

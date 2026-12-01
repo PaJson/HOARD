@@ -115,7 +115,7 @@ SORTS = {
 
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
 VIEWS = ("grid", "list")
-VIEW_COOKIE = "hoard_view"
+VIEW_COOKIE = "hoard_layout"
 ALPHABET = ["#", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
 
 # Sections with more rows than this start collapsed on the item page.
@@ -215,8 +215,8 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         "titles": len({it["title"].lower() for it in items}),
     })
     if chosen:
-        response.set_cookie(VIEW_COOKIE, chosen, max_age=365 * 24 * 3600, samesite="lax",
-                            httponly=True)
+        # Not HttpOnly on purpose: the page script writes the same cookie when it switches the layout.
+        response.set_cookie(VIEW_COOKIE, chosen, max_age=365 * 24 * 3600, samesite="lax")
     return response
 
 

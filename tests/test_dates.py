@@ -127,7 +127,7 @@ def test_list_and_poster_show_the_right_date(app_env):
     put(versioned("old", "Old Game", ("main", "2020-01-01T00:00:00Z"), ("update", "2025-06-06T00:00:00Z")))
     listing = " ".join(client.get("/games?view=list").text.split())
     assert ">Added</a>" in listing and ">Updated</a>" in listing
-    assert "<span class=\"num\">2020-01-01</span> <span class=\"num\">2025-06-06</span>" in listing
+    assert '<span class="num c-added">2020-01-01</span> <span class="num c-upd">2025-06-06</span>' in listing
     # The list view was remembered in a cookie, so ask for the posters explicitly.
     assert "added 2020-01-01" in client.get("/games?view=grid").text
     assert "updated 2025-06-06" in client.get("/games?sort=updated").text
