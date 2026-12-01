@@ -1,6 +1,7 @@
 """Server-rendered pages."""
 import json
 import sqlite3
+import unicodedata
 import zlib
 from pathlib import Path
 from urllib.parse import urlencode
@@ -44,6 +45,12 @@ def badge_color(text: str | None, source_color: str | None = None) -> str:
     return f"hsl({zlib.crc32((text or '').encode()) % 360} 55% 38%)"
 
 
+def letter_of(title: str) -> str:
+    """Return the alphabet-bar group of a title: its first letter without accents, else '#'."""
+    first = unicodedata.normalize("NFD", title.strip()[:1])[:1].upper()
+    return first if "A" <= first <= "Z" else "#"
+
+
 templates.env.filters["filesize"] = filesize
 templates.env.globals.update(badge_color=badge_color, app_info=app_info)
 
@@ -67,6 +74,11 @@ SORTS = {
     "added": ("Newly added", "added DESC, i.title COLLATE NOCASE"),
 }
 
+# The games page shows a poster grid or a list; the choice is kept in a cookie.
+VIEWS = ("grid", "list")
+VIEW_COOKIE = "hoard_view"
+ALPHABET = ["#", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+
 # Sections with more rows than this start collapsed on the item page.
 COLLAPSE_OVER = 6
 
@@ -76,10 +88,14 @@ ORIGIN_SQL = "SELECT value FROM json_each(i.fields, '$.origins')"
 
 @router.get("/games", response_class=HTMLResponse, include_in_schema=False)
 def games(request: Request, source: int | None = None, sub: str | None = None,
-          has: str | None = None, sort: str = "title", q: str = "",
+          has: str | None = None, sort: str = "title", q: str = "", view: str | None = None,
           conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the games grid with source tabs, origin and role filters, search and sorting."""
+    """Render the games grid or list with source tabs, origin and role filters, search and sorting."""
     sort = sort if sort in SORTS else "title"
+    # An explicit ?view= is remembered in a cookie; without it the cookie decides.
+    chosen = view if view in VIEWS else None
+    remembered = request.cookies.get(VIEW_COOKIE)
+    view = chosen or (remembered if remembered in VIEWS else "grid")
     base = "i.category = 'games' AND i.missing_since IS NULL"
 
     tabs = conn.execute(
@@ -122,17 +138,27 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         " s.badge_text, s.badge_color,"
         " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
         " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles,"
+        " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
         f" {ADDED_SQL} AS added"
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {' AND '.join(where)}"
         f" ORDER BY {SORTS[sort][1]}", params).fetchall()
     items = []
+    seen_letters: set[str] = set()
     for r in rows:
         roles = set((r["roles"] or "").split(","))
         origins = json.loads(r["fields"]).get("origins") or [r["subcategory"] or r["badge_text"]]
+        letter = letter_of(r["title"])
+        # The first game of each letter gets the anchor the alphabet bar jumps to.
+        anchor = letter not in seen_letters
+        seen_letters.add(letter)
         items.append({**dict(r),
                       "badges": [o for o in origins if o],
                       "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
-                      "no_game": "main" not in roles})
+                      "no_game": "main" not in roles,
+                      "day": (r["added"] or "")[:10],
+                      "anchor": letter if anchor else None})
+    # The bar only makes sense in title order.
+    letters = [(c, c in seen_letters) for c in ALPHABET] if sort == "title" and items else []
 
     def link(**changes: str | int | None) -> str:
         """URL of this page with some filters changed; empty ones are left out."""
@@ -141,11 +167,16 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
         return "/games" + (f"?{query}" if query else "")
 
-    return templates.TemplateResponse(request, "games.html", {
+    response = templates.TemplateResponse(request, "games.html", {
         "items": items, "tabs": tabs, "total": total, "subs": subs,
         "source": source, "sub": sub, "has": has, "has_options": has_options, "q": q,
         "link": link, "sort": sort, "sorts": {k: v[0] for k, v in SORTS.items()},
+        "view": view, "views": VIEWS, "letters": letters,
     })
+    if chosen:
+        response.set_cookie(VIEW_COOKIE, chosen, max_age=365 * 24 * 3600, samesite="lax",
+                            httponly=True)
+    return response
 
 
 @router.get("/games/{item_id}", response_class=HTMLResponse, include_in_schema=False)
