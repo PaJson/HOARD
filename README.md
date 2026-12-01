@@ -12,7 +12,7 @@ Version 0.1.0: a server and a folder agent that catalog games from folders, with
 
 ## Run with Docker
 
-Needs Docker with compose. The shares are expected at `/srv/Storage1`, `/srv/Storage2` and `/srv/Storage3` (read-only, edit `compose.yaml` for other paths).
+Needs Docker with compose. The shares are expected at `/srv/Storage1`, `/srv/Storage2` and `/srv/Storage3` (the whole `/srv` folder is mounted read-only, edit `compose.yaml` for another path).
 
 ```
 cp .env.example .env                                   # optional settings, see the file

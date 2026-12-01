@@ -22,26 +22,14 @@ services:
       - "${HOARD_BIND:-127.0.0.1}:${HOARD_PORT:-7777}:7777"
     volumes:
       - ${HOARD_DATA:-./data}:/data
-      # Windows PC shares, read-only, at the same paths as on the host. rslave lets a share that
-      # systemd automounts later (or remounts after the PC was off) show up inside the container.
-      - &storage1
+      # /srv, read-only, at the same path as on the host. The shares are NOT mounted one by one: Docker
+      # cannot bind-mount an idle autofs share while the stack starts at boot ("no such device"), and
+      # the containers then stay down. With the parent folder the shares are only touched when read;
+      # rslave lets a share that systemd automounts later (or after the PC was off) show up inside.
+      - &srv
         type: bind
-        source: /srv/Storage1
-        target: /srv/Storage1
-        read_only: true
-        bind:
-          propagation: rslave
-      - &storage2
-        type: bind
-        source: /srv/Storage2
-        target: /srv/Storage2
-        read_only: true
-        bind:
-          propagation: rslave
-      - &storage3
-        type: bind
-        source: /srv/Storage3
-        target: /srv/Storage3
+        source: /srv
+        target: /srv
         read_only: true
         bind:
           propagation: rslave
@@ -71,6 +59,4 @@ services:
     volumes:
       - ${HOARD_DATA:-./data}:/data:ro
       - ${HOARD_FOLDER_AGENT_CONFIG:-./agents/folder_agent/config.toml}:/config/folder-agent.toml:ro
-      - *storage1
-      - *storage2
-      - *storage3
+      - *srv
