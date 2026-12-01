@@ -70,7 +70,7 @@ jobs:
             -o "dist/HOARD-${version}.zip" "refs/tags/${GITHUB_REF_NAME}" -- \
             hoard agents modules tools samples \
             requirements.txt .env.example README.md LICENSE \
-            Dockerfile compose.yaml update.sh .dockerignore deploy
+            Dockerfile compose.yaml update.sh check-folders.sh .dockerignore deploy
           unzip -l "dist/HOARD-${version}.zip" | tail -n 1
 
       - name: Create the release

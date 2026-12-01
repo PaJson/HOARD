@@ -46,3 +46,6 @@ agents/*/config.toml
 
 # Release notes (the text of the next tag; see .github/workflows/release.yml)
 HOARD_RELEASE_NOTES.md
+
+# Folder check output
+folder_report.txt
