@@ -133,13 +133,14 @@ def _loose_file(entry: os.DirEntry[str]) -> bool:
     return entry.name.lower().endswith(LOOSE_SUFFIXES) and entry.is_file()
 
 
-def _version(label: str, path: str, role: str = "main") -> dict[str, Any]:
-    """Build one snapshot version for a file or folder, with size, count and dates."""
+def _version(label: str, path: str, role: str = "main", heading: str | None = None) -> dict[str, Any]:
+    """Build one snapshot version for a file or folder, with size, count, dates and the heading it is listed under."""
     size, count, newest = tree_stats(path)
     return {
         "label": label,
         "kind": "files",
         "role": role,
+        "heading": heading,
         # is_dir tells the page whether a row can be expanded, without touching the disk.
         "location": {"type": "server_path", "path": str(path), "is_dir": os.path.isdir(path)},
         "size_bytes": size,
@@ -164,7 +165,7 @@ def _scan_at_folders(lib: Library,
             if entry is not at and _loose_file(entry):
                 continue
             label = origin if entry is at else f"{origin}: {entry.name}"
-            version = _version(label, entry.path, role)
+            version = _version(label, entry.path, role, origin)
             if version["file_count"]:
                 versions.append(version)
                 # Only folders holding the game itself count as an origin.
@@ -184,7 +185,9 @@ def _scan_children(lib: Library,
     for child in _listdir(game.path):
         if child.is_dir():
             guess = guess_kind(child.name, game.name, lib.words)
-            version = _version(child.name, child.path, KIND_ROLE[guess.kind] if guess.kind else "main")
+            # The Scene layout has no @ folders: the library says where the release came from.
+            version = _version(child.name, child.path, KIND_ROLE[guess.kind] if guess.kind else "main",
+                               lib.subcategory or lib.name)
             if version["file_count"]:
                 versions.append(version)
     return versions, {}

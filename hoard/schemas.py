@@ -18,6 +18,9 @@ class VersionIn(BaseModel):
     # was last changed. Both optional; used to sort by "newly added".
     created_at: datetime | None = None
     modified_at: datetime | None = None
+    # A sub-heading to list this version under on the game's page (for example the origin: GOG, P2P, Scene).
+    # Optional; the page only shows headings where a list has more than one.
+    heading: str | None = None
 
 
 class ItemIn(BaseModel):

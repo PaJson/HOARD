@@ -8,6 +8,8 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from modules.titles import group_key
+
 from .kinds import ALIASES, CANONICAL
 from .releases import guess_kind
 from .scanner import Library, ScanError, _listdir, _loose_file
@@ -36,6 +38,7 @@ RULE_TITLES = {
     "no-at-folder": "Game folder without any @ folder (the scanner ignores it)",
     "loose-file": "Loose file where only folders are expected (ignored)",
     "empty": "Empty folder",
+    "spelling": "Same game, different spelling in different libraries",
     "name-hint": "Name suggests a different kind (hint only)",
 }
 
@@ -54,6 +57,8 @@ class LibraryCheck:
     """The result for one library: game folders seen, games per @ name and the findings."""
     lib: Library
     games: int = 0
+    # The names of the game folders, for comparing spellings across libraries.
+    game_names: list[str] = field(default_factory=list)
     names: dict[str, list[str]] = field(default_factory=dict)
     # Scene layout: how many release names read as each kind ("main" = the game itself).
     release_kinds: dict[str, int] = field(default_factory=dict)
@@ -184,6 +189,7 @@ def check_library(lib: Library) -> LibraryCheck:
                 chk.add("loose-file", game.name, "a file directly in the library folder, not in a game folder")
             continue
         chk.games += 1
+        chk.game_names.append(game.name)
         (check_at_game if lib.layout == "at-folders" else check_children_game)(chk, game)
     return chk
 
@@ -212,15 +218,49 @@ def print_library(chk: LibraryCheck) -> None:
                 print(f"  {f.path}\n      {f.message}")
 
 
+def check_spelling(checks: list[LibraryCheck]) -> list[Finding]:
+    """Find games whose folders are spelled differently (case or spaces) in the libraries.
+
+    HOARD lists such folders as one game, but the same name everywhere keeps them joined for every other tool too.
+    """
+    spellings: dict[str, dict[str, list[str]]] = {}
+    for chk in checks:
+        for name in chk.game_names:
+            spellings.setdefault(group_key(name), {}).setdefault(name, []).append(chk.lib.name)
+    found = []
+    for variants in spellings.values():
+        if len(variants) > 1:
+            names = sorted(variants, key=str.casefold)
+            where = "; ".join(f"'{n}' in {', '.join(variants[n])}" for n in names)
+            found.append(Finding("spelling", " / ".join(names), f"{where}: use one spelling everywhere"))
+    return sorted(found, key=lambda f: f.path.casefold())
+
+
+def print_spelling(found: list[Finding]) -> None:
+    """Print the spelling findings as a block of their own, after the libraries."""
+    print("\n== Across the libraries ==")
+    print(f"\n{len(found)} problems" + ("" if found else ": all good"))
+    if found:
+        print(f"\n{RULE_TITLES['spelling']} ({len(found)}):")
+        for f in found:
+            print(f"  {f.path}\n      {f.message}")
+
+
 def run_check(libraries: list[Library]) -> bool:
     """Check every library and print the report; return True when there is no problem (hints do not count)."""
     ok = True
+    checks = []
     for lib in libraries:
         try:
             chk = check_library(lib)
         except ScanError as e:
             print(f"Check failed: {e}")
             return False
+        checks.append(chk)
         print_library(chk)
         ok = ok and not any(not f.hint for f in chk.findings)
+    if len(checks) > 1:
+        found = check_spelling(checks)
+        print_spelling(found)
+        ok = ok and not found
     return ok

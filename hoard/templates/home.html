@@ -6,7 +6,7 @@
   {% for c in categories %}
   <a class="tile" href="{{ c.url }}">
     <span class="tile-name">{{ c.name }}</span>
-    <span class="tile-count">{{ c.folders|plural('folder') }} &middot; {{ c.titles|plural('different title') }}</span>
+    <span class="tile-count">{{ c.games|plural('game') }} &middot; {{ c.folders|plural('folder') }}</span>
   </a>
   {% endfor %}
 </div>

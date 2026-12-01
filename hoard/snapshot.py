@@ -62,11 +62,11 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                 updated += 1
             conn.executemany(
                 "INSERT INTO versions (item_id, label, kind, role, location, size_bytes,"
-                " file_count, created_at, modified_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                " file_count, created_at, modified_at, heading) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 [
                     (item_id, v.label, v.kind, v.role,
                      json.dumps(v.location) if v.location is not None else None,
-                     v.size_bytes, v.file_count, _iso(v.created_at), _iso(v.modified_at))
+                     v.size_bytes, v.file_count, _iso(v.created_at), _iso(v.modified_at), v.heading)
                     for v in item.versions
                 ],
             )
