@@ -41,8 +41,9 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
-# Local agent config (machine-specific paths)
-agents/*/config.toml
+# Local agent config (machine-specific paths); the *.example.toml files and the README stay in git
+config/*.toml
+!config/*.example.toml
 
 # Release notes (the text of the next tag; see .github/workflows/release.yml)
 HOARD_RELEASE_NOTES.md

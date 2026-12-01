@@ -16,8 +16,8 @@ from .releases import merge_words
 from .scanner import Library, ScanError, build_snapshot
 
 USAGE = """
-python -m agents.folder_agent --config agents/folder_agent/config.toml [--dry-run]
-python -m agents.folder_agent --config agents/folder_agent/config.toml --check
+python -m agents.folder_agent --config config/folder-agent.toml [--dry-run]
+python -m agents.folder_agent --config config/folder-agent.toml --check
 python -m agents.folder_agent --config /config/folder-agent.toml --credentials /data/folder-agent.json --every 360
 
 The token comes from HOARD_AGENT_TOKEN (environment or a .env file), or from a credentials file

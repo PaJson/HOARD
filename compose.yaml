@@ -58,5 +58,5 @@ services:
       - "${HOARD_SCAN_EVERY_MINUTES:-360}"
     volumes:
       - ${HOARD_DATA:-./data}:/data:ro
-      - ${HOARD_FOLDER_AGENT_CONFIG:-./agents/folder_agent/config.toml}:/config/folder-agent.toml:ro
+      - ${HOARD_FOLDER_AGENT_CONFIG:-./config/folder-agent.toml}:/config/folder-agent.toml:ro
       - *srv

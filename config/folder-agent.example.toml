@@ -1,0 +1,51 @@
+# HOARD folder agent. Copy this file to folder-agent.toml (same folder) and adjust it.
+# The real *.toml files in this folder stay out of git. No token here: set HOARD_AGENT_TOKEN in the
+# environment or in a .env file (in Docker the agent gets its token automatically).
+#
+# Parts: 1 server, 2 what @ folder names mean, 3 what words in release names mean, 4 the libraries.
+
+# ---- 1. Server ------------------------------------------------------------------------------------
+server_url = "http://127.0.0.1:8000"
+source_id = 1
+
+# ---- 2. What @ folder names mean (libraries with layout = "at-folders") ---------------------------
+# The standard names need no entry here: origins GOG, P2P, SCS, Release, GitHub, GitLab, SourceForge;
+# Patch, Update, DLC, Crack, Xtra, MOD (extra), Dox, HowTo, Manual, Tutorial (doc), Requirement
+# (software the game needs), Installer (an online installer). Plural and old spellings (Updates, MODs,
+# Patches...) still work, but `--check` asks you to rename them.
+# Add your own: the kind is origin, patch, update, dlc, crack, extra, doc, requirement or installer.
+# A name that is nowhere stays "the game itself" until you add it; `--check` lists such names.
+# [folders]
+# Maps = "extra"
+
+# ---- 3. What words in release names mean (libraries with layout = "children") ---------------------
+# Scene release names are read for words: Game.Update.v1.2-GRP is an update, ...Trainer-GRP an extra,
+# ...NoCD.Crack-GRP a crack. Add or change single words here (kind: update, patch, crack, dlc, extra,
+# doc, requirement, installer; "ignore" switches a word off). `--check` lists the weak guesses and the
+# DOX releases it could not place.
+# [words]
+# savefile = "extra"
+# fix = "ignore"
+
+# ---- 4. Libraries ---------------------------------------------------------------------------------
+# <game>/@Origin/<entry>. The sub-category comes from the @ folder name (P2P, GitHub, ...).
+# @Patch becomes patch versions, @Update update versions, @Xtra extra versions and so on.
+[[library]]
+name = "Games"
+path = "/srv/Storage1/Games"
+layout = "at-folders"
+
+# <game>/@GOG/<files>: the whole @GOG folder is one version (installer + .bin parts).
+[[library]]
+name = "Games (GOG)"
+path = "/srv/Storage1/Games (GOG)"
+layout = "at-folders"
+subcategory = "GOG"
+bundle = ["GOG"]
+
+# <game>/<release name and version>: every sub-folder is one version.
+[[library]]
+name = "Games (Scene)"
+path = "/srv/Storage1/Games (Scene)"
+layout = "children"
+subcategory = "Scene"
