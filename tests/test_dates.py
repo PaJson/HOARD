@@ -93,3 +93,49 @@ def test_aware_datetime_helper_is_utc():
 
     assert _iso(datetime(2024, 1, 1, tzinfo=UTC)) == "2024-01-01T00:00:00Z"
     assert _iso(None) is None
+
+
+def versioned(key, title, *versions):
+    """A game with several versions, each given as (role, created_at)."""
+    return {"key": key, "category": "games", "title": title, "versions": [
+        {"label": f"{role}: v{i}", "kind": "files", "role": role, "created_at": created}
+        for i, (role, created) in enumerate(versions)]}
+
+
+def test_an_update_changes_updated_but_not_added(app_env):
+    client, conn, put = app_env
+    put(versioned("old", "Old Game", ("main", "2020-01-01T00:00:00Z"), ("update", "2025-06-06T00:00:00Z")),
+        versioned("new", "New Game", ("main", "2024-05-05T00:00:00Z")),
+        versioned("extras", "Extras Only", ("extra", "2023-03-03T00:00:00Z"), ("extra", "2023-09-09T00:00:00Z")))
+
+    def order(url):
+        return re.findall(r'class="ptitle">([^<]*)', client.get(url).text)
+
+    # Added: the oldest copy of the game (or of anything, without one); the update does not count.
+    assert order("/games?sort=added") == ["New Game", "Extras Only", "Old Game"]
+    # Updated: the newest version of any kind.
+    assert order("/games?sort=updated") == ["Old Game", "New Game", "Extras Only"]
+
+    old = client.get(f"/games/{_id(conn, 'old')}").text
+    assert "Added: 2020-01-01" in old and "Updated: 2025-06-06" in old
+    # Nothing arrived after the game itself, so no Updated line.
+    assert "Updated:" not in client.get(f"/games/{_id(conn, 'new')}").text
+
+
+def test_list_and_poster_show_the_right_date(app_env):
+    client, _conn, put = app_env
+    put(versioned("old", "Old Game", ("main", "2020-01-01T00:00:00Z"), ("update", "2025-06-06T00:00:00Z")))
+    listing = " ".join(client.get("/games?view=list").text.split())
+    assert ">Added</a>" in listing and ">Updated</a>" in listing
+    assert "<span class=\"num\">2020-01-01</span> <span class=\"num\">2025-06-06</span>" in listing
+    # The list view was remembered in a cookie, so ask for the posters explicitly.
+    assert "added 2020-01-01" in client.get("/games?view=grid").text
+    assert "updated 2025-06-06" in client.get("/games?sort=updated").text
+
+
+def test_version_rows_show_their_own_date(app_env):
+    client, conn, put = app_env
+    put(versioned("old", "Old Game", ("main", "2020-01-01T00:00:00Z"), ("update", "2025-06-06T00:00:00Z")))
+    page = client.get(f"/games/{_id(conn, 'old')}").text
+    assert 'title="When this appeared on its disk">2020-01-01<' in page
+    assert 'title="When this appeared on its disk">2025-06-06<' in page

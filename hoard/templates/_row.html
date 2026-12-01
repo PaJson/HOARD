@@ -3,6 +3,7 @@
 <span class="name">{{ e.label }}{% if e.path %}<span class="path">{{ e.path }}</span>{% endif %}</span>
 <span class="num files">{{ e.files if e.files is not none else '' }}</span>
 <span class="num">{{ e.size|filesize if e.size is not none else '' }}</span>
+<span class="num date" title="When this appeared on its disk">{{ e.date or '' }}</span>
 <span class="act">
   {%- if not e.browsable -%}
   <button disabled title="Nothing to download from the server for this entry">Download</button>
@@ -11,8 +12,8 @@
   {%- else -%}
   {% set href = "/dl/" ~ vid ~ "/" ~ (e.rel|urlencode) -%}
   <a class="btn" href="{{ href }}">Download</a>
-  <button class="cmd" data-tool="aria2c" data-path="{{ href }}" data-name="{{ e.filename or e.label }}" title="Copy an aria2c command (resumes)">aria2c</button>
-  <button class="cmd" data-tool="wget" data-path="{{ href }}" data-name="{{ e.filename or e.label }}" title="Copy a wget command (resumes)">wget</button>
+  <button class="cmd" data-tool="aria2c" data-path="{{ href }}" data-name="{{ e.filename or e.label }}" title="Copy a command line for aria2c, a download tool that can resume a broken download. Paste it into a terminal.">aria2c</button>
+  <button class="cmd" data-tool="wget" data-path="{{ href }}" data-name="{{ e.filename or e.label }}" title="Copy a command line for wget, a simpler download tool that can resume. Paste it into a terminal.">wget</button>
   {%- endif -%}
 </span>
 {%- endmacro %}

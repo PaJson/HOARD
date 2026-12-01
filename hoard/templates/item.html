@@ -18,6 +18,7 @@
       Source: {{ item.source_label }}
       {% if fields.origins %}&middot; Origins: {{ fields.origins|join(", ") }}{% endif %}
       {% if added %}&middot; Added: {{ added }}{% endif %}
+      {% if updated %}&middot; Updated: {{ updated }}{% endif %}
     </p>
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if item.description %}<p>{{ item.description }}</p>{% endif %}
@@ -41,7 +42,7 @@
     {%- endif %}
   </summary>
   <div class="vlist">
-    <div class="vrow vhead"><span>Name</span><span class="num files">Files</span><span class="num">Size</span><span></span></div>
+    <div class="vrow vhead"><span>Name</span><span class="num files">Files</span><span class="num">Size</span><span class="num date">Added</span><span></span></div>
     {% for v in s.versions %}{{ node(v.id, v) }}{% endfor %}
   </div>
 </details>
