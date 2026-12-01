@@ -200,13 +200,14 @@ details.versions > summary button { margin-left: auto; }
 .vhead { color: var(--muted); font-size: 12px; font-weight: 600; }
 .num { text-align: right; white-space: nowrap; }
 .act { text-align: right; }
-.name { overflow-wrap: anywhere; }
+/* Every row has the same gutter on the left: a folder's arrow sits in it, a file's stays empty, so the names and
+   the paths under them line up in folders and files alike. */
+.name { overflow-wrap: anywhere; position: relative; padding-left: 1.3em; }
 .path { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 details.node > summary { list-style: none; cursor: pointer; }
 details.node > summary::-webkit-details-marker { display: none; }
-details.node > summary .name::before { content: "\25B8"; color: var(--muted); margin-right: 6px; }
+details.node > summary .name::before { content: "\25B8"; color: var(--muted); position: absolute; left: 0; }
 details.node[open] > summary .name::before { content: "\25BE"; }
-.leaf .name { padding-left: 1.2em; }
 .children { margin-left: 20px; border-left: 2px solid var(--line); background: var(--bg); }
 .children .vrow:last-child { border-bottom: 0; }
 .note { color: var(--muted); font-size: 13px; padding: 6px 12px; margin: 0; }
