@@ -4,9 +4,10 @@
 {% for b in it.badges[:limit] %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}
 {% if it.badges|length > limit %}<span class="badge more" title="{{ it.badges[limit:]|join(', ') }}">+{{ it.badges|length - limit }}</span>{% endif %}
 {% endmacro %}
-{% block content %}
-{# Stays in view while the games scroll underneath: tabs, then search, filters, sort and view. #}
-<div class="sticky-bar">
+{% block body_class %}browse{% endblock %}
+{% block page %}
+{# The header and the toolbar stay put; the games scroll in their own panel, with the A-Z bar beside the scrollbar. #}
+<div class="chrome"><div class="chrome-in">
   <nav class="tabs">
     <a href="{{ link(source=none, sub=none) }}"
        class="{{ 'on' if source is none }}">All <span>{{ total }}</span></a>
@@ -45,16 +46,10 @@
       {{ items|length|plural('folder') }} &middot; {{ titles|plural('different title') }}
     </span>
   </form>
-</div>
+</div></div>
 
-{% if letters %}
-<nav class="alpha" aria-label="Jump to letter">
-  {% for c, present in letters %}
-  {% if present %}<a href="#letter-{{ 'hash' if c == '#' else c }}">{{ c }}</a>{% else %}<span>{{ c }}</span>{% endif %}
-  {% endfor %}
-</nav>
-{% endif %}
-
+<div class="panel">
+<div class="scroller">
 {% if items and view == 'list' %}
 <div class="list">
   <div class="lrow lhead">
@@ -98,4 +93,13 @@
 {% else %}
 <p class="empty">No games found.</p>
 {% endif %}
+</div>
+{% if letters %}
+<nav class="alpha" aria-label="Jump to letter">
+  {% for c, present in letters %}
+  {% if present %}<a href="#letter-{{ 'hash' if c == '#' else c }}">{{ c }}</a>{% else %}<span>{{ c }}</span>{% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
+</div>
 {% endblock %}
