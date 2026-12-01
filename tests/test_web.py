@@ -71,7 +71,7 @@ def test_games_toolbar_counts_folders_and_different_titles(web):
 
 def test_games_toolbar_uses_selects_and_keeps_the_choice(web):
     html = web[0].get("/games?sub=GOG&sort=added").text
-    assert 'class="sticky-bar"' in html and 'class="toolbar"' in html
+    assert 'class="chrome"' in html and 'class="toolbar"' in html
     assert '<option value="GOG" selected>' in html and '<option value="added" selected>' in html
     assert 'name="has"' in html and 'class="seg"' in html
 
@@ -324,3 +324,21 @@ def test_requirement_and_installer_roles_get_sections_and_tags(web):
     conn.close()
     page = client.get(f"/games/{item_id}").text
     assert "Requirements" in page and "Online installers" in page
+
+
+def test_games_page_is_a_fixed_header_over_a_scrolling_panel_with_the_letter_bar_inside(web):
+    html = web[0].get("/games").text
+    assert '<body class="browse">' in html
+    # Header and toolbar first, then one panel holding the scroller and, right after it, the letter bar.
+    chrome, panel = html.index('class="chrome"'), html.index('class="panel"')
+    scroller, alpha = html.index('class="scroller"'), html.index('class="alpha"')
+    assert chrome < panel < scroller < alpha
+    # Other pages keep the ordinary scrolling page, with the footer.
+    start = web[0].get("/").text
+    assert '<body class="">' in start and 'class="panel"' not in start and "<footer>" in start
+    assert "<footer>" not in html
+
+
+def test_letter_script_ships_with_the_page(web):
+    script = web[0].get("/static/app.js").text
+    assert "hoard-scroll:" in script and ".alpha" in script and "scrollTo" in script

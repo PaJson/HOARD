@@ -8,16 +8,20 @@
   <script src="{{ static_url('htmx.min.js') }}" defer></script>
   <script src="{{ static_url('app.js') }}" defer></script>
 </head>
-<body>
-  <header class="top">
-    <a class="brand" href="/">{{ app_info.APP_NAME }}</a>
-    <nav><a href="/games" class="{{ 'active' if request.url.path.startswith('/games') }}">Games</a></nav>
+<body class="{% block body_class %}{% endblock %}">
+  <header class="topbar">
+    <div class="top">
+      <a class="brand" href="/">{{ app_info.APP_NAME }}</a>
+      <nav><a href="/games" class="{{ 'active' if request.url.path.startswith('/games') }}">Games</a></nav>
+    </div>
   </header>
+  {% block page %}
   <main>
     {% block content %}{% endblock %}
   </main>
   <footer>
     {{ app_info.APP_NAME }} v{{ app_info.__version__ }} &middot; {{ app_info.APP_TAGLINE }}
   </footer>
+  {% endblock %}
 </body>
 </html>
