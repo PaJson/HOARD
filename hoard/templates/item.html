@@ -2,7 +2,7 @@
 {% from "_row.html" import node %}
 {% block title %}{{ item.title }} &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/games">Games</a> &rsaquo; {{ item.title }}</p>
+<p class="crumbs"><a class="back" data-back href="/games" title="Back to the list">&larr; Games</a> &rsaquo; {{ item.title }}</p>
 
 <div class="item-head">
   <div class="cover large">

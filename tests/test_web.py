@@ -110,7 +110,7 @@ def test_filter_by_source_sub_and_search(web):
 def card(html, title):
     """The poster block of one game, from its link to the end of its meta line."""
     start = html.index(f'class="ptitle">{title}')
-    return html[html.rindex('<a class="poster"', 0, start):start]
+    return html[html.rindex('<a class="game"', 0, start):start]
 
 
 def test_poster_tags_and_no_game_style(web):
@@ -137,7 +137,7 @@ def test_every_origin_gets_a_badge_and_a_filter_match(web):
     html = client.get("/games").text
     block = card(html, "Two Origins")
     assert ">P2P<" in block and ">SCS<" in block
-    assert ">SCS<" in html.split('class="grid"')[0]  # chip exists for the second origin
+    assert ">SCS<" in html.split('id="games"')[0]  # chip exists for the second origin
     assert "Two Origins" in client.get("/games?sub=SCS").text
     assert "Alpha Quest" not in client.get("/games?sub=SCS").text
 
@@ -217,7 +217,7 @@ def test_has_filter(web):
 
 def test_has_chips_only_list_roles_that_exist(web):
     html = web[0].get("/games?q=zeta").text
-    assert "Has" not in html.split('class="grid"')[0]
+    assert "Has" not in html.split('id="games"')[0]
     html = web[0].get("/games").text
     assert ">Extras<" in html and ">Updates<" in html and ">Patches<" not in html
 
@@ -270,25 +270,25 @@ def card_meta(html, title):
 
 def test_list_view_has_columns_and_is_remembered_in_a_cookie(web):
     client = web[0]
-    assert 'class="grid"' in client.get("/games").text
+    assert 'class="games grid"' in client.get("/games").text
     listing = client.get("/games?view=list").text
-    assert 'class="list"' in listing and 'class="grid"' not in listing
+    assert 'class="games list"' in listing and 'class="games grid"' not in listing
     assert ">Downloads<" in listing and ">Size<" in listing and ">Added<" in listing
     row = listing[listing.index("Alpha Quest"):]
     assert "3.00 GiB" in row[:600] and re.search(r"\d{4}-\d\d-\d\d", row[:600])
     # The cookie keeps the list on later visits, even through the filters.
-    assert 'class="list"' in client.get("/games?sub=GOG").text
-    assert 'class="grid"' in client.get("/games?view=grid").text
-    assert 'class="grid"' in client.get("/games").text
+    assert 'class="games list"' in client.get("/games?sub=GOG").text
+    assert 'class="games grid"' in client.get("/games?view=grid").text
+    assert 'class="games grid"' in client.get("/games").text
     # An unknown view is ignored.
-    assert 'class="grid"' in client.get("/games?view=nonsense").text
+    assert 'class="games grid"' in client.get("/games?view=nonsense").text
 
 
 def test_alphabet_bar_jumps_to_the_first_game_of_each_letter(web):
     client = web[0]
     html = client.get("/games").text
     assert 'href="#letter-A"' in html and 'href="#letter-Z"' in html
-    assert "<span>Q</span>" in html and 'href="#letter-Q"' not in html
+    assert "<span><i>Q</i></span>" in html and 'href="#letter-Q"' not in html
     assert html.count('id="letter-A"') == 1 and 'id="letter-Z"' in html
     assert html.index('id="letter-A"') < html.index("Alpha Quest")
     # Same anchors in the list view; the bar is hidden in date order and without games.
@@ -342,3 +342,31 @@ def test_games_page_is_a_fixed_header_over_a_scrolling_panel_with_the_letter_bar
 def test_letter_script_ships_with_the_page(web):
     script = web[0].get("/static/app.js").text
     assert "hoard-scroll:" in script and ".alpha" in script and "scrollTo" in script
+
+
+def test_game_page_has_a_back_button_to_the_list(web):
+    client, ids, _, _ = web
+    page = client.get(f"/games/{ids['a']}").text
+    assert 'class="back" data-back href="/games"' in page and "&larr; Games" in page
+    script = client.get("/static/app.js").text
+    assert "a[data-back]" in script and "history.back()" in script
+
+
+def test_grid_and_list_are_the_same_markup_so_the_browser_can_switch_without_asking(web):
+    client = web[0]
+    grid = client.get("/games?view=grid").text
+    listing = client.get("/games?view=list").text
+    assert 'class="games grid" id="games"' in grid and 'class="games list" id="games"' in listing
+    # Same games, same cells; only the class on #games differs.
+    strip = lambda html: html.replace("games grid", "games").replace("games list", "games")
+    games = lambda html: html[html.index('id="games"'):html.index('class="alpha"')]
+    assert games(strip(grid)).replace(" on", "") == games(strip(listing)).replace(" on", "")
+    assert 'data-view="grid"' in grid and 'data-view="list"' in grid
+    script = client.get("/static/app.js").text
+    assert 'a[data-view]' in script and "hoard_layout=" in script
+
+
+def test_view_cookie_can_be_written_by_the_page_script(web):
+    r = web[0].get("/games?view=list")
+    cookie = r.headers["set-cookie"]
+    assert cookie.startswith("hoard_layout=list") and "httponly" not in cookie.lower()

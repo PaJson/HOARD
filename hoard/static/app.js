@@ -72,3 +72,54 @@ document.addEventListener("change", (event) => {
   }
   markCurrentLetter();
 })();
+
+// The Back button on a game page: if we came from the games list, go back in the browser history, so the
+// filters and the scroll position come back too. Otherwise (a bookmark, a new tab) follow the plain link.
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("a[data-back]")) {
+    return;
+  }
+  let from = null;
+  try {
+    from = new URL(document.referrer);
+  } catch (error) {
+    from = null;
+  }
+  if (from && from.origin === location.origin && from.pathname === "/games" && history.length > 1) {
+    event.preventDefault();
+    history.back();
+  }
+});
+
+// Grid / List: both show the same games, so the layout is switched here, without asking the server.
+// The first game on screen stays where it is, and the choice is remembered in a cookie the server also reads.
+document.addEventListener("click", (event) => {
+  const choice = event.target.closest("a[data-view]");
+  const games = document.getElementById("games");
+  if (!choice || !games) {
+    return;
+  }
+  event.preventDefault();
+  const scroller = document.querySelector(".scroller");
+  const inner = getComputedStyle(scroller).overflowY !== "visible";
+  const box = inner ? scroller : document.scrollingElement;
+  const edge = () => (inner ? scroller.getBoundingClientRect().top : 0);
+  const first = Array.from(games.querySelectorAll(".game")).find((g) => g.getBoundingClientRect().bottom > edge() + 1);
+  const before = first ? first.getBoundingClientRect().top - edge() : 0;
+  const atTop = box.scrollTop === 0;
+
+  games.className = "games " + choice.dataset.view;
+  for (const link of document.querySelectorAll("a[data-view]")) {
+    link.classList.toggle("on", link === choice);
+  }
+  document.cookie = "hoard_layout=" + choice.dataset.view + "; path=/; max-age=31536000; samesite=lax";
+
+  // At the very top stay at the top (so the list's header row shows); elsewhere keep the same game in place.
+  if (first && !atTop) {
+    scroller.style.scrollBehavior = "auto";
+    box.scrollTop += first.getBoundingClientRect().top - edge() - before;
+    scroller.style.scrollBehavior = "";
+  }
+  // Let the letter column catch up with the new position.
+  scroller.dispatchEvent(new Event("scroll"));
+});
