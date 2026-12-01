@@ -225,7 +225,7 @@ def test_item_page_rows_expand_for_folders_and_link_files(site):
     assert f'<details class="node" hx-get="/v/{ids["Release"]}/list?path="' in html
     assert f'href="/dl/{ids["single.zip"]}/"' in html  # file version: direct link, no expander
     assert f'href="/zip/{site["item"]}/main"' in html  # the section's "Download all as zip"
-    assert 'data-tool="aria2c"' in html and 'data-tool="wget"' in html  # copyable commands
+    assert "aria2c" not in html and "wget" not in html  # one plain Download button per file
     steam_row = html[html.index(">Steam<"):]
     assert "Nothing to download from the server" in steam_row
 

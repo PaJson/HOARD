@@ -12,8 +12,6 @@
   {%- else -%}
   {% set href = "/dl/" ~ vid ~ "/" ~ (e.rel|urlencode) -%}
   <a class="btn" href="{{ href }}">Download</a>
-  <button class="cmd" data-tool="aria2c" data-path="{{ href }}" data-name="{{ e.filename or e.label }}" title="Copy a command line for aria2c, a download tool that can resume a broken download. Paste it into a terminal.">aria2c</button>
-  <button class="cmd" data-tool="wget" data-path="{{ href }}" data-name="{{ e.filename or e.label }}" title="Copy a command line for wget, a simpler download tool that can resume. Paste it into a terminal.">wget</button>
   {%- endif -%}
 </span>
 {%- endmacro %}

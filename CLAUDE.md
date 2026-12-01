@@ -126,7 +126,7 @@ Done by the server in a background queue, cached locally (images on disk, API an
 
 Everything is generated while it is sent, never staged on disk.
 
-- Individual files: a page lists each file with its own link and a copyable `aria2c` or `wget` command. Support HTTP range requests.
+- Individual files: a page lists each file with its own link. Support HTTP range requests, so a download tool such as `aria2c -c` or `wget -c` can resume. (Buttons that copied an `aria2c` or `wget` command were built in step 4b and removed on 2026-12-02 to keep the page plain; `git log -S aria2c` finds them if they should come back.)
 - One zip: an uncompressed ("stored") streaming zip. Walk and sort the files; compute the exact zip length up front and send it as Content-Length; per file write the header, copy in 512 KB chunks while computing CRC32, then write a data descriptor; finish with the central directory. ZIP64 only for files of 4 GiB or more or offsets past 4 GiB. A dropped download starts over.
 - The zip builder reads from a local path or an HTTP address with range support, so an agent only has to serve its files.
 - Reference implementation worth reading: `StoredZip.kt` in Gameyfin (PaJson/gameyfin fork).
@@ -254,7 +254,7 @@ As of 2026-12-01, version 0.1.0 (first release). Stage 1 is done. Docker/compose
 
 - `hoard/zipstream.py` streams a stored zip with an exact Content-Length (header, 512 KB chunks with CRC32, data descriptor, central directory; ZIP64 only when needed). Symlinks are skipped; a file that shrinks mid-stream aborts the download. Tested with `zipfile`, ZIP64 only structurally (no 4 GiB file was streamed).
 - `/dl/{version}/{folder}` downloads a folder as `<folder>.zip`; `/zip/{item}/{role}` ("Download all as zip" per section) has one top folder per version. No range support for zips: a dropped download starts over.
-- File rows have "aria2c" and "wget" buttons that copy a resuming command (`app.js`; needs HTTPS or localhost for the clipboard, else a prompt shows the command). Hidden on phones.
+- File rows have one plain Download button (the aria2c / wget buttons were removed, see Downloads above).
 - Checked 2026-12-01: "Download all as zip" for one game through nginx (`:8183`) gave a 10.4 GiB zip (11187195818 bytes). `Content-Length` matched the saved file exactly, `python -m zipfile -t` passed, a cancelled download left the server responsive and the log clean. Not checked: a single file over 4 GiB inside a zip, other unzip tools.
 - Not done: zipping from an agent's HTTP address (the `remote` kind), empty folders are not stored in a zip.
 

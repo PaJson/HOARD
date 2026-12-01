@@ -247,7 +247,6 @@ def game(request: Request, item_id: int,
                           "size": r["size_bytes"], "files": r["file_count"], "rel": "",
                           "date": (r["created_at"] or r["modified_at"] or "")[:10],
                           "path": location.get("path"),
-                          "filename": Path(location["path"]).name if location.get("path") else None,
                           "is_dir": browsable and location.get("is_dir", r["file_count"] != 1),
                           "browsable": browsable})
         if group:
