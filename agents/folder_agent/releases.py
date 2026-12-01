@@ -24,7 +24,7 @@ WEAK_WORDS = {
 }
 
 # When several kinds match, the first one in this list wins (an update that is also cracked is an update).
-PRIORITY = ["update", "patch", "crack", "dlc", "extra", "doc"]
+PRIORITY = ["update", "patch", "crack", "dlc", "extra", "doc", "requirement", "installer"]
 
 # What a config [words] entry may say; "ignore" switches a word off.
 WORD_KINDS = (*PRIORITY, "ignore")
