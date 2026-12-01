@@ -238,7 +238,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-11-30, version 0.1.0 (first release). Stage 1 is done. Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned).
+As of 2026-12-01, version 0.1.0 (first release). Stage 1 is done. Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned).
 
 **Built and working**
 
@@ -253,19 +253,20 @@ As of 2026-11-30, version 0.1.0 (first release). Stage 1 is done. Docker/compose
 - `hoard/zipstream.py` streams a stored zip with an exact Content-Length (header, 512 KB chunks with CRC32, data descriptor, central directory; ZIP64 only when needed). Symlinks are skipped; a file that shrinks mid-stream aborts the download. Tested with `zipfile`, ZIP64 only structurally (no 4 GiB file was streamed).
 - `/dl/{version}/{folder}` downloads a folder as `<folder>.zip`; `/zip/{item}/{role}` ("Download all as zip" per section) has one top folder per version. No range support for zips: a dropped download starts over.
 - File rows have "aria2c" and "wget" buttons that copy a resuming command (`app.js`; needs HTTPS or localhost for the clipboard, else a prompt shows the command). Hidden on phones.
-- Not done: a large zip through nginx is untested, zipping from an agent's HTTP address (the `remote` kind), empty folders are not stored in a zip.
+- Checked 2026-12-01: "Download all as zip" for one game through nginx (`:8183`) gave a 10.4 GiB zip (11187195818 bytes). `Content-Length` matched the saved file exactly, `python -m zipfile -t` passed, a cancelled download left the server responsive and the log clean. Not checked: a single file over 4 GiB inside a zip, other unzip tools.
+- Not done: zipping from an agent's HTTP address (the `remote` kind), empty folders are not stored in a zip.
 
 **Docker and compose (running on optiplex)**
 
 - `Dockerfile` (one image, `python:3.14-slim`, user 10001) and `compose.yaml`: service `hoard` (runs `python -m hoard.admin ensure-source`, then uvicorn) and `folder-agent` (`--every` minutes, default 360). Shares are bind-mounted read-only with `rslave` propagation. Settings are in `.env.example`; `deploy/nginx.example.conf` has the download settings.
 - `ensure-source` makes the folder source and writes `{"source_id", "token"}` to `/data/folder-agent.json` (mode 600) if that file is missing or stale (for example after a wipe); the agent reads it with `--credentials`.
 - Server deployment: `/opt/docker/hoard` on optiplex (user `zio`, in the `docker` group, which is root-equivalent), code copied with `git archive main` over SSH (not a git clone). Server-only files, not in the repo: `.env` (`HOARD_UID=1000`, `HOARD_GID=1000`, `HOARD_PORT=7777`), `agents/folder_agent/config.toml` (the example, as the libraries are `/srv/Storage1/Games`, `Games (GOG)`, `Games (Scene)`) and `compose.override.yaml` (mounts only Storage1 for now). Port 7777 on `127.0.0.1` (8080 is Homer). First scan added 1437 items.
-- Checked on optiplex: build, start, health, automatic token, first scan, a second scan (`updated` 1437, `added` 0), `created_at` on all 2598 versions (via `statx`), read access to Storage1 as uid 1000, the page through nginx. Not checked: a scan when the share is idle and mounted later, Storage2/3, a big zip download through nginx, a restart or reboot of the server.
+- Checked on optiplex: build, start, health, automatic token, first scan, a second scan (`updated` 1437, `added` 0), `created_at` on all 2598 versions (via `statx`), read access to Storage1 as uid 1000, the page through nginx. Not checked: a scan when the share is idle and mounted later, Storage2/3, a restart or reboot of the server.
 - nginx on optiplex: block `[C4] :8183` in `/etc/nginx/sites-available/default` (section C, local certificate, LAN + Tailscale allow-list, no buffering, 1 h timeouts) proxies to `127.0.0.1:7777`; the Homer card is in `/opt/docker/homer/assets/patrik.yml`. A real name such as `hoard` needs a DNS entry and a new local certificate (not done); a public subdomain like immich's is not wanted, HOARD stays private.
 - The folder agent's container has no health check (the image's one asks a web server it does not run).
 - My old test libraries `D:\Games_P2P`, `D:\Games_GOG` and `D:\Games_Scene` are gone from this PC; tests use synthetic trees.
 
-**Next:** a big zip and a reboot test on the server, then stage 2 (IGDB, covers, duplicate groups).
+**Next:** a reboot test on the server, then stage 2 (IGDB, covers, duplicate groups).
 
 **Open decisions and ideas**
 
