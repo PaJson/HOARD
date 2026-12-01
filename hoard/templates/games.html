@@ -63,6 +63,7 @@
     <span class="num">Downloads</span>
     <span class="num">Size</span>
     <a href="{{ link(sort='added') }}" class="num {{ 'on' if sort == 'added' }}">Added</a>
+    <a href="{{ link(sort='updated') }}" class="num {{ 'on' if sort == 'updated' }}">Updated</a>
   </div>
   {% for it in items %}
   <a class="lrow" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="/games/{{ it.id }}">
@@ -71,6 +72,7 @@
     <span class="num">{{ it.version_count }}</span>
     <span class="num">{{ it.total_size|filesize }}</span>
     <span class="num">{{ it.day or '-' }}</span>
+    <span class="num">{{ it.updated_day or '-' }}</span>
   </a>
   {% endfor %}
 </div>
@@ -89,7 +91,7 @@
       {% endif %}
     </div>
     <div class="ptitle">{{ it.title }}</div>
-    <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}{% if it.day %} &middot; added {{ it.day }}{% endif %}</div>
+    <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}{% if sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
   </a>
   {% endfor %}
 </div>

@@ -97,13 +97,20 @@ EXTRA_ROLES = {"patch": ("PATCH", "Patches"), "update": ("UPD", "Updates"),
                "doc": ("DOC", "Documents"), "requirement": ("REQ", "Requirements"),
                "installer": ("ONLINE", "Online installers")}
 
-# Sort orders for the grid: key -> (label, SQL). "Added" is when the newest version appeared
-# on its disk (creation date, else file date), or when HOARD first saw the game.
-ADDED_SQL = ("COALESCE((SELECT MAX(COALESCE(v.created_at, v.modified_at)) FROM versions v"
-             " WHERE v.item_id = i.id), i.first_seen)")
+# A version's date is when it appeared on its disk (creation date, else file date).
+# "Added" is when the game itself first appeared: its oldest copy of the game (or, if it has none,
+# its oldest version of any kind), else when HOARD first saw it. A later update does not change it.
+# "Updated" is when the newest version of any kind appeared.
+VERSION_DATE = "COALESCE(v.created_at, v.modified_at)"
+ADDED_SQL = (f"COALESCE((SELECT MIN({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id AND v.role = 'main'),"
+             f" (SELECT MIN({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id), i.first_seen)")
+UPDATED_SQL = (f"COALESCE((SELECT MAX({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id), i.first_seen)")
+
+# Sort orders for the grid: key -> (label, SQL).
 SORTS = {
     "title": ("Title", "i.title COLLATE NOCASE"),
     "added": ("Newly added", "added DESC, i.title COLLATE NOCASE"),
+    "updated": ("Recently updated", "updated DESC, i.title COLLATE NOCASE"),
 }
 
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
@@ -171,7 +178,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
         " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles,"
         " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
-        f" {ADDED_SQL} AS added"
+        f" {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {' AND '.join(where)}"
         f" ORDER BY {SORTS[sort][1]}", params).fetchall()
     items = []
@@ -188,6 +195,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
                       "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
                       "no_game": "main" not in roles,
                       "day": (r["added"] or "")[:10],
+                      "updated_day": (r["updated"] or "")[:10],
                       "anchor": letter if anchor else None})
     # The bar only makes sense in title order.
     letters = [(c, c in seen_letters) for c in ALPHABET] if sort == "title" and items else []
@@ -237,6 +245,7 @@ def game(request: Request, item_id: int,
             browsable = r["kind"] == "files" and location.get("type") == "server_path"
             group.append({"id": r["id"], "label": r["label"], "kind": r["kind"],
                           "size": r["size_bytes"], "files": r["file_count"], "rel": "",
+                          "date": (r["created_at"] or r["modified_at"] or "")[:10],
                           "path": location.get("path"),
                           "filename": Path(location["path"]).name if location.get("path") else None,
                           "is_dir": browsable and location.get("is_dir", r["file_count"] != 1),
@@ -253,10 +262,13 @@ def game(request: Request, item_id: int,
     # Only plain web links: the stored value comes from an agent, so never trust its scheme.
     links = [u for u in json.loads(item["links"]) if u.lower().startswith(("http://", "https://"))]
 
-    added = conn.execute(f"SELECT {ADDED_SQL} FROM items i WHERE i.id = ?", (item_id,)).fetchone()[0]
+    added, updated = conn.execute(
+        f"SELECT {ADDED_SQL}, {UPDATED_SQL} FROM items i WHERE i.id = ?", (item_id,)).fetchone()
 
     return templates.TemplateResponse(request, "item.html", {
         "item": item, "fields": json.loads(item["fields"]), "sections": sections,
         "added": (added or "")[:10],
+        # Only worth showing when something arrived after the game itself.
+        "updated": (updated or "")[:10] if (updated or "")[:10] != (added or "")[:10] else "",
         "links": links, "missing": item["missing_since"],
     })

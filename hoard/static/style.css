@@ -111,7 +111,7 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
 /* List view: one line per game; Origin, counts and dates line up in columns. */
 .list { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .lrow {
-  display: grid; grid-template-columns: minmax(0, 1fr) 190px 90px 100px 100px; gap: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 190px 90px 100px 100px 100px; gap: 12px;
   align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); color: var(--text);
 }
 a.lrow:hover { background: var(--bg); text-decoration: none; }
@@ -158,7 +158,7 @@ details.versions > summary button { margin-left: auto; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
 }
 .vrow {
-  display: grid; grid-template-columns: minmax(0, 1fr) 90px 130px 250px; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) 90px 130px 100px 250px; align-items: center;
   padding: 8px 12px; border-bottom: 1px solid var(--line);
 }
 .vlist > :last-child > .vrow:last-child, .vlist > .vrow:last-child { border-bottom: 0; }
@@ -195,8 +195,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 560px) {
   .cover.large { width: 120px; }
   .vrow { grid-template-columns: minmax(0, 1fr) 90px 100px; }
-  .vrow .files { display: none; }
+  .vrow .files, .vrow .date { display: none; }
   .lrow { grid-template-columns: minmax(0, 1fr) 100px; }
-  .lrow > :nth-child(2), .lrow > :nth-child(3), .lrow > :nth-child(4) { display: none; }
+  .lrow > :nth-child(2), .lrow > :nth-child(3), .lrow > :nth-child(4), .lrow > :nth-child(6) { display: none; }
   .cmd { display: none; }
 }
