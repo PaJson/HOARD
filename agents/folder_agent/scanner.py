@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from typing import Any, NoReturn
 
 from .kinds import KIND_ROLE, default_kinds
+from .releases import guess_kind
 
 LOOSE_SUFFIXES = (".url", ".htm", ".html")
 
@@ -40,6 +41,8 @@ class Library:
     bundle: list[str] = field(default_factory=list)
     # @ folder name -> kind; the agent fills it from the built-in names and the config's [folders].
     kinds: dict[str, str] = field(default_factory=default_kinds)
+    # word -> kind for release names (the config's [words]); used by the "children" layout.
+    words: dict[str, str] = field(default_factory=dict)
 
 
 def _raise(err: OSError) -> NoReturn:
@@ -172,11 +175,16 @@ def _scan_at_folders(lib: Library,
 
 def _scan_children(lib: Library,
                    game: os.DirEntry[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Scan <game>/<release> folders into versions (the Scene layout)."""
+    """Scan <game>/<release> folders into versions (the Scene layout).
+
+    The role comes from the words in the release name: Game.Update.v1.2-GRP is an update.
+    A name that reads as nothing special is the game itself.
+    """
     versions = []
     for child in _listdir(game.path):
         if child.is_dir():
-            version = _version(child.name, child.path)
+            guess = guess_kind(child.name, game.name, lib.words)
+            version = _version(child.name, child.path, KIND_ROLE[guess.kind] if guess.kind else "main")
             if version["file_count"]:
                 versions.append(version)
     return versions, {}

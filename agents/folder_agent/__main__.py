@@ -12,6 +12,7 @@ from typing import Any
 
 from .check import run_check
 from .kinds import merge_kinds
+from .releases import merge_words
 from .scanner import Library, ScanError, build_snapshot
 
 USAGE = """
@@ -24,7 +25,7 @@ The token comes from HOARD_AGENT_TOKEN (environment or a .env file), or from a c
 With --every N it keeps running and scans every N minutes; a failed round is logged and retried.
 HOARD_SERVER_URL overrides server_url from the config.
 --check only reads folder names and prints what does not follow the folder rules (wrong @ names,
-update or DLC folders inside @P2P, loose files...); it needs no token and sends nothing. Exit code 1
+update or DLC folders inside @P2P, release names that read as something other than the game...); it needs no token and sends nothing. Exit code 1
 means problems were found. In Docker: docker compose run --rm --no-deps folder-agent python -m
 agents.folder_agent --config /config/folder-agent.toml --check
 """
@@ -51,10 +52,12 @@ def load_config(path: str) -> tuple[dict[str, Any], list[Library]]:
         sys.exit("The config has no [[library]] sections.")
     try:
         kinds = merge_kinds(cfg.get("folders", {}))
+        words = merge_words(cfg.get("words", {}))
     except ValueError as e:
         sys.exit(str(e))
     for lib in libraries:
         lib.kinds = kinds
+        lib.words = words
     return cfg, libraries
 
 
