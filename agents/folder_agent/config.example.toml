@@ -4,6 +4,14 @@
 server_url = "http://127.0.0.1:8000"
 source_id = 1
 
+# What each @ folder name means. The built-in names (GOG, P2P, SCS, Release, GitHub, GitLab, SourceForge
+# are origins; Patches, Update, DLC, Crack, Xtra are patch, update, dlc, crack, extra) need no entry here.
+# Add your own: the kind is origin, patch, update, dlc, crack, extra or doc. A name that is nowhere
+# stays "the game itself" until you add it; `--check` lists such names.
+# [folders]
+# Dox = "doc"
+# Manuals = "doc"
+
 # <game>/@Origin/<entry>. The sub-category comes from the @ folder name (P2P, GitHub, ...).
 # @Patches become patch versions, @Update update versions and @Xtra extra versions.
 [[library]]

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from hoard import db
 from hoard.admin import create_source
 from hoard.main import create_app
-from hoard.web import filesize
+from hoard.web import filesize, letter_of
 
 
 def item(key, title, sub: str | None = "P2P", **kw):
@@ -216,3 +216,50 @@ def test_filesize():
     assert filesize(512) == "512 B"
     assert filesize(1536) == "1.50 KiB"
     assert filesize(5 * 1024**3) == "5.00 GiB"
+
+
+def test_cards_show_when_a_game_was_added(web):
+    html = web[0].get("/games").text
+    assert re.search(r"\d+ downloads? &middot; added \d{4}-\d\d-\d\d", card_meta(html, "Zeta Game"))
+
+
+def card_meta(html, title):
+    """The meta line under one poster."""
+    start = html.index(f'class="ptitle">{title}')
+    return html[start:html.index("</div>", html.index('class="pmeta"', start))]
+
+
+def test_list_view_has_columns_and_is_remembered_in_a_cookie(web):
+    client = web[0]
+    assert 'class="grid"' in client.get("/games").text
+    listing = client.get("/games?view=list").text
+    assert 'class="list"' in listing and 'class="grid"' not in listing
+    assert ">Downloads<" in listing and ">Size<" in listing and ">Added<" in listing
+    row = listing[listing.index("Alpha Quest"):]
+    assert "3.00 GiB" in row[:600] and re.search(r"\d{4}-\d\d-\d\d", row[:600])
+    # The cookie keeps the list on later visits, even through the filters.
+    assert 'class="list"' in client.get("/games?sub=GOG").text
+    assert 'class="grid"' in client.get("/games?view=grid").text
+    assert 'class="grid"' in client.get("/games").text
+    # An unknown view is ignored.
+    assert 'class="grid"' in client.get("/games?view=nonsense").text
+
+
+def test_alphabet_bar_jumps_to_the_first_game_of_each_letter(web):
+    client = web[0]
+    html = client.get("/games").text
+    assert 'href="#letter-A"' in html and 'href="#letter-Z"' in html
+    assert "<span>Q</span>" in html and 'href="#letter-Q"' not in html
+    assert html.count('id="letter-A"') == 1 and 'id="letter-Z"' in html
+    assert html.index('id="letter-A"') < html.index("Alpha Quest")
+    # Same anchors in the list view; the bar is hidden in date order and without games.
+    assert 'id="letter-A"' in client.get("/games?view=list").text
+    assert 'class="alpha"' not in client.get("/games?sort=added").text
+    assert 'class="alpha"' not in client.get("/games?q=nothing-like-this").text
+
+
+def test_letter_groups():
+    assert letter_of("Alpha") == "A" and letter_of("  zed") == "Z"
+    assert letter_of("\u00c9lan") == "E"
+    assert letter_of("8-Bit Adventures") == "#" and letter_of("") == "#"
+    assert letter_of("\u6f22\u5b57") == "#"

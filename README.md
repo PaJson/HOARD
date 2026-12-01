@@ -10,6 +10,10 @@ Runs on a home server behind a reverse proxy. It is meant for LAN or Tailscale u
 
 Version 0.1.0: a server and a folder agent that catalog games from folders, with a web UI, file downloads and streamed zips. Store accounts, covers and metadata come later. See [CLAUDE.md](CLAUDE.md) for the design summary and build stages.
 
+## Check your folders
+
+`python -m agents.folder_agent --config agents/folder_agent/config.toml --check` only reads folder names and prints what does not follow the folder rules: `@` names HOARD does not know (with a suggestion), update, DLC, crack or document folders sitting inside `@P2P` and the like, loose files, game folders without an `@` folder, empty folders. It sends nothing and never changes a file; the exit code is 1 when it finds problems. In Docker: `docker compose run --rm --no-deps folder-agent python -m agents.folder_agent --config /config/folder-agent.toml --check`. Names the check does not know can be classified under `[folders]` in the config (see `agents/folder_agent/config.example.toml`).
+
 ## Run with Docker
 
 Needs Docker with compose. The shares are expected at `/srv/Storage1`, `/srv/Storage2` and `/srv/Storage3` (the whole `/srv` folder is mounted read-only, edit `compose.yaml` for another path).

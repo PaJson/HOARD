@@ -80,6 +80,7 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
   color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em;
 }
 .chips-label { color: var(--muted); font-size: 13px; align-self: center; margin-right: 2px; }
+.chips-label.spaced { margin-left: 16px; }
 .cover.no-game { background: transparent; border-style: dashed; }
 .tags { position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
 .tag {
@@ -88,6 +89,32 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
 }
 .ptitle { margin-top: 6px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .pmeta { color: var(--muted); font-size: 12px; }
+
+/* List view: one line per game; Origin, counts and dates line up in columns. */
+.list { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.lrow {
+  display: grid; grid-template-columns: minmax(0, 1fr) 190px 90px 100px 100px; gap: 12px;
+  align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); color: var(--text);
+}
+a.lrow:hover { background: var(--bg); text-decoration: none; }
+.list > :last-child { border-bottom: 0; }
+.lhead { color: var(--muted); font-size: 12px; font-weight: 600; }
+.lhead a { color: var(--muted); }
+.lhead a.on { color: var(--accent); }
+.lname { overflow-wrap: anywhere; font-weight: 600; }
+.lbadges { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* Alphabet bar (title order only): jumps to the first game of a letter; absent letters are dimmed. */
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+.alpha {
+  position: fixed; right: 4px; top: 50%; transform: translateY(-50%); z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  height: min(80vh, 560px); padding: 6px 0; border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 85%, transparent); font-size: 11px; line-height: 1;
+}
+.alpha a, .alpha span { padding: 0 7px; }
+.alpha span { color: var(--muted); opacity: .35; }
+@media (max-width: 1260px) { main { padding-right: 34px; } }
 
 .crumbs { color: var(--muted); margin: 16px 0 0; }
 .item-head { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
@@ -144,5 +171,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   .cover.large { width: 120px; }
   .vrow { grid-template-columns: minmax(0, 1fr) 90px 100px; }
   .vrow .files { display: none; }
+  .lrow { grid-template-columns: minmax(0, 1fr) 100px; }
+  .lrow > :nth-child(2), .lrow > :nth-child(3), .lrow > :nth-child(4) { display: none; }
   .cmd { display: none; }
 }

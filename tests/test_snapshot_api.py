@@ -142,3 +142,11 @@ def test_heartbeat(env):
     row = env["conn"].execute("SELECT last_heartbeat_at FROM sources WHERE id=?",
                               (env["sid"],)).fetchone()
     assert row[0] is not None
+
+
+def test_crack_and_doc_roles_are_accepted(env):
+    versions = [{"label": "Crack: c", "kind": "files", "role": "crack"},
+                {"label": "Dox: d", "kind": "files", "role": "doc"}]
+    assert put(env, snap(item("k", versions=versions))).status_code == 200
+    roles = {r["role"] for r in env["conn"].execute("SELECT role FROM versions")}
+    assert roles == {"crack", "doc"}
