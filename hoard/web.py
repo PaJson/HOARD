@@ -1,13 +1,15 @@
 """Server-rendered pages."""
+import hashlib
 import json
 import sqlite3
 import unicodedata
 import zlib
+from functools import cache
 from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from modules import app_info
@@ -55,14 +57,38 @@ def letter_of(title: str) -> str:
     return first if "A" <= first <= "Z" else "#"
 
 
+@cache
+def static_url(name: str) -> str:
+    """Return the URL of a static file with a short content hash, so a changed file is never served stale.
+
+    The browser would otherwise keep an old style.css or app.js after a deploy; the hash changes the URL.
+    """
+    digest = hashlib.sha1((Path(__file__).parent / "static" / name).read_bytes()).hexdigest()[:10]
+    return f"/static/{name}?v={digest}"
+
+
+def plural(count: int, noun: str) -> str:
+    """Return '1 folder' or '5 folders': the count and the noun, with an s unless the count is 1."""
+    return f"{count} {noun}" + ("" if count == 1 else "s")
+
+
 templates.env.filters["filesize"] = filesize
-templates.env.globals.update(badge_color=badge_color, app_info=app_info)
+templates.env.filters["plural"] = plural
+templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url)
+
+# Categories that have a page: category -> (name on the start page, address).
+CATEGORY_PAGES = {"games": ("Games", "/games")}
 
 
-@router.get("/", include_in_schema=False)
-def home() -> RedirectResponse:
-    """Redirect the front page to the games list."""
-    return RedirectResponse("/games")
+@router.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the start page: one tile per category that has a page, with how much it holds."""
+    counts = {r["category"]: (r["n"], r["t"]) for r in conn.execute(
+        "SELECT category, COUNT(*) AS n, COUNT(DISTINCT LOWER(title)) AS t FROM items"
+        " WHERE missing_since IS NULL GROUP BY category")}
+    categories = [{"name": name, "url": url, "folders": counts.get(key, (0, 0))[0],
+                   "titles": counts.get(key, (0, 0))[1]} for key, (name, url) in CATEGORY_PAGES.items()]
+    return templates.TemplateResponse(request, "home.html", {"categories": categories})
 
 
 # Roles shown as tags and filters (the game itself is not a tag): role -> (tag, filter label)
@@ -178,6 +204,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         "source": source, "sub": sub, "has": has, "has_options": has_options, "q": q,
         "link": link, "sort": sort, "sorts": {k: v[0] for k, v in SORTS.items()},
         "view": view, "views": VIEWS, "letters": letters,
+        "titles": len({it["title"].lower() for it in items}),
     })
     if chosen:
         response.set_cookie(VIEW_COOKIE, chosen, max_age=365 * 24 * 3600, samesite="lax",

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from hoard import db
 from hoard.admin import create_source
 from hoard.main import create_app
-from hoard.web import filesize, letter_of
+from hoard.web import filesize, letter_of, plural
 
 
 def item(key, title, sub: str | None = "P2P", **kw):
@@ -45,9 +45,43 @@ def web(tmp_path):
     conn.close()
 
 
-def test_home_redirects_to_games(web):
+def test_home_is_a_start_page_with_a_tile_per_category(web):
     r = web[0].get("/", follow_redirects=False)
-    assert r.status_code in (302, 307) and r.headers["location"] == "/games"
+    assert r.status_code == 200
+    assert 'class="tile" href="/games"' in r.text and "Games" in r.text
+    assert "5 folders" in r.text and "5 different titles" in r.text
+    assert 'class="brand" href="/"' in r.text
+
+
+def test_games_toolbar_counts_folders_and_different_titles(web):
+    client = web[0]
+    conn = db.connect(client.app.state.db_path)
+    sid, token = create_source(conn, "folder", "Copies")
+    conn.close()
+    r = client.put(f"/api/v1/sources/{sid}/snapshot",
+                   json={"generated_at": "2026-10-24T18:00:00Z", "items": [item("dup", "ALPHA QUEST")]},
+                   headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    html = client.get("/games").text
+    # The same game in two libraries is two folders but one title.
+    assert "6 folders" in html and "5 different titles" in html
+    one = " ".join(client.get("/games?q=zeta").text.split())
+    assert "1 folder &middot; 1 different title" in one
+
+
+def test_games_toolbar_uses_selects_and_keeps_the_choice(web):
+    html = web[0].get("/games?sub=GOG&sort=added").text
+    assert 'class="sticky-bar"' in html and 'class="toolbar"' in html
+    assert '<option value="GOG" selected>' in html and '<option value="added" selected>' in html
+    assert 'name="has"' in html and 'class="seg"' in html
+
+
+def test_static_files_are_linked_with_a_content_hash(web):
+    client = web[0]
+    html = client.get("/games").text
+    links = re.findall(r'(?:href|src)="(/static/[^"]+\?v=[0-9a-f]{10})"', html)
+    assert {link.split("?")[0] for link in links} == {"/static/style.css", "/static/htmx.min.js", "/static/app.js"}
+    assert all(client.get(link).status_code == 200 for link in links)
 
 
 def test_games_page_lists_items_and_hides_missing(web):
@@ -209,6 +243,11 @@ def test_item_without_versions(web):
 
 def test_static_css_served(web):
     assert web[0].get("/static/style.css").status_code == 200
+
+
+def test_plural():
+    assert plural(1, "folder") == "1 folder" and plural(5, "folder") == "5 folders"
+    assert plural(0, "different title") == "0 different titles"
 
 
 def test_filesize():

@@ -28,7 +28,10 @@ body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
-.top { display: flex; align-items: center; gap: 24px; height: 56px; }
+.top {
+  display: flex; align-items: center; gap: 24px; height: 56px;
+  position: sticky; top: 0; z-index: 20; background: var(--bg);
+}
 .brand { font-weight: 700; letter-spacing: .08em; color: var(--text); font-size: 18px; }
 .top nav a { color: var(--muted); }
 .top nav a.active { color: var(--text); font-weight: 600; }
@@ -44,18 +47,35 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
 .tabs a.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .tabs span { color: var(--muted); font-size: 12px; margin-left: 4px; }
 
-.filters { margin: 12px 0 8px; }
-.filters input {
-  width: 100%; max-width: 360px; padding: 8px 10px; font: inherit;
+/* The tabs and the toolbar stay under the header while the games scroll (the header is 56px high). */
+.sticky-bar { position: sticky; top: 56px; z-index: 15; background: var(--bg); padding-bottom: 10px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; }
+.toolbar input[type="search"] {
+  width: 240px; padding: 6px 10px; font: inherit;
   color: var(--text); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px;
 }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; }
-.chips a {
-  padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px;
-  color: var(--muted); font-size: 13px;
+.toolbar label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.toolbar select {
+  font: inherit; padding: 5px 8px; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; max-width: 170px;
 }
-.chips a.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg a { padding: 5px 12px; color: var(--muted); font-size: 13px; }
+.seg a.on { background: var(--accent); color: #fff; }
+.seg a:hover { text-decoration: none; }
+.counts { color: var(--muted); font-size: 13px; margin-left: auto; }
+/* A jump from the letter bar must not hide the first row under the header and the toolbar. */
+.poster[id], .lrow[id] { scroll-margin-top: 170px; }
+
+.tiles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin-top: 8px; }
+.tile {
+  display: flex; flex-direction: column; gap: 4px; padding: 24px 20px; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+.tile:hover { text-decoration: none; border-color: var(--accent); }
+.tile-name { font-size: 22px; font-weight: 700; }
+.tile-count { color: var(--muted); font-size: 13px; }
 
 .grid {
   display: grid; gap: 16px;
@@ -79,8 +99,6 @@ footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size:
   padding: 1px 8px; border-radius: 4px;
   color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em;
 }
-.chips-label { color: var(--muted); font-size: 13px; align-self: center; margin-right: 2px; }
-.chips-label.spaced { margin-left: 16px; }
 .cover.no-game { background: transparent; border-style: dashed; }
 .tags { position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
 .tag {
@@ -107,9 +125,9 @@ a.lrow:hover { background: var(--bg); text-decoration: none; }
 /* Alphabet bar (title order only): jumps to the first game of a letter; absent letters are dimmed. */
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 .alpha {
-  position: fixed; right: 4px; top: 50%; transform: translateY(-50%); z-index: 5;
+  position: fixed; right: 4px; top: 190px; bottom: 16px; max-height: 560px; z-index: 5;
   display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-  height: min(80vh, 560px); padding: 6px 0; border-radius: 999px;
+  padding: 6px 0; border-radius: 999px;
   background: color-mix(in srgb, var(--panel) 85%, transparent); font-size: 11px; line-height: 1;
 }
 .alpha a, .alpha span { padding: 0 7px; }
@@ -166,6 +184,13 @@ button, .btn {
 .btn:hover { text-decoration: none; border-color: var(--accent); color: var(--accent); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .empty { color: var(--muted); padding: 24px 0; }
+
+@media (max-width: 700px) {
+  /* Small screens: nothing sticks (it would fill the screen) and the letter bar is too small to use. */
+  .sticky-bar { position: static; }
+  .alpha { display: none; }
+  .counts { margin-left: 0; }
+}
 
 @media (max-width: 560px) {
   .cover.large { width: 120px; }
