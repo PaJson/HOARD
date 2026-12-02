@@ -167,7 +167,9 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .alpha a:hover i { transform: scale(1.9); color: var(--accent); font-weight: 800; }
 .alpha a:hover + * i, .alpha > :has(+ a:hover) i { transform: scale(1.45); }
 .alpha a:hover + * + * i, .alpha > :has(+ * + a:hover) i { transform: scale(1.15); }
+.alpha a:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
 .alpha a.on { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.alpha a.on:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 @media (prefers-reduced-motion: reduce) { .alpha i { transition: none; } }
 
 .crumbs { color: var(--muted); margin: 16px 0 0; }
