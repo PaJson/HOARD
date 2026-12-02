@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Build a deploy zip of the committed code into dist/.
 
 The zip holds the files the app needs at run time (the same list as the release workflow) with no top
