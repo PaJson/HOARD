@@ -117,7 +117,12 @@ document.addEventListener("click", (event) => {
   };
   // Keep the first game that is fully visible below the header, at the same distance from the visible top.
   const hidden = covered();
-  const first = Array.from(games.querySelectorAll(".game")).find((g) => g.getBoundingClientRect().top >= edge() + hidden - 1);
+  const all = Array.from(games.querySelectorAll(".game"));
+  const lead = all.find((g) => g.getBoundingClientRect().top >= edge() + hidden - 1);
+  // A grid row can hold the end of one letter and the start of the next: prefer the game that starts a letter,
+  // so the list opens on the letter the person picked and not on the one before it.
+  const row = lead ? all.filter((g) => Math.abs(g.getBoundingClientRect().top - lead.getBoundingClientRect().top) < 2) : [];
+  const first = row.find((g) => g.id.startsWith("letter-")) || lead;
   const before = first ? first.getBoundingClientRect().top - edge() - hidden : 0;
   const atTop = box.scrollTop === 0;
 
