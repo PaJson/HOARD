@@ -23,13 +23,19 @@ document.addEventListener("change", (event) => {
     return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
   }
 
+  // The list's sticky header row covers the top of the panel; rows must stop below it (0 in grid view).
+  function covered() {
+    const head = scroller.querySelector(".lhead");
+    return head ? head.offsetHeight : 0;
+  }
+
   function markCurrentLetter() {
     if (!bar) {
       return;
     }
     let current = anchors.length ? anchors[0].id : null;
     for (const anchor of anchors) {
-      if (top(anchor) - scroller.scrollTop <= 24) {
+      if (top(anchor) - scroller.scrollTop <= covered() + 24) {
         current = anchor.id;
       }
     }
@@ -58,7 +64,7 @@ document.addEventListener("change", (event) => {
       }
       event.preventDefault();
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      scroller.scrollTo({ top: top(target) - 8, behavior: reduced ? "auto" : "smooth" });
+      scroller.scrollTo({ top: top(target) - covered() - 8, behavior: reduced ? "auto" : "smooth" });
     });
   }
 
