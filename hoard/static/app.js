@@ -110,8 +110,15 @@ document.addEventListener("click", (event) => {
   const inner = getComputedStyle(scroller).overflowY !== "visible";
   const box = inner ? scroller : document.scrollingElement;
   const edge = () => (inner ? scroller.getBoundingClientRect().top : 0);
-  const first = Array.from(games.querySelectorAll(".game")).find((g) => g.getBoundingClientRect().bottom > edge() + 1);
-  const before = first ? first.getBoundingClientRect().top - edge() : 0;
+  // The list's sticky header row hides the top of the panel; the grid has none (its height is 0).
+  const covered = () => {
+    const head = inner ? scroller.querySelector(".lhead") : null;
+    return head ? head.offsetHeight : 0;
+  };
+  // Keep the first game that is fully visible below the header, at the same distance from the visible top.
+  const hidden = covered();
+  const first = Array.from(games.querySelectorAll(".game")).find((g) => g.getBoundingClientRect().top >= edge() + hidden - 1);
+  const before = first ? first.getBoundingClientRect().top - edge() - hidden : 0;
   const atTop = box.scrollTop === 0;
 
   games.className = "games " + choice.dataset.view;
@@ -123,7 +130,7 @@ document.addEventListener("click", (event) => {
   // At the very top stay at the top (so the list's header row shows); elsewhere keep the same game in place.
   if (first && !atTop) {
     scroller.style.scrollBehavior = "auto";
-    box.scrollTop += first.getBoundingClientRect().top - edge() - before;
+    box.scrollTop += first.getBoundingClientRect().top - edge() - covered() - before;
     scroller.style.scrollBehavior = "";
   }
   // Let the letter column catch up with the new position.

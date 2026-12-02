@@ -50,7 +50,8 @@ def site(tmp_path):
              ver("ZP.v1-GRP", "Scene", created="2026-11-01T00:00:00Z", size=500),
              ver("ZP.Update.v2-GRP", "Scene", role="update", created="2026-12-01T00:00:00Z", size=50)),
         game("solo", "Solo Game", "P2P", ver("P2P: g", "P2P")))
-    store_version = {"label": "Steam", "kind": "store", "role": "main"}
+    # A fixed date: without one the version falls back to the item's first_seen, which is today.
+    store_version = {"label": "Steam", "kind": "store", "role": "main", "created_at": "2026-11-15T00:00:00Z"}
     put(sid2, token2, game("store", "zero  parades", "Steam", store_version))
     ids = {r["key"]: r["id"] for r in conn.execute("SELECT id, key FROM items")}
     yield client, conn, ids, sid
