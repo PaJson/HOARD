@@ -15,11 +15,10 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from modules import app_info
-from modules.titles import group_key
 
 from . import db, enrich
 from .deps import get_conn
-from .grouping import copy_ids
+from .grouping import GameKey, copy_ids, game_keys, game_of
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -97,10 +96,11 @@ CATEGORY_PAGES = {"games": ("Games", "/games")}
 def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the start page: one tile per category that has a page, with how much it holds."""
     folders: dict[str, int] = {}
-    games: dict[str, set[str]] = {}
+    games: dict[str, set[GameKey]] = {}
+    keys = game_keys(conn)
     for r in conn.execute("SELECT category, title FROM items WHERE missing_since IS NULL"):
         folders[r["category"]] = folders.get(r["category"], 0) + 1
-        games.setdefault(r["category"], set()).add(group_key(r["title"]))
+        games.setdefault(r["category"], set()).add(game_of(keys, r["title"]))
     categories = [{"name": name, "url": url, "folders": folders.get(key, 0), "games": len(games.get(key, ()))}
                   for key, (name, url) in CATEGORY_PAGES.items()]
     return templates.TemplateResponse(request, "home.html", {"categories": categories})
@@ -194,10 +194,11 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
         f" {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {base} ORDER BY i.id").fetchall()
-    copies: dict[str, list[sqlite3.Row]] = {}
-    in_source: dict[int, set[str]] = {}
+    copies: dict[GameKey, list[sqlite3.Row]] = {}
+    in_source: dict[int, set[GameKey]] = {}
+    keys = game_keys(conn)
     for r in rows:
-        key = group_key(r["title"])
+        key = game_of(keys, r["title"])
         copies.setdefault(key, []).append(r)
         in_source.setdefault(r["source_id"], set()).add(key)
     tabs = [{"id": s["id"], "label": s["label"], "n": len(in_source.get(s["id"], ()))}
@@ -234,12 +235,18 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
 
     # A game is listed when any of its folders passes the filters; the entry then describes all of them.
     matched = {r[0] for r in conn.execute(f"SELECT i.id FROM items i WHERE {' AND '.join(where)}", params)}
-    entries = [entry_of(group) for group in copies.values() if any(r["id"] in matched for r in group)]
+    entries = []
+    for key, group in copies.items():
+        if any(r["id"] in matched for r in group):
+            entries.append(entry_of(group))
+            entries[-1]["key"] = key
     # What the catalog lookup knows: cover, release year and genres (only for matched works).
-    works = {r["group_key"]: r for r in conn.execute(
-        "SELECT group_key, cover, release_year, genres FROM works WHERE category = 'games' AND status = 'matched'")}
+    works: dict[GameKey, sqlite3.Row] = {}
+    for r in conn.execute("SELECT group_key, cover, release_year, genres FROM works"
+                          " WHERE category = 'games' AND status = 'matched'"):
+        works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
     for entry in entries:
-        w = works.get(group_key(entry["title"]))
+        w = works.get(entry["key"])
         entry["cover"], entry["year"] = (w["cover"], w["release_year"]) if w else (None, None)
         entry["genres"] = json.loads(w["genres"]) if w else []
     genres = sorted({g for e in entries for g in e["genres"]}, key=str.casefold)

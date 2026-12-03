@@ -212,7 +212,8 @@ def test_image_ids_are_checked_before_downloading():
 
 class FakeCatalog:
     def __init__(self, answers):
-        self.answers, self.terms = answers, []
+        # A copy, so a test that adds answers does not change them for the next test.
+        self.answers, self.terms = dict(answers), []
 
     def search(self, conn, term):
         self.terms.append(term)
@@ -408,3 +409,24 @@ def test_the_worker_looks_up_in_the_background(tmp_path, monkeypatch):
         assert enrich.counts(conn)["matched"] == 1
     finally:
         conn.close()
+
+
+def test_titles_matched_to_the_same_igdb_game_are_one_game(site):
+    web, conn, catalog, _ids, _items, put, covers = site
+    catalog.answers["Halo Reach GOTY"] = [cand(1, "Halo: Reach", year=2010, cover="co1")]
+    put("Halo- Reach", "Prey", "Unknown Thing", "Halo Reach GOTY")
+    enrich.enrich_pending(conn, catalog, covers)
+    items = {r["title"]: r["id"] for r in conn.execute("SELECT id, title FROM items")}
+    listing = web.get("/games?view=grid").text
+    assert re.findall(r'<div class="ptitle">([^<]+)<', listing) == ["Halo- Reach", "Prey", "Unknown Thing"]
+    assert "3 games &middot; 4 folders" in listing  # the second Halo spelling left in this snapshot
+    page = web.get(f"/games/{items['Halo Reach GOTY']}").text
+    assert "2 folders" in page
+    assert "3 games &middot; 4 folders" in web.get("/").text
+    # Picking another game for one of them splits it off again.
+    conn.execute("UPDATE works SET candidates = ? WHERE folder_title = 'Halo Reach GOTY'",
+                 (json.dumps([cand(1, "Halo: Reach"), cand(9, "Halo Reach GOTY Edition")]),))
+    conn.commit()
+    work_id = conn.execute("SELECT id FROM works WHERE folder_title = 'Halo Reach GOTY'").fetchone()[0]
+    web.post(f"/review/{work_id}/pick", data={"igdb_id": "9"})
+    assert "4 games" in web.get("/games?view=grid").text
