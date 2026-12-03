@@ -33,6 +33,15 @@ def search_term(folder_title: str) -> str:
     return " ".join(term.split()) or " ".join(folder_title.split())
 
 
+def without_editions(term: str) -> str:
+    """Return a search term without its edition words ("Grandia II Anniversary Edition" -> "Grandia II").
+
+    IGDB's search often finds nothing for a name with edition words that its entry does not have.
+    """
+    plain = re.sub(EDITION_WORDS.pattern, " ", term, flags=re.IGNORECASE)
+    return " ".join(plain.split()).strip(" :-+&,")
+
+
 def has_note(folder_title: str) -> bool:
     """Tell whether the folder name carries a note in brackets, which a plain name match would ignore."""
     return bool(NOTE.search(folder_title))
@@ -82,8 +91,8 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     """Rank the candidates (each with 'name' and 'alt_names') and accept one only when it is clearly the game.
 
     Accepted: exactly one candidate at the best of EXACT or EDITION, or one main game among several there;
-    EDITION only when the folder name has edition words itself. Never accepted alone: a folder name with a note in
-    brackets, which may mean a remake or a fan version.
+    EDITION only when the folder name has edition words itself, and never a game IGDB lists only for consoles.
+    Never accepted alone: a folder name with a note in brackets, which may mean a remake or a fan version.
     """
     if not candidates:
         return Decision("not_found")
@@ -97,7 +106,8 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     plain_folder = not EDITION_WORDS.search(normalize(search_term(folder_title)))
     if top < EDITION or has_note(folder_title) or (top == EDITION and plain_folder):
         return Decision("review", candidates=ranked)
-    best = [c for c in ranked if c["score"] == top]
+    # The folders hold computer games: a console-only namesake (a Game Boy "Heroes of Might and Magic") is no match.
+    best = [c for c in ranked if c["score"] == top and c.get("computer") is not False]
     if len(best) > 1:
         main = [c for c in best if c.get("main_game")]
         best = main if len(main) == 1 else best

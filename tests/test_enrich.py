@@ -74,6 +74,14 @@ def test_an_edition_is_not_accepted_for_a_plain_folder_name():
     assert decide("Port Royale 3 Gold", [cand(1, "Port Royale 3: Gold Edition")]).status == "matched"
 
 
+def test_a_console_only_namesake_is_not_accepted():
+    gbc = {**cand(1, "Heroes of Might and Magic", year=2000), "computer": False}
+    assert decide("Heroes of Might and Magic", [gbc]).status == "review"
+    pc = {**cand(2, "Heroes of Might and Magic", year=1995), "computer": True}
+    d = decide("Heroes of Might and Magic", [gbc, pc])
+    assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 2
+
+
 def test_two_games_with_the_same_name_need_a_person():
     assert decide("Prey", [cand(1, "Prey", year=2006), cand(2, "Prey", year=2017)]).status == "review"
 
@@ -105,7 +113,10 @@ def test_candidate_from_an_igdb_record():
                    "url": "https://www.igdb.com/games/halo-reach", "summary": "Noble Team."})
     assert c == {"igdb_id": 7, "name": "Halo: Reach", "alt_names": ["Halo Reach"], "year": 2010,
                  "summary": "Noble Team.", "genres": ["Shooter"], "cover": "co1abc",
-                 "url": "https://www.igdb.com/games/halo-reach", "type": "Main Game", "main_game": True}
+                 "url": "https://www.igdb.com/games/halo-reach", "type": "Main Game", "main_game": True,
+                 "computer": None}
+    assert candidate({"id": 10, "platforms": [6, 48]})["computer"] is True
+    assert candidate({"id": 11, "platforms": [22]})["computer"] is False
     assert candidate({"id": 8, "game_type": {"type": "Main Game"}, "version_parent": 7})["main_game"] is False
     assert candidate({"id": 9})["year"] is None
 
@@ -465,3 +476,26 @@ def test_the_exact_name_query_is_cached(tmp_path):
         assert len(s.calls) == 2 and 'where name ~ "CONTROL";' in s.calls[1][1]["data"].decode()
     finally:
         conn.close()
+
+
+@pytest.mark.parametrize("term, plain", [
+    ("Grandia II Anniversary Edition", "Grandia II"),
+    ("Neverwinter Nights: Diamond Edition", "Neverwinter Nights"),
+    ("King's Bounty: Crossworlds GOTY", "King's Bounty: Crossworlds"),
+    ("8-Bit Adventures 1: The Forgotten Journey Remastered Edition", "8-Bit Adventures 1: The Forgotten Journey"),
+    ("Dead Cells", "Dead Cells"),
+])
+def test_without_editions(term, plain):
+    from hoard.matching import without_editions
+    assert without_editions(term) == plain
+
+
+def test_a_name_with_edition_words_is_searched_again_without_them(site):
+    _web, conn, catalog, _ids, _items, put, covers = site
+    catalog.answers["Grandia II"] = [cand(7, "Grandia II", year=2000), cand(8, "Grandia III")]
+    put("Halo- Reach", "Prey", "Unknown Thing", "Grandia II Anniversary Edition")
+    enrich.enrich_pending(conn, catalog, covers)
+    w = conn.execute("SELECT * FROM works WHERE folder_title = 'Grandia II Anniversary Edition'").fetchone()
+    assert (w["status"], w["title"]) == ("matched", "Grandia II")
+    assert catalog.terms[-3:] == ["Grandia II Anniversary Edition", "named Grandia II Anniversary Edition",
+                                  "Grandia II"]

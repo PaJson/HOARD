@@ -16,7 +16,7 @@ from modules.titles import group_key
 
 from . import db
 from .igdb import IMAGE_ID, Igdb, IgdbError, credentials, download_image
-from .matching import EXACT, Decision, decide, search_term
+from .matching import EDITION, EXACT, Decision, decide, search_term, without_editions
 
 log = logging.getLogger("hoard.enrich")
 
@@ -111,10 +111,23 @@ def look_up(conn: sqlite3.Connection, work: sqlite3.Row, catalog: Catalog) -> De
         return Decision("review" if ranked else "not_found", candidates=ranked)
     term = search_term(work["folder_title"])
     found = catalog.search(conn, term)
-    if not any(c["score"] == EXACT for c in decide(work["folder_title"], found).candidates):
-        # Search can miss a game with exactly this name; ask for the name too and merge.
+
+    def best() -> float:
+        """Return the score of the best candidate found so far."""
+        return max((c["score"] for c in decide(work["folder_title"], found).candidates), default=0.0)
+
+    def add(more: list[dict[str, Any]]) -> None:
+        """Add candidates that were not found yet."""
         known = {c["igdb_id"] for c in found}
-        found += [c for c in catalog.named(conn, term) if c["igdb_id"] not in known]
+        found.extend(c for c in more if c["igdb_id"] not in known)
+
+    if best() < EXACT:
+        # Search can miss a game with exactly this name; ask for the name too.
+        add(catalog.named(conn, term))
+    plain = without_editions(term)
+    if best() < EDITION and plain and plain != term:
+        # Search also misses names with edition words the entry does not have ("Grandia II Anniversary Edition").
+        add(catalog.search(conn, plain))
     return decide(work["folder_title"], found)
 
 

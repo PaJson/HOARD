@@ -24,7 +24,9 @@ IMAGE_ID = re.compile(r"^[a-z0-9]{1,40}$")
 MIN_INTERVAL = 0.3
 CACHE_DAYS = 30
 FIELDS = ("name, slug, url, summary, first_release_date, genres.name, cover.image_id, alternative_names.name,"
-          " game_type.type, version_parent")
+          " game_type.type, version_parent, platforms")
+# IGDB's platform ids of computers (read from its platforms endpoint): Linux, PC (Microsoft Windows), DOS, Mac.
+COMPUTERS = {3, 6, 13, 14}
 
 
 class IgdbError(Exception):
@@ -41,6 +43,7 @@ def candidate(game: dict[str, Any]) -> dict[str, Any]:
     """Turn one IGDB game record into the plain candidate the matching and the pages use."""
     stamp = game.get("first_release_date")
     kind = (game.get("game_type") or {}).get("type") or ""
+    platforms = set(game.get("platforms") or [])
     return {
         "igdb_id": game["id"], "name": game.get("name") or "",
         "alt_names": [a["name"] for a in game.get("alternative_names") or [] if a.get("name")],
@@ -49,6 +52,8 @@ def candidate(game: dict[str, Any]) -> dict[str, Any]:
         "cover": (game.get("cover") or {}).get("image_id"), "url": game.get("url"), "type": kind or None,
         # An edition ("Deluxe Edition") has a version parent; a main game has neither that nor another type.
         "main_game": kind.casefold().startswith("main") and not game.get("version_parent"),
+        # Whether it runs on a computer; None when IGDB lists no platforms (common for small games).
+        "computer": bool(COMPUTERS & platforms) if platforms else None,
     }
 
 
