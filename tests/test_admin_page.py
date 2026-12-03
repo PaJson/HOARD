@@ -1,0 +1,75 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from hoard import db, notify
+from hoard.admin import create_client, create_source
+from hoard.main import create_app
+from hoard.notify import NotifyError, Ntfy
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    for name in ("HOARD_NTFY_URL", "HOARD_NTFY_TOPIC", "HOARD_NTFY_TOKEN", "HOARD_NTFY_MINIMAL", "HOARD_URL",
+                 "IGDB_CLIENT_ID", "IGDB_CLIENT_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    path = str(tmp_path / "t.sqlite3")
+    app = create_app(path)
+    conn = db.connect(path)
+    sid, token = create_source(conn, "folder", "Local", "LOCAL")
+    create_client(conn, "Desktop")
+    client = TestClient(app)
+    yield {"client": client, "conn": conn, "sid": sid, "token": token}
+    conn.close()
+
+
+def put(env, *keys):
+    return env["client"].put(
+        f"/api/v1/sources/{env['sid']}/snapshot", headers={"Authorization": f"Bearer {env['token']}"},
+        json={"generated_at": "2026-12-03T18:00:00Z", "allow_empty": True,
+              "items": [{"key": k, "category": "games", "title": k} for k in keys]})
+
+
+def test_admin_page_shows_sources_clients_and_counts(env):
+    put(env, "a", "b")
+    put(env, "a", "c")
+    page = env["client"].get("/admin").text
+    assert ">LOCAL</span> Local" in page and "Desktop" in page
+    # Two current items, one missing; three events: c new, b missing (the first scan was the baseline).
+    assert '<td class="num">2</td>' in page and '<td class="num">1</td>' in page
+    assert "2 events" in page and "1 unread" in page and "1 item went missing" in page
+    assert "IGDB_CLIENT_ID" in page  # the lookup is off in tests
+    assert "Off. Set HOARD_NTFY_URL" in page and "disabled" in page
+    assert 'href="/admin"' in env["client"].get("/games").text
+
+
+def test_admin_page_shows_the_topic_but_never_the_token(env, monkeypatch):
+    monkeypatch.setenv("HOARD_NTFY_URL", "https://ntfy.sh")
+    monkeypatch.setenv("HOARD_NTFY_TOPIC", "hoard-abc")
+    monkeypatch.setenv("HOARD_NTFY_TOKEN", "tk_verysecret")
+    page = env["client"].get("/admin").text
+    assert "hoard-abc" in page and "access token" in page and "public" in page
+    assert "tk_verysecret" not in page
+
+
+def test_test_button_reports_the_outcome(env, monkeypatch):
+    r = env["client"].post("/admin/test-notify", follow_redirects=False)
+    assert r.status_code == 303
+    assert "Notifications are off" in env["client"].get("/admin").text
+
+    sent = []
+
+    class Fake(Ntfy):
+        def send(self, title, message, click=None):
+            sent.append(title)
+
+    monkeypatch.setattr(notify, "settings", lambda: (Fake("https://ntfy.sh", "t", "tk_x"), False, None))
+    env["client"].post("/admin/test-notify")
+    assert sent == ["HOARD: test"] and "Test message sent." in env["client"].get("/admin").text
+
+    class Broken(Ntfy):
+        def send(self, title, message, click=None):
+            raise NotifyError("ntfy at https://ntfy.sh answered HTTP 403")
+
+    monkeypatch.setattr(notify, "settings", lambda: (Broken("https://ntfy.sh", "t", "tk_x"), False, None))
+    page = env["client"].post("/admin/test-notify").text
+    assert "answered HTTP 403" in page and "tk_x" not in page

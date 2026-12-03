@@ -50,6 +50,7 @@ class Ntfy:
                  session: requests.Session | None = None) -> None:
         """Keep the server, topic and optional access token (tk_...)."""
         self.url, self.topic, self._token = url.rstrip("/"), topic, token
+        self.has_token = token is not None
         self._http = session or requests.Session()
 
     def send(self, title: str, message: str, click: str | None = None) -> None:

@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
 
-from . import db, enrich, events, files, notify, review, web
+from . import admin_web, db, enrich, events, files, notify, review, web
 from .auth import hash_token
 from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
@@ -37,12 +37,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
     app.state.db_path = db_path
     # Covers live next to the database (data/covers in the container's /data volume).
     app.state.covers = Path(db_path).resolve().parent / "covers"
-    app.state.worker = app.state.sender = None
+    app.state.worker = app.state.sender = app.state.notify_test = None
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(web.router)
     app.include_router(files.router)
     app.include_router(review.router)
     app.include_router(events.router)
+    app.include_router(admin_web.router)
 
     @app.get("/api/v1/info")
     def get_info() -> dict[str, str]:
