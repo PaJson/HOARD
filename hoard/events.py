@@ -1,0 +1,173 @@
+"""Update events: what changed between two snapshots of a source, for the bell, the Updates page and clients.
+
+A client (a desktop program) has its own token, asks for every event after the last id it saw, and marks events
+read, so the page's bell and every client agree. Missing items are events too, but only for clients and a later
+admin view: the bell counts new games and new versions.
+"""
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from typing import Any, NamedTuple, Self
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import BaseModel, Field, model_validator
+
+from . import db
+from .auth import hash_token
+from .deps import get_conn
+from .review import form
+from .web import templates
+
+router = APIRouter()
+# The events that are news for a person; "missing" is bookkeeping.
+NOTIFY_TYPES = ("new_item", "new_version")
+# Events per page and per API answer (a client asks again with the last id for more).
+PAGE = 200
+# What a version's role is called on the Updates page.
+ROLE_NAMES = {"main": "New version", "update": "Update", "patch": "Patch", "dlc": "DLC", "crack": "Crack",
+              "extra": "Extra", "doc": "Document", "requirement": "Requirement", "installer": "Installer"}
+
+
+class Change(NamedTuple):
+    """One change a snapshot made, before it is stored as an event."""
+    type: str
+    item_id: int | None
+    category: str
+    title: str
+    version: str | None = None
+    role: str | None = None
+
+
+def record(conn: sqlite3.Connection, source_id: int, changes: list[Change], stamp: str) -> None:
+    """Store a snapshot's changes as unread events (inside the caller's transaction)."""
+    conn.executemany(
+        "INSERT INTO events (type, source_id, item_id, category, title, version, role, created_at)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        [(c.type, source_id, c.item_id, c.category, c.title, c.version, c.role, stamp) for c in changes])
+
+
+def unread_count(conn: sqlite3.Connection) -> int:
+    """Return how many news events are unread (the number on the bell)."""
+    marks = ",".join("?" * len(NOTIFY_TYPES))
+    return conn.execute(f"SELECT COUNT(*) FROM events WHERE read = 0 AND type IN ({marks})",
+                        NOTIFY_TYPES).fetchone()[0]
+
+
+def mark_read(conn: sqlite3.Connection, ids: list[int] | None = None, up_to: int | None = None) -> int:
+    """Mark the given events, or every event up to an id, as read; return how many changed."""
+    with conn:
+        if up_to is not None:
+            return conn.execute("UPDATE events SET read = 1 WHERE read = 0 AND id <= ?", (up_to,)).rowcount
+        return sum(conn.execute("UPDATE events SET read = 1 WHERE read = 0 AND id = ?", (i,)).rowcount
+                   for i in ids or [])
+
+
+def event_dict(row: sqlite3.Row) -> dict[str, Any]:
+    """Describe one event as the API sends it."""
+    url = f"/games/{row['item_id']}" if row["item_id"] is not None and row["category"] == "games" else None
+    return {"id": row["id"], "type": row["type"], "category": row["category"], "title": row["title"],
+            "version": row["version"], "role": row["role"], "item_id": row["item_id"], "url": url,
+            "source": {"id": row["source_id"], "label": row["label"]}, "time": row["created_at"],
+            "read": bool(row["read"])}
+
+
+def bell_count(request: Request) -> int:
+    """Return the unread count for the bell in the top bar."""
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        return unread_count(conn)
+
+
+templates.env.globals["bell_count"] = bell_count
+
+
+# --- The events API, for clients --------------------------------------------------------------------------------
+
+def client_from_token(authorization: str = Header(default=""),
+                      conn: sqlite3.Connection = Depends(get_conn)) -> int:
+    """Return the id of the client whose bearer token this is; agents' tokens are refused."""
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "Missing bearer token")
+    row = conn.execute("SELECT id FROM clients WHERE token_hash = ?", (hash_token(token),)).fetchone()
+    if row is None:
+        raise HTTPException(401, "Invalid token")
+    return row["id"]
+
+
+class ReadIn(BaseModel):
+    """Which events to mark read: a list of ids, or everything up to an id."""
+    ids: list[int] | None = Field(default=None, max_length=1000)
+    up_to: int | None = None
+
+    @model_validator(mode="after")
+    def _one(self) -> Self:
+        """Require exactly one of ids and up_to."""
+        if (self.ids is None) == (self.up_to is None):
+            raise ValueError("send either ids or up_to")
+        return self
+
+
+@router.get("/api/v1/events")
+def get_events(since: int = 0, limit: int = PAGE, _client: int = Depends(client_from_token),
+               conn: sqlite3.Connection = Depends(get_conn)) -> dict[str, Any]:
+    """Return the events after an id, oldest first; ask again with last_id while more is true."""
+    limit = max(1, min(limit, PAGE))
+    rows = conn.execute("SELECT e.*, s.label FROM events e JOIN sources s ON s.id = e.source_id"
+                        " WHERE e.id > ? ORDER BY e.id LIMIT ?", (since, limit + 1)).fetchall()
+    page = [event_dict(r) for r in rows[:limit]]
+    return {"events": page, "last_id": page[-1]["id"] if page else since, "more": len(rows) > limit,
+            "unread": unread_count(conn)}
+
+
+@router.post("/api/v1/events/read")
+def post_read(body: ReadIn, _client: int = Depends(client_from_token),
+              conn: sqlite3.Connection = Depends(get_conn)) -> dict[str, int]:
+    """Mark events read for the page and every client."""
+    return {"marked": mark_read(conn, body.ids, body.up_to), "unread": unread_count(conn)}
+
+
+# --- The Updates page --------------------------------------------------------------------------------------------
+
+def label(row: sqlite3.Row) -> str:
+    """Return what an event is called on the page: New game, Update, DLC..."""
+    if row["type"] == "new_item":
+        return "New game" if row["category"] == "games" else "New"
+    return ROLE_NAMES.get(row["role"] or "", "New version")
+
+
+def day(stamp: str) -> str:
+    """Return the day of a stored UTC time as text like 'Thursday 3 December 2026'."""
+    moment = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    return f"{moment:%A} {moment.day} {moment:%B %Y}"
+
+
+@router.get("/updates", response_class=HTMLResponse, include_in_schema=False)
+def updates(request: Request, before: int | None = None,
+            conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the news events, newest first and grouped by day, with the unread ones marked."""
+    marks = ",".join("?" * len(NOTIFY_TYPES))
+    rows = conn.execute(
+        "SELECT e.*, s.label, s.badge_text, s.badge_color, i.missing_since IS NULL AND i.id IS NOT NULL AS live"
+        " FROM events e JOIN sources s ON s.id = e.source_id LEFT JOIN items i ON i.id = e.item_id"
+        f" WHERE e.type IN ({marks}) AND e.id < ? ORDER BY e.id DESC LIMIT ?",
+        (*NOTIFY_TYPES, before or 2**62, PAGE + 1)).fetchall()
+    days: dict[str, list[dict[str, Any]]] = {}
+    for r in rows[:PAGE]:
+        days.setdefault(day(r["created_at"]), []).append({
+            "id": r["id"], "label": label(r), "type": r["type"], "role": r["role"], "title": r["title"],
+            "version": r["version"], "source": r["label"], "read": bool(r["read"]),
+            "url": f"/games/{r['item_id']}" if r["live"] and r["category"] == "games" else None})
+    return templates.TemplateResponse(request, "updates.html", {
+        "days": days, "unread": unread_count(conn), "newest": rows[0]["id"] if rows and before is None else None,
+        "older": rows[PAGE - 1]["id"] if len(rows) > PAGE else None})
+
+
+@router.post("/updates/read", include_in_schema=False)
+async def updates_read(request: Request) -> RedirectResponse:
+    """Mark every event up to the newest one shown as read (newer ones that arrived meanwhile stay unread)."""
+    fields = await form(request)
+    if fields.get("up_to", "").isdigit():
+        with closing(db.connect(request.app.state.db_path)) as conn:
+            mark_read(conn, up_to=int(fields["up_to"]))
+    return RedirectResponse("/updates", status_code=303)

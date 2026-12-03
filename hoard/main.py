@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
 
-from . import db, enrich, files, review, web
+from . import db, enrich, events, files, review, web
 from .auth import hash_token
 from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
@@ -40,6 +40,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     app.include_router(web.router)
     app.include_router(files.router)
     app.include_router(review.router)
+    app.include_router(events.router)
 
     @app.get("/api/v1/info")
     def get_info() -> dict[str, str]:

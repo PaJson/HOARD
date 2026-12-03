@@ -3,6 +3,7 @@ import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+from . import events
 from .db import utcnow_iso
 from .schemas import SnapshotIn, SnapshotResult
 
@@ -23,18 +24,20 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
     """Replace one source's items, matched by key.
 
     Runs in a single transaction, so a failure leaves the catalog untouched.
-    Items absent from the snapshot are marked missing and purged after 30 days.
-    Manual overrides live in their own table (later) and are never touched here.
+    Items absent from the snapshot are marked missing and purged after 30 days. What changed since the source's
+    last snapshot is recorded as events; a source's first snapshot is only the baseline and records none.
     """
     now = now or datetime.now(UTC)
     stamp = utcnow_iso(now)
     added = updated = 0
 
     with conn:
-        existing = {
-            r["key"]: r["id"]
-            for r in conn.execute("SELECT id, key FROM items WHERE source_id = ?", (source_id,))
-        }
+        baseline = conn.execute("SELECT last_snapshot_at FROM sources WHERE id = ?",
+                                (source_id,)).fetchone()[0] is None
+        rows = {r["key"]: r for r in conn.execute(
+            "SELECT id, key, category, title, missing_since FROM items WHERE source_id = ?", (source_id,))}
+        existing = {k: r["id"] for k, r in rows.items()}
+        changes: list[events.Change] = []
         for item in snap.items:
             values = (
                 item.category, item.subcategory, item.title, item.description,
@@ -51,7 +54,13 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                 )
                 item_id = cur.lastrowid
                 added += 1
+                changes.append(events.Change("new_item", item_id, item.category, item.title))
             else:
+                # A version is the same one when its role, heading and label are (a folder name, an installer).
+                before = {(r["role"], r["heading"], r["label"]) for r in conn.execute(
+                    "SELECT role, heading, label FROM versions WHERE item_id = ?", (item_id,))}
+                changes.extend(events.Change("new_version", item_id, item.category, item.title, v.label, v.role)
+                               for v in item.versions if (v.role, v.heading, v.label) not in before)
                 conn.execute(
                     "UPDATE items SET category=?, subcategory=?, title=?, description=?,"
                     " external_ids=?, links=?, fields=?, last_seen=?, missing_since=NULL"
@@ -77,6 +86,10 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
             "UPDATE items SET missing_since = COALESCE(missing_since, ?) WHERE id = ?", gone
         )
         marked = len(gone)
+        changes.extend(events.Change("missing", r["id"], r["category"], r["title"])
+                       for k, r in rows.items() if k not in seen and r["missing_since"] is None)
+        if not baseline:
+            events.record(conn, source_id, changes, stamp)
 
         cutoff = utcnow_iso(now - MISSING_GRACE)
         purged = conn.execute(

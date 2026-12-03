@@ -38,6 +38,23 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
   background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 18px;
 }
 .top nav a.active { color: var(--text); font-weight: 600; }
+.top nav .bell { display: inline-flex; align-items: center; gap: 2px; }
+.top nav .bell svg { display: block; }
+
+.up-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.up-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); }
+.up-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 12px;
+  border-top: 1px solid var(--line); }
+.up-list li:first-child { border-top: 0; }
+.up-list li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; align-self: center; }
+.up-list li.unread { font-weight: 600; }
+.up-list li.unread::before { background: var(--accent); }
+.up-list li .meta { font-weight: 400; margin-left: auto; }
+.up-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px;
+  border-radius: 4px; background: var(--line); color: var(--text); }
+.up-tag.up-new_item { background: var(--accent); color: #fff; }
+.up-version { color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
 h1 { margin: 16px 0 12px; font-size: 24px; }
 h2 { font-size: 16px; margin: 24px 0 8px; }
 footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
