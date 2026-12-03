@@ -240,7 +240,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first slice of stage 2 (grouping copies of a game) is built. The IGDB lookup (below) is on the branch `igdb-enrichment`: committed, tested and deployed, no pull request yet. The update events (below, stage 3) are on the branch `update-events`, made on top of `igdb-enrichment`: committed and tested, not deployed. Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned). optiplex runs `igdb-enrichment` (deployed 2026-12-03 with a wipe: 1442 folders rescanned, then the first IGDB lookup of every title).
+As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first slice of stage 2 (grouping copies of a game) is built. The IGDB lookup (below) is on the branch `igdb-enrichment`: committed, tested and deployed, no pull request yet. The update events, ntfy notifications and the Admin page (below, stage 3) are on the branch `update-events`, made on top of `igdb-enrichment`: committed, tested and deployed, no pull request yet. Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned). optiplex runs `update-events` (2026-12-03: `igdb-enrichment` deployed with a wipe, 1442 folders rescanned and every title looked up; then `update-events` on top without a wipe, its first scan recorded no events because nothing had changed).
 
 **Built and working**
 
@@ -264,7 +264,7 @@ As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first s
 - Tried on the real titles from optiplex (read-only copy of the database, run from this PC): of 1239 title groups 1078 matched alone, 109 to review, 52 not found (mostly tools, emulators, fan projects). Every match without an exact name was read by hand; the platform rule came from a wrong one (`Heroes of Might and Magic` -> the Game Boy Color game). A full lookup takes about 40 minutes at IGDB's pace (about 1.7 s per title).
 - Checked on optiplex 2026-12-03: the background thread looks titles up with the real IGDB and saves covers (no errors in the log). Not checked: the review page with a hundred real cards, the pages on a phone.
 
-**Update events (stage 3, branch `update-events`, not merged)**
+**Update events (stage 3, branch `update-events`, deployed, not merged)**
 
 - Tables `events` (type `new_item`, `new_version` or `missing`; source, item, category, title, version label, role, time, read flag; the item link becomes NULL when the item is purged, the title stays) and `clients` (label, token hash). New tables only, so no wipe is needed.
 - `hoard/snapshot.py` compares each snapshot with the source's earlier one: a new key is `new_item`, a version whose (role, heading, label) is new on a known item is `new_version`, an item that just went missing is `missing`. A source's first snapshot (no `last_snapshot_at`) is only the baseline. Folder releases are versions, so a new `Update` folder under `@P2P` or a new Scene release of a game is a `new_version` with its role.
@@ -294,7 +294,7 @@ As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first s
 **Next (in the order the user wants):**
 
 1. The user's own folder cleanup, driven by `./check-folders.sh` on optiplex (report: `/opt/docker/hoard/folder_report.txt`): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
-2. Go through the review list on optiplex (`igdb-enrichment` is deployed there), then open the pull request; then `update-events` (rebase it onto `main` after the merge, deploy, pull request).
+2. Go through the review list on optiplex, then open the pull request for `igdb-enrichment`; after its merge rebase `update-events` onto `main` (`git rebase --onto main igdb-enrichment update-events`) and open its pull request.
 3. Stage 3 without store accounts: try ntfy for real (the bundled server on optiplex, the phone app), the per-source choice of events. The store agents need the maintainer's logins.
 4. Stage 2 continued: matching copies by store ids (with the store agents), title plus year for title groups that hold two different games, the "possible duplicate" confirmation, then the Admin page with the origins table.
 5. Maybe: filters, search and sort refreshing only the panel (htmx) instead of reloading the page; colours and a theme (the user will decide later).
