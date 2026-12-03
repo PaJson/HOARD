@@ -25,8 +25,10 @@ MIN_INTERVAL = 0.3
 CACHE_DAYS = 30
 FIELDS = ("name, slug, url, summary, first_release_date, genres.name, cover.image_id, alternative_names.name,"
           " game_type.type, version_parent, platforms")
-# IGDB's platform ids of computers (read from its platforms endpoint): Linux, PC (Microsoft Windows), DOS, Mac.
-COMPUTERS = {3, 6, 13, 14}
+# IGDB's platform ids of computers (read from its platforms endpoint): Linux, PC (Microsoft Windows), DOS, Mac,
+# Web browser (fan and Flash games).
+WEB_BROWSER = 82
+COMPUTERS = {3, 6, 13, 14, WEB_BROWSER}
 
 
 class IgdbError(Exception):
@@ -54,6 +56,7 @@ def candidate(game: dict[str, Any]) -> dict[str, Any]:
         "main_game": kind.casefold().startswith("main") and not game.get("version_parent"),
         # Whether it runs on a computer; None when IGDB lists no platforms (common for small games).
         "computer": bool(COMPUTERS & platforms) if platforms else None,
+        "browser_only": WEB_BROWSER in platforms and not (COMPUTERS - {WEB_BROWSER}) & platforms,
     }
 
 

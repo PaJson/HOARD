@@ -82,6 +82,23 @@ def test_a_console_only_namesake_is_not_accepted():
     assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 2
 
 
+def test_a_shared_front_of_names_needs_a_person():
+    # Only the action game has the short form as another name, but the adventure's name starts with it too.
+    action = {**cand(1, "Indiana Jones and the Last Crusade: The Action Game",
+                     alt=["Indiana Jones and the Last Crusade"]), "computer": True}
+    adventure = {**cand(2, "Indiana Jones and the Last Crusade: The Graphic Adventure"), "computer": True}
+    assert decide("Indiana Jones and the Last Crusade", [action, adventure]).status == "review"
+    # A console-only sibling does not count, and neither does a sibling when the name itself is the folder name.
+    assert decide("Indiana Jones and the Last Crusade", [action, {**adventure, "computer": False}]).status == "matched"
+    control = cand(3, "Control"), cand(4, "Control: Ultimate Edition", main=False)
+    assert decide("CONTROL", list(control)).status == "matched"
+
+
+def test_a_browser_game_counts_as_a_computer_game():
+    assert candidate({"id": 1, "name": "Super Mario Bros. Crossover", "platforms": [82]})["computer"] is True
+    assert candidate({"id": 2, "name": "Tennis World Tour", "platforms": [48, 130]})["computer"] is False
+
+
 def test_two_games_with_the_same_name_need_a_person():
     assert decide("Prey", [cand(1, "Prey", year=2006), cand(2, "Prey", year=2017)]).status == "review"
 
@@ -114,7 +131,7 @@ def test_candidate_from_an_igdb_record():
     assert c == {"igdb_id": 7, "name": "Halo: Reach", "alt_names": ["Halo Reach"], "year": 2010,
                  "summary": "Noble Team.", "genres": ["Shooter"], "cover": "co1abc",
                  "url": "https://www.igdb.com/games/halo-reach", "type": "Main Game", "main_game": True,
-                 "computer": None}
+                 "computer": None, "browser_only": False}
     assert candidate({"id": 10, "platforms": [6, 48]})["computer"] is True
     assert candidate({"id": 11, "platforms": [22]})["computer"] is False
     assert candidate({"id": 8, "game_type": {"type": "Main Game"}, "version_parent": 7})["main_game"] is False
@@ -499,3 +516,21 @@ def test_a_name_with_edition_words_is_searched_again_without_them(site):
     assert (w["status"], w["title"]) == ("matched", "Grandia II")
     assert catalog.terms[-3:] == ["Grandia II Anniversary Edition", "named Grandia II Anniversary Edition",
                                   "Grandia II"]
+
+
+def test_rivals_with_the_shared_front_are_only_other_games():
+    # StarCraft II's bundles and expansions start with the folder name too, but they are not another game.
+    wol = {**cand(1, "StarCraft II: Wings of Liberty", alt=["StarCraft II"]), "computer": True}
+    trilogy = {**cand(2, "StarCraft II: Trilogy", main=False), "type": "Bundle", "computer": True}
+    deluxe = {**cand(3, "StarCraft II Deluxe Edition", main=False), "computer": True}
+    d = decide("StarCraft II", [wol, trilogy, deluxe])
+    assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 1
+
+
+def test_a_full_game_wins_over_its_browser_version():
+    jam = {**cand(1, "Toodee and Topdee", year=2018), "computer": True, "browser_only": True}
+    full = {**cand(2, "Toodee and Topdee", main=False, year=2021), "computer": True, "browser_only": False}
+    d = decide("Toodee and Topdee", [jam, full])
+    assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 2
+    assert candidate({"id": 1, "name": "x", "platforms": [82]})["browser_only"] is True
+    assert candidate({"id": 1, "name": "x", "platforms": [82, 6]})["browser_only"] is False

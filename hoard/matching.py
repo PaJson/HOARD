@@ -91,8 +91,8 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     """Rank the candidates (each with 'name' and 'alt_names') and accept one only when it is clearly the game.
 
     Accepted: exactly one candidate at the best of EXACT or EDITION, or one main game among several there;
-    EDITION only when the folder name has edition words itself, and never a game IGDB lists only for consoles.
-    Never accepted alone: a folder name with a note in brackets, which may mean a remake or a fan version.
+    EDITION only when the folder name has edition words itself, never a game IGDB lists only for consoles.
+    Never accepted alone: a folder name with a note in brackets, or the shared front of several games' names.
     """
     if not candidates:
         return Decision("not_found")
@@ -109,8 +109,26 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     # The folders hold computer games: a console-only namesake (a Game Boy "Heroes of Might and Magic") is no match.
     best = [c for c in ranked if c["score"] == top and c.get("computer") is not False]
     if len(best) > 1:
+        # A Flash or jam version ties with the full game ("Toodee and Topdee", 2018 and 2021): the full game wins.
+        best = [c for c in best if not c.get("browser_only")] or best
+    if len(best) > 1:
         main = [c for c in best if c.get("main_game")]
         best = main if len(main) == 1 else best
-    if len(best) == 1:
+    if len(best) == 1 and not _shared_front(folder_title, best[0], ranked):
         return Decision("matched", chosen=best[0], candidates=ranked)
     return Decision("review", candidates=ranked)
+
+
+def _shared_front(folder_title: str, chosen: dict[str, Any], ranked: list[dict[str, Any]]) -> bool:
+    """Tell whether the folder name may be the shared front of several games' names, so the match is unsure.
+
+    "Indiana Jones and the Last Crusade" is an alternative name of The Action Game only, while The Graphic
+    Adventure, a computer game too, starts with it: the folder could be either.
+    """
+    if score(folder_title, [chosen["name"]]) == chosen["score"]:
+        return False
+    # Editions, bundles and expansions of the folder's game ("StarCraft II: Trilogy") are no rivals.
+    front = normalize(search_term(folder_title)) + " "
+    return any(c is not chosen and c["score"] < EDITION and c.get("computer") is not False
+               and (c.get("main_game") or (not chosen.get("main_game") and c.get("type") == chosen.get("type")))
+               and normalize(c["name"]).startswith(front) for c in ranked)
