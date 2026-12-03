@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 import pytest
@@ -78,6 +79,12 @@ def test_one_main_game_among_same_names_is_accepted():
 
 def test_a_note_in_brackets_is_never_accepted_alone():
     assert decide("Final Fantasy IV (3D Remake)", [cand(1, "Final Fantasy IV")]).status == "review"
+
+
+def test_a_type_named_in_the_note_is_listed_first():
+    remake = {**cand(2, "Final Fantasy IV", year=2007), "type": "Remake"}
+    d = decide("Final Fantasy IV (3D Remake)", [cand(1, "Final Fantasy IV", year=1991), remake])
+    assert [c["igdb_id"] for c in d.candidates] == [2, 1]
 
 
 def test_near_matches_and_nothing():
@@ -281,6 +288,20 @@ def test_the_game_page_and_the_list_show_the_catalog_data(site):
     assert "not sure which game" in web.get(f"/games/{items['Prey']}").text
     listing = web.get("/games?view=grid").text
     assert listing.count('src="/covers/co1.jpg"') == 1  # one entry for both Halo folders
+
+
+def test_sort_by_release_year_and_filter_by_genre(site):
+    web, conn, _catalog, ids, *_ = site
+    web.post(f"/review/{ids['Prey']}/pick", data={"igdb_id": "3"})  # Prey (2017)
+    conn.execute("UPDATE works SET genres = '[\"Shooter\"]' WHERE id = ?", (ids["Prey"],))
+    conn.commit()
+    titles = re.findall(r'<div class="ptitle">([^<]+)<', web.get("/games?view=grid&sort=year").text)
+    assert titles == ["Prey", "Halo- Reach", "Unknown Thing"]  # newest first, unknown year last
+    titles = re.findall(r'<div class="ptitle">([^<]+)<', web.get("/games?view=grid&sort=year&dir=asc").text)
+    assert titles == ["Halo- Reach", "Prey", "Unknown Thing"]
+    page = web.get("/games?view=grid&genre=Shooter").text
+    assert re.findall(r'<div class="ptitle">([^<]+)<', page) == ["Prey"]
+    assert '<option value="RPG" >RPG</option>' in page and '<option value="Shooter" selected>' in page
 
 
 def test_an_agents_own_description_wins(site):

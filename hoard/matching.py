@@ -86,8 +86,11 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     """
     if not candidates:
         return Decision("not_found")
+    # Among equal scores, a candidate whose type the note names ("(3D Remake)" and a Remake) comes first.
+    notes = " ".join(NOTE.findall(folder_title)).casefold()
     ranked = sorted(({**c, "score": round(score(folder_title, [c["name"], *c.get("alt_names", [])]), 3)}
-                     for c in candidates), key=lambda c: -c["score"])
+                     for c in candidates),
+                    key=lambda c: (-c["score"], not (c.get("type") and c["type"].casefold() in notes)))
     top = ranked[0]["score"]
     if top < EDITION or has_note(folder_title):
         return Decision("review", candidates=ranked)
