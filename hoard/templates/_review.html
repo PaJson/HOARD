@@ -1,0 +1,40 @@
+{# One work on the review pages: its game, what was searched, the candidates to pick from, and what else to do. #}
+{% macro work_card(w, configured, back, picked=none) %}
+<section class="rv" id="w{{ w.id }}">
+  <div class="rv-head">
+    {% if w.item_id %}<a href="/games/{{ w.item_id }}">{{ w.folder_title }}</a>{% else %}<b>{{ w.folder_title }}</b>{% endif %}
+    <span class="meta">searched for &ldquo;{{ w.term }}&rdquo;</span>
+  </div>
+  {% if w.candidates %}
+  <div class="cands">
+    {% for c in w.candidates %}
+    <form method="post" action="/review/{{ w.id }}/pick">
+      <input type="hidden" name="igdb_id" value="{{ c.igdb_id }}">
+      <input type="hidden" name="back" value="{{ back }}">
+      <button class="cand{{ ' on' if picked == c.igdb_id }}" title="This is the game{{ (': ' ~ c.summary[:300]) if c.summary }}">
+        <span class="ccover">{% if c.cover %}<img src="/covers/{{ c.cover }}.jpg" alt="" loading="lazy" decoding="async">{% endif %}</span>
+        <span class="cname">{{ c.name }}</span>
+        <span class="cmeta">{{ c.year or 'year unknown' }}{% if c.type %} &middot; {{ c.type }}{% endif %}</span>
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+  {% elif w.status == 'pending' %}
+  <p class="note">Waiting for the lookup{{ '' if configured else ' (IGDB is not set up)' }}.</p>
+  {% else %}
+  <p class="note">IGDB found nothing for this name. Try another one, for example the English title.</p>
+  {% endif %}
+  <div class="rv-actions">
+    {# A new search is answered in the background: its page waits for the result. #}
+    <form method="post" action="/review/{{ w.id }}/search" class="rv-search">
+      <input type="hidden" name="back" value="/review/{{ w.id }}">
+      <input type="search" name="q" value="{{ w.term }}" aria-label="Search IGDB for">
+      <button {{ 'disabled title="IGDB is not set up"' if not configured }}>Search again</button>
+    </form>
+    <form method="post" action="/review/{{ w.id }}/none">
+      <input type="hidden" name="back" value="{{ back }}">
+      <button title="Stop asking: this game is not on IGDB">Not on IGDB</button>
+    </form>
+  </div>
+</section>
+{% endmacro %}

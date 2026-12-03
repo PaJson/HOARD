@@ -1,0 +1,389 @@
+import json
+import time
+
+import pytest
+import requests
+from fastapi.testclient import TestClient
+
+from hoard import db, enrich, igdb
+from hoard.admin import create_source
+from hoard.igdb import Igdb, IgdbError, candidate
+from hoard.main import create_app
+from hoard.matching import EDITION, EXACT, decide, has_note, normalize, score, search_term
+
+# --- Search terms and matching ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("folder, term", [
+    ("Halo- Reach", "Halo: Reach"),
+    ("Breath of Death VII- The Beginning- Reanimated", "Breath of Death VII: The Beginning: Reanimated"),
+    ("Tracks - The Train Set Game", "Tracks - The Train Set Game"),
+    ("Final Fantasy IV (3D Remake)", "Final Fantasy IV"),
+    ("Pirates! [MicroProse, Tommo]", "Pirates!"),
+    ("SHENZHEN I_O", "SHENZHEN I O"),
+    ('Say "Hi"', "Say Hi"),
+    ("(2D pixel remaster)", "(2D pixel remaster)"),
+])
+def test_search_term_undoes_the_folder_naming_rules(folder, term):
+    assert search_term(folder) == term
+
+
+def test_normalize_ignores_case_accents_and_punctuation():
+    assert normalize("Baldur's Gate II: Enhanced Edition") == "baldurs gate ii enhanced edition"
+    assert normalize("Pokémon & Friends") == normalize("POKEMON and friends")
+    assert normalize("Samorost 3 Cosmic Edition", drop_editions=True) == "samorost 3"
+    assert has_note("Faxanadu (Remake)") and not has_note("Faxanadu")
+
+
+def cand(igdb_id, name, alt=(), main=True, year=2000, cover=None):
+    return {"igdb_id": igdb_id, "name": name, "alt_names": list(alt), "main_game": main, "year": year,
+            "cover": cover, "summary": f"About {name}", "genres": ["RPG"], "url": f"https://igdb/{igdb_id}"}
+
+
+def test_score_levels():
+    assert score("Halo- Reach", ["Halo: Reach"]) == EXACT
+    assert score("Baldur's Gate- Enhanced Edition", ["Baldur's Gate"]) == EDITION
+    assert score("Dead Cells", ["Dead Space"]) < EDITION
+
+
+def test_a_single_exact_match_is_accepted():
+    d = decide("Halo- Reach", [cand(2, "Halo 3"), cand(1, "Halo: Reach")])
+    assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 1
+    assert d.candidates[0]["igdb_id"] == 1 and d.candidates[0]["score"] == EXACT
+
+
+def test_an_alternative_name_counts_as_exact():
+    d = decide("Biohazard 4", [cand(1, "Resident Evil 4", alt=["Biohazard 4"])])
+    assert d.status == "matched"
+
+
+def test_the_exact_edition_wins_over_the_plain_game():
+    d = decide("Baldur's Gate- Enhanced Edition",
+               [cand(1, "Baldur's Gate"), cand(2, "Baldur's Gate: Enhanced Edition")])
+    assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 2
+
+
+def test_without_the_edition_words_one_match_is_accepted():
+    d = decide("Samorost 3 Cosmic Edition", [cand(1, "Samorost 3"), cand(2, "Samorost 2")])
+    assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 1
+
+
+def test_two_games_with_the_same_name_need_a_person():
+    assert decide("Prey", [cand(1, "Prey", year=2006), cand(2, "Prey", year=2017)]).status == "review"
+
+
+def test_one_main_game_among_same_names_is_accepted():
+    d = decide("Prey", [cand(1, "Prey", year=2006), cand(2, "Prey", main=False)])
+    assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 1
+
+
+def test_a_note_in_brackets_is_never_accepted_alone():
+    assert decide("Final Fantasy IV (3D Remake)", [cand(1, "Final Fantasy IV")]).status == "review"
+
+
+def test_near_matches_and_nothing():
+    assert decide("Dead Cells", [cand(1, "Dead Space")]).status == "review"
+    assert decide("Dead Cells", []).status == "not_found"
+
+
+def test_candidate_from_an_igdb_record():
+    c = candidate({"id": 7, "name": "Halo: Reach", "first_release_date": 1284422400,
+                   "alternative_names": [{"id": 1, "name": "Halo Reach"}], "genres": [{"id": 5, "name": "Shooter"}],
+                   "cover": {"id": 3, "image_id": "co1abc"}, "game_type": {"id": 0, "type": "Main Game"},
+                   "url": "https://www.igdb.com/games/halo-reach", "summary": "Noble Team."})
+    assert c == {"igdb_id": 7, "name": "Halo: Reach", "alt_names": ["Halo Reach"], "year": 2010,
+                 "summary": "Noble Team.", "genres": ["Shooter"], "cover": "co1abc",
+                 "url": "https://www.igdb.com/games/halo-reach", "type": "Main Game", "main_game": True}
+    assert candidate({"id": 8, "game_type": {"type": "Main Game"}, "version_parent": 7})["main_game"] is False
+    assert candidate({"id": 9})["year"] is None
+
+
+# --- The IGDB client (with a fake HTTP session) --------------------------------------------------------------------
+
+class Answer:
+    def __init__(self, status, data=None):
+        self.status_code, self._data, self.content = status, data, b"jpg"
+
+    def json(self):
+        return self._data
+
+
+class FakeSession:
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def post(self, url, **kw):
+        self.calls.append((url, kw))
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    get = post
+
+
+def token(seconds=3600):
+    return Answer(200, {"access_token": "tok", "expires_in": seconds, "token_type": "bearer"})
+
+
+class Clock:
+    def __init__(self):
+        self.now, self.slept = 100.0, []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+def client(session, clock=None):
+    clock = clock or Clock()
+    return Igdb("cid", "very-secret", session=session, clock=clock, sleep=clock.sleep)  # type: ignore[arg-type]
+
+
+def test_sign_in_sends_the_secret_in_the_body_and_queries_with_the_token():
+    s = FakeSession(token(), Answer(200, [{"id": 1}]))
+    assert client(s).query("games", "fields name;") == [{"id": 1}]
+    (url1, kw1), (url2, kw2) = s.calls
+    assert url1 == igdb.TOKEN_URL and "secret" not in url1 and kw1["data"]["client_secret"] == "very-secret"
+    assert url2 == "https://api.igdb.com/v4/games" and kw2["data"] == b"fields name;"
+    assert kw2["headers"]["Client-ID"] == "cid" and kw2["headers"]["Authorization"] == "Bearer tok"
+
+
+def test_a_refused_token_is_renewed_once_and_rate_limits_wait():
+    clock = Clock()
+    s = FakeSession(token(), Answer(401), token(), Answer(429), Answer(200, []))
+    assert client(s, clock).query("games", "x") == []
+    assert sum(1 for url, _ in s.calls if url == igdb.TOKEN_URL) == 2
+    assert max(clock.slept) >= 1.0  # waited after the 429
+
+
+def test_requests_are_spaced_out():
+    clock = Clock()
+    c = client(FakeSession(token(), Answer(200, []), Answer(200, [])), clock)
+    c.query("games", "a")
+    c.query("games", "b")
+    assert clock.slept and abs(clock.slept[-1] - igdb.MIN_INTERVAL) < 1e-9
+
+
+def test_errors_never_carry_the_secret():
+    with pytest.raises(IgdbError) as e:
+        client(FakeSession(requests.ConnectionError("https://id.twitch.tv/?client_secret=very-secret"))).query("g", "")
+    assert "very-secret" not in str(e.value)
+    with pytest.raises(IgdbError, match="HTTP 400"):
+        client(FakeSession(Answer(400))).query("g", "")
+    with pytest.raises(IgdbError, match="HTTP 500"):
+        client(FakeSession(token(), Answer(500))).query("games", "")
+
+
+def test_search_answers_are_cached(tmp_path):
+    path = str(tmp_path / "c.sqlite3")
+    db.init_db(path)
+    conn = db.connect(path)
+    try:
+        s = FakeSession(token(), Answer(200, [{"id": 1, "name": "Halo: Reach"}]))
+        c = client(s)
+        first = c.search(conn, "Halo: Reach")
+        assert c.search(conn, "Halo: Reach") == first and first[0]["name"] == "Halo: Reach"
+        assert len(s.calls) == 2  # sign-in and one search; the second came from the cache
+        assert 'search "Halo: Reach";' in s.calls[1][1]["data"].decode()
+    finally:
+        conn.close()
+
+
+def test_image_ids_are_checked_before_downloading():
+    with pytest.raises(IgdbError):
+        igdb.download_image("../etc/passwd")
+    s = FakeSession(Answer(200))
+    assert igdb.download_image("co1abc", s) == b"jpg"  # type: ignore[arg-type]
+    assert s.calls[0][0] == igdb.IMAGE_URL.format("co1abc")
+
+
+# --- The lookup and the pages ------------------------------------------------------------------------------------
+
+class FakeCatalog:
+    def __init__(self, answers):
+        self.answers, self.terms = answers, []
+
+    def search(self, conn, term):
+        self.terms.append(term)
+        return self.answers.get(term, [])
+
+
+CATALOG = {
+    "Halo: Reach": [cand(1, "Halo: Reach", year=2010, cover="co1")],
+    "Prey": [cand(2, "Prey", year=2006, cover="co2"), cand(3, "Prey", year=2017, cover="co3")],
+    "Prey 2006": [cand(2, "Prey", year=2006, cover="co2")],
+}
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    monkeypatch.setattr(enrich, "download_image", lambda image_id: f"image {image_id}".encode())
+    path = str(tmp_path / "t.sqlite3")
+    app = create_app(path)
+    web = TestClient(app)
+    conn = db.connect(path)
+    sid, tok = create_source(conn, "folder", "Local")
+
+    def put(*titles):
+        items = [{"key": t, "category": "games", "subcategory": "P2P", "title": t,
+                  "versions": [{"label": "P2P", "kind": "files"}]} for t in titles]
+        r = web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"},
+                    json={"generated_at": "2026-12-01T00:00:00Z", "items": items})
+        assert r.status_code == 200
+
+    put("Halo- Reach", "HALO- REACH ", "Prey", "Unknown Thing")
+    catalog = FakeCatalog(CATALOG)
+    covers = app.state.covers
+    assert enrich.enrich_pending(conn, catalog, covers) == 3
+    ids = {r["folder_title"]: r["id"] for r in conn.execute("SELECT id, folder_title FROM works")}
+    items = {r["title"]: r["id"] for r in conn.execute("SELECT id, title FROM items")}
+    yield web, conn, catalog, ids, items, put, covers
+    conn.close()
+
+
+def work(conn, work_id):
+    return conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
+
+
+def test_one_work_per_title_group_and_the_results(site):
+    _web, conn, catalog, ids, _items, _put, covers = site
+    assert set(ids) == {"Halo- Reach", "Prey", "Unknown Thing"}  # the two Halo folders are one game
+    assert catalog.terms == ["Halo: Reach", "Prey", "Unknown Thing"]
+    halo = work(conn, ids["Halo- Reach"])
+    assert (halo["status"], halo["title"], halo["release_year"], halo["cover"]) == ("matched", "Halo: Reach", 2010, "co1")
+    assert json.loads(halo["genres"]) == ["RPG"]
+    assert conn.execute("SELECT value FROM external_ids WHERE work_id = ? AND system = 'igdb'",
+                        (halo["id"],)).fetchone()[0] == "1"
+    assert (covers / "co1.jpg").read_bytes() == b"image co1"
+    assert work(conn, ids["Prey"])["status"] == "review"
+    assert work(conn, ids["Unknown Thing"])["status"] == "not_found"
+    assert enrich.counts(conn) == {"matched": 1, "review": 1, "not_found": 1, "pending": 0}
+    assert enrich.enrich_pending(conn, catalog, covers) == 0
+
+
+def test_a_rescan_keeps_the_works_and_a_new_title_gets_one(site):
+    _web, conn, catalog, ids, _items, put, covers = site
+    put("Halo- Reach", "Prey", "Unknown Thing", "New Game")
+    assert work(conn, ids["Halo- Reach"])["status"] == "matched"
+    assert enrich.enrich_pending(conn, catalog, covers) == 1
+    assert catalog.terms[-1] == "New Game"
+
+
+def test_the_game_page_and_the_list_show_the_catalog_data(site):
+    web, _conn, _catalog, ids, items, _put, _covers = site
+    page = web.get(f"/games/{items['Halo- Reach']}").text
+    assert '<img src="/covers/co1.jpg"' in page and "About Halo: Reach" in page and "(2010)" in page
+    assert "matched by name" in page and f'href="/review/{ids["Halo- Reach"]}">Change' in page
+    assert "not sure which game" in web.get(f"/games/{items['Prey']}").text
+    listing = web.get("/games?view=grid").text
+    assert listing.count('src="/covers/co1.jpg"') == 1  # one entry for both Halo folders
+
+
+def test_an_agents_own_description_wins(site):
+    _web, conn, *_ = site
+    web = site[0]
+    conn.execute("UPDATE items SET description = 'Own words' WHERE title = 'Prey'")
+    conn.execute("UPDATE works SET description = 'Catalog words' WHERE folder_title = 'Prey'")
+    conn.commit()
+    assert "Own words" in web.get(f"/games/{site[4]['Prey']}").text
+
+
+def test_the_review_page_lists_what_needs_a_person(site):
+    web, *_ = site
+    page = web.get("/review").text
+    assert "Prey" in page and "Unknown Thing" in page and "Halo" not in page.split("<h2")[1]
+    assert page.count('name="igdb_id"') == 2
+    assert '<span class="count">2</span>' in page
+
+
+def test_picking_a_candidate_confirms_it(site):
+    web, conn, catalog, ids, _items, _put, covers = site
+    r = web.post(f"/review/{ids['Prey']}/pick", data={"igdb_id": "3", "back": "/review"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/review"
+    prey = work(conn, ids["Prey"])
+    assert (prey["status"], prey["confirmed"], prey["release_year"]) == ("matched", 1, 2017)
+    assert (covers / "co3.jpg").exists()
+    # A confirmed work is never looked up again, even after a new search wish would be needed.
+    assert enrich.enrich_pending(conn, catalog, covers) == 0
+    assert web.post(f"/review/{ids['Prey']}/pick", data={"igdb_id": "99"}).status_code == 400
+    assert web.post("/review/999/pick", data={"igdb_id": "3"}).status_code == 404
+
+
+def test_not_on_igdb_stops_asking(site):
+    web, conn, _catalog, ids, *_ = site
+    web.post(f"/review/{ids['Unknown Thing']}/none", data={"back": "//evil.example"}, follow_redirects=False)
+    w = work(conn, ids["Unknown Thing"])
+    assert (w["status"], w["confirmed"]) == ("not_found", 1)
+    assert "Unknown Thing" not in web.get("/review").text
+
+
+def test_a_redirect_only_goes_to_this_site(site):
+    web, _conn, _catalog, ids, *_ = site
+    r = web.post(f"/review/{ids['Unknown Thing']}/none", data={"back": "//evil.example"}, follow_redirects=False)
+    assert r.headers["location"] == "/review"
+
+
+def test_searching_again_ends_in_review(site):
+    web, conn, catalog, ids, _items, _put, covers = site
+    r = web.post(f"/review/{ids['Prey']}/search", data={"q": "Prey 2006", "back": f"/review/{ids['Prey']}"},
+                 follow_redirects=False)
+    assert r.headers["location"] == f"/review/{ids['Prey']}"
+    assert work(conn, ids["Prey"])["status"] == "pending"
+    assert 'http-equiv="refresh"' not in web.get(f"/review/{ids['Prey']}").text  # no IGDB set up in tests
+    enrich.enrich_pending(conn, catalog, covers)
+    prey = work(conn, ids["Prey"])
+    # One exact hit, but a person's own search is never accepted for them.
+    assert (prey["status"], prey["search_title"]) == ("review", "Prey 2006")
+    assert catalog.terms[-1] == "Prey 2006"
+
+
+def test_the_single_review_page_marks_the_current_match(site):
+    web, _conn, _catalog, ids, items, *_ = site
+    page = web.get(f"/review/{ids['Halo- Reach']}").text
+    assert 'class="cand on"' in page and "matched by name" in page
+    assert f'href="/games/{items["Halo- Reach"]}"' in page
+    assert web.get("/review/999").status_code == 404
+
+
+def test_covers_are_served_only_when_a_work_names_them(site):
+    web, _conn, _catalog, _ids, _items, _put, covers = site
+    assert web.get("/covers/co1.jpg").content == b"image co1"
+    assert not (covers / "co2.jpg").exists()
+    r = web.get("/covers/co2.jpg")  # a candidate of Prey: fetched on first view
+    assert r.status_code == 200 and r.content == b"image co2"
+    assert web.get("/covers/co9.jpg").status_code == 404
+    assert web.get("/covers/..%2Fsecret.jpg").status_code == 404
+
+
+def test_without_credentials_no_worker_starts(tmp_path, monkeypatch):
+    monkeypatch.delenv("IGDB_CLIENT_ID", raising=False)
+    with TestClient(create_app(str(tmp_path / "w.sqlite3"))) as web:
+        assert web.app.state.worker is None  # type: ignore[attr-defined]
+        assert "IGDB is not set up" in web.get("/review").text
+
+
+def test_the_worker_looks_up_in_the_background(tmp_path, monkeypatch):
+    path = str(tmp_path / "w.sqlite3")
+    db.init_db(path)
+    conn = db.connect(path)
+    try:
+        sid, _tok = create_source(conn, "folder", "Local")
+        conn.execute("INSERT INTO items (source_id, key, category, title, last_seen, first_seen)"
+                     " VALUES (?, 'k', 'games', 'Halo- Reach', 'x', 'x')", (sid,))
+        conn.commit()
+        monkeypatch.setattr(enrich, "download_image", lambda image_id: b"x")
+        worker = enrich.Worker(path, tmp_path / "covers", FakeCatalog(CATALOG))
+        worker.start()
+        for _ in range(200):
+            if enrich.counts(conn)["matched"]:
+                break
+            worker.poke()
+            time.sleep(0.02)
+        worker.stop()
+        assert enrich.counts(conn)["matched"] == 1
+    finally:
+        conn.close()

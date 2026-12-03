@@ -1,0 +1,100 @@
+"""Decide which catalog entry a folder is: turn folder names into search terms, score candidates, accept or ask.
+
+Only a sure match is accepted on its own; everything else goes to the review list, where one click settles it.
+"""
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Any
+
+# Words that name an edition rather than a different game, and any one word before "Edition" ("Cosmic Edition").
+# Dropping them is the second-best match.
+EDITION_WORDS = re.compile(
+    r"\b(remaster(ed)?|enhanced|definitive|ultimate|complete|deluxe|gold|special|anniversary|director'?s cut"
+    r"|game of the year|goty|hd|collection|classic|redux|(\w+ )?edition)\b")
+# A note in brackets: "(2D pixel remaster)", "[MicroProse, Tommo]". It often says which version this is.
+NOTE = re.compile(r"\s*[\[(][^\])]*[\])]")
+
+# How sure a candidate is; only EXACT and EDITION can be accepted without a person.
+EXACT = 1.0
+EDITION = 0.9
+
+
+def search_term(folder_title: str) -> str:
+    """Return what to search for: the folder name with the naming rules undone and notes in brackets left out.
+
+    Folder names have ':' written as '-' right after a word ("Halo- Reach") and characters Windows forbids as '_'.
+    """
+    term = NOTE.sub("", folder_title)
+    term = re.sub(r"(?<=\w)- ", ": ", term)
+    # IGDB's query language quotes the term with double quotes, so they cannot appear inside it.
+    term = term.replace("_", " ").replace('"', " ")
+    return " ".join(term.split()) or " ".join(folder_title.split())
+
+
+def has_note(folder_title: str) -> bool:
+    """Tell whether the folder name carries a note in brackets, which a plain name match would ignore."""
+    return bool(NOTE.search(folder_title))
+
+
+def normalize(title: str, drop_editions: bool = False) -> str:
+    """Return a title for comparing: no accents, case, punctuation or extra spaces; '&' is 'and'."""
+    text = unicodedata.normalize("NFKD", title)
+    text = "".join(c for c in text if not unicodedata.combining(c)).casefold().replace("&", " and ")
+    if drop_editions:
+        text = EDITION_WORDS.sub(" ", text)
+    # Apostrophes join their word ("baldur's" -> "baldurs"); other punctuation separates words.
+    text = re.sub(r"['’]", "", text)
+    text = re.sub(r"[^\w]+", " ", text).replace("_", " ")
+    return " ".join(text.split())
+
+
+def score(folder_title: str, names: list[str]) -> float:
+    """Return how well one of a candidate's names matches the folder title: EXACT, EDITION or below 0.85."""
+    wanted = normalize(search_term(folder_title))
+    plain = normalize(search_term(folder_title), drop_editions=True)
+    best = 0.0
+    for name in names:
+        if normalize(name) == wanted:
+            return EXACT
+        if plain and normalize(name, drop_editions=True) == plain:
+            best = max(best, EDITION)
+        else:
+            best = max(best, 0.85 * _ratio(wanted, normalize(name)))
+    return best
+
+
+def _ratio(a: str, b: str) -> float:
+    """Return how alike two normalized titles are, from 0 to 1 (difflib's ratio on their words)."""
+    return SequenceMatcher(None, a.split(), b.split()).ratio()
+
+
+@dataclass
+class Decision:
+    """The outcome for one work: matched (with the chosen candidate), review or not_found, and the ranked list."""
+    status: str
+    chosen: dict[str, Any] | None = None
+    candidates: list[dict[str, Any]] = field(default_factory=list)
+
+
+def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
+    """Rank the candidates (each with 'name' and 'alt_names') and accept one only when it is clearly the game.
+
+    Accepted: exactly one candidate at the best of EXACT or EDITION, or one main game among several there.
+    Never accepted alone: a folder name with a note in brackets, which may mean a remake or a fan version.
+    """
+    if not candidates:
+        return Decision("not_found")
+    ranked = sorted(({**c, "score": round(score(folder_title, [c["name"], *c.get("alt_names", [])]), 3)}
+                     for c in candidates), key=lambda c: -c["score"])
+    top = ranked[0]["score"]
+    if top < EDITION or has_note(folder_title):
+        return Decision("review", candidates=ranked)
+    best = [c for c in ranked if c["score"] == top]
+    if len(best) > 1:
+        main = [c for c in best if c.get("main_game")]
+        best = main if len(main) == 1 else best
+    if len(best) == 1:
+        return Decision("matched", chosen=best[0], candidates=ranked)
+    return Decision("review", candidates=ranked)

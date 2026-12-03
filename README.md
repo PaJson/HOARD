@@ -27,6 +27,10 @@ docker compose up -d --build
 
 The server listens on `127.0.0.1:7777`; put nginx in front (`deploy/nginx.example.conf`). On first start the server creates the folder agent's source and token in `data/folder-agent.json`; the agent then scans every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
 
+### Covers and descriptions (IGDB)
+
+With `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` in `.env` the server looks every game up on [IGDB](https://www.igdb.com) in the background (at most about 3 requests a second) and shows its cover, description, genres and release year. Covers are saved in `data/covers`, answers in the database, so the pages never wait for IGDB. Only a sure match is accepted on its own: the same name once case and punctuation are ignored, or the same name without edition words like Remastered. Everything else, and every folder name with a note in brackets such as `(3D Remake)`, waits on the Review page, where one click picks the right game, a new search tries another name, or "Not on IGDB" stops asking. Your choices survive rescans. To get the two values, register an app at <https://dev.twitch.tv/console> (a Twitch account with two-factor sign-in; client type Confidential; redirect URL `http://localhost`), then copy its Client ID and a new secret. IGDB is free for non-commercial use.
+
 To start over, stop the containers and delete `data/hoard.sqlite3*` and `data/folder-agent.json`.
 
 ## Development

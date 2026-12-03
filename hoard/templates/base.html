@@ -7,12 +7,18 @@
   <link rel="stylesheet" href="{{ static_url('style.css') }}">
   <script src="{{ static_url('htmx.min.js') }}" defer></script>
   <script src="{{ static_url('app.js') }}" defer></script>
+  {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
   <header class="topbar">
     <div class="top">
       <a class="brand" href="/">{{ app_info.APP_NAME }}</a>
-      <nav><a href="/games" class="{{ 'active' if request.url.path.startswith('/games') }}">Games</a></nav>
+      <nav>
+        <a href="/games" class="{{ 'active' if request.url.path.startswith('/games') }}">Games</a>
+        {% set waiting = review_count(request) %}
+        <a href="/review" class="{{ 'active' if request.url.path.startswith('/review') }}"
+           title="Games the catalog lookup was not sure about">Review{% if waiting %} <span class="count">{{ waiting }}</span>{% endif %}</a>
+      </nav>
     </div>
   </header>
   {% block page %}

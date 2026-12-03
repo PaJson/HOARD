@@ -4,6 +4,7 @@ import json
 import sqlite3
 import unicodedata
 import zlib
+from contextlib import closing
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 from modules import app_info
 from modules.titles import group_key
 
+from . import db, enrich
 from .deps import get_conn
 from .grouping import copy_ids
 
@@ -75,9 +77,17 @@ def plural(count: int, noun: str) -> str:
     return f"{count} {noun}" + ("" if count == 1 else "s")
 
 
+def review_count(request: Request) -> int:
+    """Return how many lookups wait for a person (shown next to Review in the top bar)."""
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        return conn.execute("SELECT COUNT(*) FROM works WHERE status IN ('review', 'not_found')"
+                            " AND confirmed = 0").fetchone()[0]
+
+
 templates.env.filters["filesize"] = filesize
 templates.env.filters["plural"] = plural
-templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url)
+templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url,
+                             review_count=review_count)
 
 # Categories that have a page: category -> (name on the start page, address).
 CATEGORY_PAGES = {"games": ("Games", "/games")}
@@ -224,6 +234,10 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
     # A game is listed when any of its folders passes the filters; the entry then describes all of them.
     matched = {r[0] for r in conn.execute(f"SELECT i.id FROM items i WHERE {' AND '.join(where)}", params)}
     entries = [entry_of(group) for group in copies.values() if any(r["id"] in matched for r in group)]
+    covers = {r["group_key"]: r["cover"] for r in conn.execute(
+        "SELECT group_key, cover FROM works WHERE category = 'games' AND cover IS NOT NULL")}
+    for entry in entries:
+        entry["cover"] = covers.get(group_key(entry["title"]))
     # Sort by title first, then by the chosen column: the stable sort keeps the title order among equal values.
     entries.sort(key=SORT_KEYS["title"])
     entries.sort(key=SORT_KEYS[sort], reverse=order == "desc")
@@ -340,9 +354,13 @@ def game(request: Request, item_id: int,
     added = min((d["added"] for d in dates if d["added"]), default="")[:10]
     updated = max((d["updated"] for d in dates if d["updated"]), default="")[:10]
 
+    work = enrich.work_for(conn, "games", item["title"])
     return templates.TemplateResponse(request, "item.html", {
         "item": item, "origins": origins, "sections": sections, "sources": sources,
-        "description": next((c["description"] for c in copies if c["description"]), None),
+        "work": work, "genres": json.loads(work["genres"]) if work else [],
+        # An agent's own description wins over the catalog's.
+        "description": next((c["description"] for c in copies if c["description"]), None)
+        or (work["description"] if work else None),
         "folders": len(copies), "added": added,
         # Only worth showing when something arrived after the game itself.
         "updated": updated if updated != added else "",

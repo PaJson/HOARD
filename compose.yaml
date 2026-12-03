@@ -17,6 +17,11 @@ services:
         python -m hoard.admin ensure-source --kind folder --label Local --badge-text LOCAL
         --credentials /data/folder-agent.json &&
         exec python -m uvicorn hoard.main:app --factory --host 0.0.0.0 --port 7777
+    environment:
+      # IGDB look-ups (covers, descriptions, genres): set both in .env to turn them on. Only the names are
+      # written here; the values stay in .env (chmod 600).
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
     ports:
       # Only this machine by default: put nginx in front. Use HOARD_BIND=0.0.0.0 only on a trusted LAN.
       - "${HOARD_BIND:-127.0.0.1}:${HOARD_PORT:-7777}:7777"

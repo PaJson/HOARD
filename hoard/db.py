@@ -52,7 +52,48 @@ CREATE TABLE IF NOT EXISTS versions (
     heading    TEXT
 );
 
+-- The real game behind items with the same title (modules.titles.group_key), with what outside catalogs say
+-- about it. Items find their work by category and group key; nothing in items points here, so a rescan never
+-- touches a work. status: pending (to look up), matched, review (a person must pick) or not_found.
+-- confirmed: a person decided (picked a match or said there is none); the lookup leaves it alone.
+CREATE TABLE IF NOT EXISTS works (
+    id           INTEGER PRIMARY KEY,
+    category     TEXT NOT NULL,
+    group_key    TEXT NOT NULL,
+    folder_title TEXT NOT NULL,
+    search_title TEXT,
+    status       TEXT NOT NULL DEFAULT 'pending',
+    confirmed    INTEGER NOT NULL DEFAULT 0,
+    title        TEXT,
+    description  TEXT,
+    genres       TEXT NOT NULL DEFAULT '[]',
+    release_year INTEGER,
+    cover        TEXT,
+    url          TEXT,
+    candidates   TEXT NOT NULL DEFAULT '[]',
+    checked_at   TEXT,
+    UNIQUE (category, group_key)
+);
+
+-- A work's ids in outside catalogs (igdb, steam, gog, epic...).
+CREATE TABLE IF NOT EXISTS external_ids (
+    work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+    system  TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    PRIMARY KEY (work_id, system)
+);
+
+-- Answers from outside catalogs, so a second look-up (after a wipe of the works, or a new search) is free.
+CREATE TABLE IF NOT EXISTS api_cache (
+    system     TEXT NOT NULL,
+    request    TEXT NOT NULL,
+    answer     TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (system, request)
+);
+
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
+CREATE INDEX IF NOT EXISTS idx_works_status ON works(status);
 CREATE INDEX IF NOT EXISTS idx_versions_item ON versions(item_id);
 """
 

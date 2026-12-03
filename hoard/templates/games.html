@@ -71,7 +71,8 @@
   <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="/games/{{ it.id }}">
     <div class="cover{{ ' no-game' if it.no_game }}"
          {% if it.no_game %}title="No copy of the game itself, only the files listed"{% endif %}>
-      <span class="initial">{{ it.title[:1]|upper }}</span>
+      {% if it.cover %}<img src="/covers/{{ it.cover }}.jpg" alt="" loading="lazy" decoding="async">{% else %}
+      <span class="initial">{{ it.title[:1]|upper }}</span>{% endif %}
       {% if it.badges %}
       <span class="badges">{{ badge_list(it, 2) }}</span>
       {% endif %}

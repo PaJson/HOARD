@@ -1,0 +1,211 @@
+"""Look up what each game is in an outside catalog (IGDB), in a background thread, and keep the answer in works.
+
+A work is the game behind every item with the same title. The thread finds works still to look up, searches the
+catalog, accepts sure matches and leaves the rest for the review page. Covers are saved on disk, so the pages never
+wait for an outside service. A person's choice (confirmed) is never changed by the lookup.
+"""
+import json
+import logging
+import sqlite3
+import threading
+from contextlib import closing
+from pathlib import Path
+from typing import Any, Protocol
+
+from modules.titles import group_key
+
+from . import db
+from .igdb import IMAGE_ID, Igdb, IgdbError, credentials, download_image
+from .matching import Decision, decide, search_term
+
+log = logging.getLogger("hoard.enrich")
+
+# Categories that have a catalog to look things up in; others simply have no works.
+CATEGORIES = ("games",)
+BATCH = 25
+# How long the thread rests when there is nothing to do, or after IGDB could not be reached.
+IDLE_SECONDS = 3600
+RETRY_SECONDS = 600
+
+
+class Catalog(Protocol):
+    """What the lookup needs from a catalog: candidates for a search term (Igdb, or a fake in tests)."""
+
+    def search(self, conn: sqlite3.Connection, term: str) -> list[dict[str, Any]]:
+        """Return the candidates for a search term."""
+        ...
+
+
+def sync_works(conn: sqlite3.Connection) -> int:
+    """Add a work, to be looked up, for every current game title that has none; return how many were added."""
+    have = {(r["category"], r["group_key"]) for r in conn.execute("SELECT category, group_key FROM works")}
+    new: dict[tuple[str, str], str] = {}
+    marks = ",".join("?" * len(CATEGORIES))
+    for r in conn.execute(f"SELECT category, title FROM items WHERE missing_since IS NULL AND category IN ({marks})"
+                          " ORDER BY id", CATEGORIES):
+        key = (r["category"], group_key(r["title"]))
+        if key not in have:
+            new.setdefault(key, r["title"])
+    with conn:
+        conn.executemany("INSERT INTO works (category, group_key, folder_title) VALUES (?,?,?)",
+                         [(c, k, t) for (c, k), t in new.items()])
+    return len(new)
+
+
+def work_for(conn: sqlite3.Connection, category: str, title: str) -> sqlite3.Row | None:
+    """Return the work of an item with this category and title, if it has one yet."""
+    return conn.execute("SELECT * FROM works WHERE category = ? AND group_key = ?",
+                        (category, group_key(title))).fetchone()
+
+
+def apply(conn: sqlite3.Connection, work_id: int, decision: Decision, confirmed: bool = False) -> None:
+    """Store a decision on a work: the chosen game's data (or none), the ranked candidates and the igdb id."""
+    c = decision.chosen or {}
+    with conn:
+        conn.execute(
+            "UPDATE works SET status=?, confirmed=?, title=?, description=?, genres=?, release_year=?, cover=?,"
+            " url=?, candidates=?, checked_at=? WHERE id=?",
+            (decision.status, int(confirmed), c.get("name"), c.get("summary"), json.dumps(c.get("genres") or []),
+             c.get("year"), c.get("cover"), c.get("url"), json.dumps(decision.candidates), db.utcnow_iso(),
+             work_id))
+        conn.execute("DELETE FROM external_ids WHERE work_id = ? AND system = 'igdb'", (work_id,))
+        if c:
+            conn.execute("INSERT INTO external_ids (work_id, system, value) VALUES (?, 'igdb', ?)",
+                         (work_id, str(c["igdb_id"])))
+
+
+def pick(conn: sqlite3.Connection, work_id: int, igdb_id: int) -> bool:
+    """Confirm one of a work's candidates as the game; False if it is not among them."""
+    row = conn.execute("SELECT candidates FROM works WHERE id = ?", (work_id,)).fetchone()
+    candidates = json.loads(row["candidates"]) if row else []
+    chosen = next((c for c in candidates if c["igdb_id"] == igdb_id), None)
+    if chosen is None:
+        return False
+    apply(conn, work_id, Decision("matched", chosen, candidates), confirmed=True)
+    return True
+
+
+def reject(conn: sqlite3.Connection, work_id: int) -> None:
+    """Record that a work is not in the catalog (a person said so); the lookup will not try again."""
+    row = conn.execute("SELECT candidates FROM works WHERE id = ?", (work_id,)).fetchone()
+    apply(conn, work_id, Decision("not_found", None, json.loads(row["candidates"]) if row else []), confirmed=True)
+
+
+def search_again(conn: sqlite3.Connection, work_id: int, term: str) -> None:
+    """Look a work up again, with a person's search term (empty: the folder name); a person then picks."""
+    with conn:
+        conn.execute("UPDATE works SET status='pending', confirmed=0, search_title=? WHERE id=?",
+                     (term.strip() or None, work_id))
+
+
+def look_up(conn: sqlite3.Connection, work: sqlite3.Row, catalog: Catalog) -> Decision:
+    """Search the catalog for one work and decide; a person's own search term always ends in review."""
+    if work["search_title"]:
+        found = catalog.search(conn, search_term(work["search_title"]))
+        # Score against what the person typed, but let them choose: they searched because the first try failed.
+        ranked = decide(work["search_title"], found).candidates
+        return Decision("review" if ranked else "not_found", candidates=ranked)
+    return decide(work["folder_title"], catalog.search(conn, search_term(work["folder_title"])))
+
+
+def save_cover(covers: Path, image_id: str | None) -> Path | None:
+    """Make sure a cover is on disk (download it once) and return its path; None if there is none or it failed."""
+    if not image_id or not IMAGE_ID.match(image_id):
+        return None
+    path = covers / f"{image_id}.jpg"
+    if not path.exists():
+        try:
+            data = download_image(image_id)
+        except IgdbError as e:
+            log.warning("Cover %s: %s", image_id, e)
+            return None
+        covers.mkdir(parents=True, exist_ok=True)
+        # Write next to it and rename, so a half-written file is never served.
+        tmp = path.with_suffix(".part")
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    return path
+
+
+def enrich_pending(conn: sqlite3.Connection, catalog: Catalog, covers: Path | None, limit: int = BATCH) -> int:
+    """Look up to `limit` works that wait for it; return how many were looked up (0: nothing left to do)."""
+    sync_works(conn)
+    works = conn.execute("SELECT * FROM works WHERE status = 'pending' ORDER BY id LIMIT ?", (limit,)).fetchall()
+    for work in works:
+        decision = look_up(conn, work, catalog)
+        apply(conn, work["id"], decision)
+        if covers is not None and decision.chosen:
+            save_cover(covers, decision.chosen.get("cover"))
+        log.info("%s: %s%s", work["folder_title"], decision.status,
+                 f" as {decision.chosen['name']!r}" if decision.chosen else "")
+    return len(works)
+
+
+def counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Return how many works are matched, waiting for review, not found and still to look up."""
+    found = {r["status"]: r["n"] for r in conn.execute("SELECT status, COUNT(*) AS n FROM works GROUP BY status")}
+    return {s: found.get(s, 0) for s in ("matched", "review", "not_found", "pending")}
+
+
+class Worker:
+    """The background thread that keeps looking works up; poke() wakes it after a snapshot or a new search."""
+
+    def __init__(self, db_path: str, covers: Path, catalog: Catalog) -> None:
+        """Prepare the thread; start() runs it."""
+        self.db_path, self.covers, self.catalog = db_path, covers, catalog
+        self._wake, self._stop = threading.Event(), threading.Event()
+        self._thread = threading.Thread(target=self._run, name="hoard-enrich", daemon=True)
+
+    def start(self) -> None:
+        """Start looking works up."""
+        self._thread.start()
+
+    def poke(self) -> None:
+        """Wake the thread now instead of at its next round."""
+        self._wake.set()
+
+    def stop(self) -> None:
+        """Ask the thread to end and wait briefly for it (it finishes the work in hand)."""
+        self._stop.set()
+        self._wake.set()
+        self._thread.join(timeout=10)
+
+    def _rest(self, seconds: float) -> None:
+        """Wait until poked, stopped or the time is up."""
+        self._wake.wait(seconds)
+        self._wake.clear()
+
+    def _run(self) -> None:
+        """Look works up in batches until none is left, then rest; a failure waits RETRY_SECONDS and tries again."""
+        while not self._stop.is_set():
+            try:
+                with closing(db.connect(self.db_path)) as conn:
+                    done = enrich_pending(conn, self.catalog, self.covers)
+            except IgdbError as e:
+                log.warning("Lookup paused: %s", e)
+                self._rest(RETRY_SECONDS)
+                continue
+            except Exception:
+                log.exception("Lookup failed")
+                self._rest(RETRY_SECONDS)
+                continue
+            if not done:
+                self._rest(IDLE_SECONDS)
+
+
+def start_worker(db_path: str, covers: Path) -> Worker | None:
+    """Start the lookup thread if IGDB credentials are set; otherwise return None (works wait as pending)."""
+    creds = credentials()
+    if creds is None:
+        log.warning("IGDB_CLIENT_ID / IGDB_CLIENT_SECRET not set: games are not looked up")
+        return None
+    # uvicorn sets up only its own loggers; without a handler the lookup's progress would not be shown.
+    if not log.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+        log.addHandler(handler)
+        log.setLevel(logging.INFO)
+        log.propagate = False
+    worker = Worker(db_path, covers, Igdb(*creds))
+    worker.start()
+    return worker
