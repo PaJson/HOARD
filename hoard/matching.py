@@ -42,6 +42,11 @@ def without_editions(term: str) -> str:
     return " ".join(plain.split()).strip(" :-+&,")
 
 
+def notes_text(folder_title: str) -> str:
+    """Return the notes in brackets of a folder name, as written: '(3D Remake)'."""
+    return " ".join(n.strip() for n in NOTE.findall(folder_title))
+
+
 def has_note(folder_title: str) -> bool:
     """Tell whether the folder name carries a note in brackets, which a plain name match would ignore."""
     return bool(NOTE.search(folder_title))
@@ -81,10 +86,14 @@ def _ratio(a: str, b: str) -> float:
 
 @dataclass
 class Decision:
-    """The outcome for one work: matched (with the chosen candidate), review or not_found, and the ranked list."""
+    """The outcome for one work: matched (with the chosen candidate), review or not_found, and the ranked list.
+
+    reason says in a sentence why a person must decide; the review page shows it.
+    """
     status: str
     chosen: dict[str, Any] | None = None
     candidates: list[dict[str, Any]] = field(default_factory=list)
+    reason: str = ""
 
 
 def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
@@ -95,7 +104,7 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     Never accepted alone: a folder name with a note in brackets, or the shared front of several games' names.
     """
     if not candidates:
-        return Decision("not_found")
+        return Decision("not_found", reason="IGDB has nothing under this name.")
     # Among equal scores, a candidate whose type the note names ("(3D Remake)" and a Remake) comes first.
     notes = " ".join(NOTE.findall(folder_title)).casefold()
     ranked = sorted(({**c, "score": round(score(folder_title, [c["name"], *c.get("alt_names", [])]), 3)}
@@ -104,8 +113,14 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     top = ranked[0]["score"]
     # Without edition words of its own the folder may be the original: "Warcraft I" is not "Warcraft I: Remastered".
     plain_folder = not EDITION_WORDS.search(normalize(search_term(folder_title)))
-    if top < EDITION or has_note(folder_title) or (top == EDITION and plain_folder):
-        return Decision("review", candidates=ranked)
+    if has_note(folder_title):
+        return Decision("review", candidates=ranked, reason=f"The folder name has a note, {notes_text(folder_title)},"
+                        " which may mean a remake or a fan version.")
+    if top < EDITION:
+        return Decision("review", candidates=ranked, reason="No game on IGDB has exactly this name.")
+    if top == EDITION and plain_folder:
+        return Decision("review", candidates=ranked, reason="Only an edition has this name, and the folder name has"
+                        " no edition words: it may be the original.")
     # The folders hold computer games: a console-only namesake (a Game Boy "Heroes of Might and Magic") is no match.
     best = [c for c in ranked if c["score"] == top and c.get("computer") is not False]
     if len(best) > 1:
@@ -114,9 +129,14 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     if len(best) > 1:
         main = [c for c in best if c.get("main_game")]
         best = main if len(main) == 1 else best
-    if len(best) == 1 and not _shared_front(folder_title, best[0], ranked):
-        return Decision("matched", chosen=best[0], candidates=ranked)
-    return Decision("review", candidates=ranked)
+    if not best:
+        return Decision("review", candidates=ranked, reason="Only console versions have this name.")
+    if len(best) > 1:
+        return Decision("review", candidates=ranked, reason=f"{len(best)} games have this name.")
+    if _shared_front(folder_title, best[0], ranked):
+        return Decision("review", candidates=ranked, reason="Only another name of this game matches, and other"
+                        " games' names start with the folder name too.")
+    return Decision("matched", chosen=best[0], candidates=ranked)
 
 
 def _shared_front(folder_title: str, chosen: dict[str, Any], ranked: list[dict[str, Any]]) -> bool:

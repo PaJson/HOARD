@@ -5,6 +5,7 @@
     {% if w.item_id %}<a href="/games/{{ w.item_id }}">{{ w.folder_title }}</a>{% else %}<b>{{ w.folder_title }}</b>{% endif %}
     <span class="meta">searched for &ldquo;{{ w.term }}&rdquo;</span>
   </div>
+  {% if w.reason and not w.confirmed %}<p class="rv-why">{{ w.reason }}</p>{% endif %}
   {% if w.candidates %}
   <div class="cands">
     {% for c in w.candidates %}

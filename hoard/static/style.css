@@ -248,6 +248,7 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
 /* Review: one card per game with the catalog's candidates as small posters to click. */
 .rv { margin: 12px 0; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .rv-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-weight: 600; }
+.rv-why { margin: 4px 0 0; font-size: 13px; color: var(--warn); }
 .rv-head .meta { font-weight: 400; font-size: 13px; }
 .cands { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); margin: 10px 0; }
 .cand {

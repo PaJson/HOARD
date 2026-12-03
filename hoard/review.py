@@ -18,7 +18,7 @@ from modules.titles import group_key
 from . import db, enrich
 from .deps import get_conn
 from .igdb import IMAGE_ID, credentials
-from .matching import search_term
+from .matching import decide, search_term
 from .web import templates
 
 router = APIRouter()
@@ -48,11 +48,19 @@ def first_items(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def card(work: sqlite3.Row, items: dict[str, int]) -> dict[str, Any]:
-    """Describe one work for the review page: its game, what was searched and the best candidates."""
+    """Describe one work for the review page: its game, what was searched, why it is unsure and the candidates."""
+    candidates = json.loads(work["candidates"])
+    # The reason is worked out again from the stored candidates, as the lookup decided.
+    if work["status"] != "review":
+        reason = ""
+    elif work["search_title"]:
+        reason = "Searched under another name: pick the right one."
+    else:
+        reason = decide(work["folder_title"], candidates).reason
     return {"id": work["id"], "folder_title": work["folder_title"], "item_id": items.get(work["group_key"]),
             "term": search_term(work["search_title"] or work["folder_title"]), "status": work["status"],
             "confirmed": bool(work["confirmed"]), "title": work["title"], "year": work["release_year"],
-            "candidates": json.loads(work["candidates"])[:SHOWN]}
+            "candidates": candidates[:SHOWN], "reason": reason}
 
 
 @router.get("/review", response_class=HTMLResponse, include_in_schema=False)

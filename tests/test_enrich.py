@@ -99,6 +99,21 @@ def test_a_browser_game_counts_as_a_computer_game():
     assert candidate({"id": 2, "name": "Tennis World Tour", "platforms": [48, 130]})["computer"] is False
 
 
+@pytest.mark.parametrize(("folder", "cands", "why"), [
+    ("Doom (3D Remake)", [cand(1, "Doom")], "The folder name has a note, (3D Remake),"),
+    ("Dead Cells", [cand(1, "Dead Space")], "No game on IGDB has exactly this name."),
+    ("Warcraft I", [cand(1, "Warcraft I: Remastered")], "Only an edition has this name"),
+    ("Heroes of Might and Magic", [{**cand(1, "Heroes of Might and Magic"), "computer": False}],
+     "Only console versions have this name."),
+    ("Prey", [cand(1, "Prey", year=2006), cand(2, "Prey", year=2017)], "2 games have this name."),
+    ("Unknown", [], "IGDB has nothing under this name."),
+])
+def test_every_review_says_why(folder, cands, why):
+    d = decide(folder, cands)
+    assert d.status != "matched" and d.reason.startswith(why)
+    assert decide("Prey", [cand(1, "Prey")]).reason == ""
+
+
 def test_two_games_with_the_same_name_need_a_person():
     assert decide("Prey", [cand(1, "Prey", year=2006), cand(2, "Prey", year=2017)]).status == "review"
 
@@ -359,6 +374,7 @@ def test_the_review_page_lists_what_needs_a_person(site):
     assert "Prey" in page and "Unknown Thing" in page and "Halo" not in page.split("<h2")[1]
     assert page.count('name="igdb_id"') == 2
     assert '<span class="count">2</span>' in page
+    assert '<p class="rv-why">2 games have this name.</p>' in page
 
 
 def test_picking_a_candidate_confirms_it(site):
@@ -400,6 +416,7 @@ def test_searching_again_ends_in_review(site):
     # One exact hit, but a person's own search is never accepted for them.
     assert (prey["status"], prey["search_title"]) == ("review", "Prey 2006")
     assert catalog.terms[-1] == "Prey 2006"
+    assert "Searched under another name" in web.get(f"/review/{ids['Prey']}").text
 
 
 def test_the_single_review_page_marks_the_current_match(site):
