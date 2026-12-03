@@ -240,7 +240,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first slice of stage 2 (grouping copies of a game) is built. The IGDB lookup (below) is on the branch `igdb-enrichment`: committed and tested, not deployed, no pull request yet; it changes the schema, so deploying it wipes the live database (fine during development, decided 2026-12-03). Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned). Everything up to PR #29 is deployed there: on 2026-12-02 the database was wiped for the new `heading` column and rescanned (1438 folders = 1236 games, 2599 versions).
+As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first slice of stage 2 (grouping copies of a game) is built. The IGDB lookup (below) is on the branch `igdb-enrichment`: committed, tested and deployed, no pull request yet. Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned). optiplex runs `igdb-enrichment` (deployed 2026-12-03 with a wipe: 1442 folders rescanned, then the first IGDB lookup of every title).
 
 **Built and working**
 
@@ -262,7 +262,7 @@ As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first s
 - Pages: `/review` (unsure ones first, then not found; per game the candidates as small covers to click, "Search again" under another name, "Not on IGDB"); `/review/{work}` for one game (from the game page's "Change" link; it reloads itself while a new search waits). Covers on posters and on the game page, an IGDB line (title, year, genres, "matched by name" until a person confirms), the agent's own description wins over IGDB's. Games list: Sort "Release year" and a Genre filter. Top bar: "Review" with the number waiting. `/covers/<id>.jpg` serves a cover from disk and downloads a candidate's cover on first view (only ids a work names).
 - Grouping (`hoard/grouping.py`): title groups matched to the same IGDB game are one game (`game_keys`, `game_of`); picking another game splits them again. Two different games with the same folder name are still one title group (the `Prey` case): not solved.
 - Tried on the real titles from optiplex (read-only copy of the database, run from this PC): of 1239 title groups 1078 matched alone, 109 to review, 52 not found (mostly tools, emulators, fan projects). Every match without an exact name was read by hand; the platform rule came from a wrong one (`Heroes of Might and Magic` -> the Game Boy Color game). A full lookup takes about 40 minutes at IGDB's pace (about 1.7 s per title).
-- Not checked: the background thread in the real server with real IGDB (only the same functions from a script, and the thread with a fake catalog in tests), the review page with a hundred real cards, the pages on a phone.
+- Checked on optiplex 2026-12-03: the background thread looks titles up with the real IGDB and saves covers (no errors in the log). Not checked: the review page with a hundred real cards, the pages on a phone.
 
 **Downloads (step 4b, done)**
 
@@ -285,7 +285,7 @@ As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first s
 **Next (in the order the user wants):**
 
 1. The user's own folder cleanup, driven by `./check-folders.sh` on optiplex (report: `/opt/docker/hoard/folder_report.txt`): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
-2. Deploy `igdb-enrichment` to the live instance with the wipe recipe (the server's `.env` needs `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`, added by the maintainer), let the first lookup run (about 40 minutes), go through the review list, then open the pull request.
+2. Go through the review list on optiplex (`igdb-enrichment` is deployed there), then open the pull request.
 3. Stage 2 continued: matching copies by store ids (with the store agents), title plus year for title groups that hold two different games, the "possible duplicate" confirmation, then the Admin page with the origins table.
 4. Maybe: filters, search and sort refreshing only the panel (htmx) instead of reloading the page; colours and a theme (the user will decide later).
 
