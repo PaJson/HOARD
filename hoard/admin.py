@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from . import db
+from . import db, notify
 from .auth import hash_token, new_token
 
 USAGE = """
@@ -14,6 +14,7 @@ python -m hoard.admin create-source --kind folder --label Local --badge-text LOC
 python -m hoard.admin list-sources
 python -m hoard.admin create-client --label "Desktop"
 python -m hoard.admin list-clients
+python -m hoard.admin test-notify
 python -m hoard.admin ensure-source --kind folder --label Local --credentials /data/folder-agent.json
 
 The token is printed once; only its hash is stored. ensure-source is for container start-up:
@@ -86,6 +87,23 @@ def ensure_source(conn: sqlite3.Connection, kind: str, label: str, credentials: 
     return True
 
 
+def test_notify() -> int:
+    """Send a test message with the settings from the environment; return the exit code."""
+    found = notify.settings()
+    if found is None:
+        print("Notifications are off: set HOARD_NTFY_URL and HOARD_NTFY_TOPIC.")
+        return 1
+    ntfy, minimal, page = found
+    try:
+        ntfy.send("HOARD: test", "Notifications from HOARD reach this topic.",
+                  f"{page}/updates" if page else None)
+    except notify.NotifyError as e:
+        print(f"Not sent: {e}")
+        return 1
+    print(f"Sent to {ntfy.url} (topic not shown){', counts only' if minimal else ''}.")
+    return 0
+
+
 def main() -> None:
     """Parse the command line and run one of the commands in USAGE."""
     ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
@@ -108,8 +126,11 @@ def main() -> None:
     cl = sub.add_parser("create-client", help="a token for a program that follows the events")
     cl.add_argument("--label", required=True)
     sub.add_parser("list-clients")
+    sub.add_parser("test-notify", help="send a test message with the HOARD_NTFY_* settings")
     args = ap.parse_args()
 
+    if args.cmd == "test-notify":
+        raise SystemExit(test_notify())
     db.init_db(args.db)
     # closing() because sqlite3's own `with` only ends the transaction and leaves the file open
     with closing(db.connect(args.db)) as conn:

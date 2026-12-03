@@ -104,7 +104,9 @@ CREATE TABLE IF NOT EXISTS events (
     version    TEXT,
     role       TEXT,
     created_at TEXT NOT NULL,
-    read       INTEGER NOT NULL DEFAULT 0
+    read       INTEGER NOT NULL DEFAULT 0,
+    -- Whether a notification (ntfy) went out about it.
+    sent       INTEGER NOT NULL DEFAULT 0
 );
 
 -- Programs that follow the events (a desktop client): their tokens read events and mark them read, nothing else.

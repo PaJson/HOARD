@@ -8,7 +8,7 @@ Runs on a home server behind a reverse proxy. It is meant for LAN or Tailscale u
 
 ## Status
 
-Version 0.1.0: a server and a folder agent that catalog games from folders, with a web UI, file downloads and streamed zips, covers and descriptions from IGDB, and update events. Store accounts and phone notifications come later. See [CLAUDE.md](CLAUDE.md) for the design summary and build stages.
+Version 0.1.0: a server and a folder agent that catalog games from folders, with a web UI, file downloads and streamed zips, covers and descriptions from IGDB, update events and phone notifications. Store accounts come later. See [CLAUDE.md](CLAUDE.md) for the design summary and build stages.
 
 ## Check your folders
 
@@ -41,6 +41,10 @@ Other programs (a desktop notifier, scripts) can follow the same events. Make a 
 - `POST /api/v1/events/read` with `{"ids": [1, 2]}` or `{"up_to": 42}` marks events read for the page and every other client.
 
 A client's token can only read events and mark them read; an agent's token cannot read them.
+
+### Phone notifications (ntfy)
+
+With `HOARD_NTFY_URL` and `HOARD_NTFY_TOPIC` in `.env`, each scan with news also sends one message to an [ntfy](https://ntfy.sh) topic, which the ntfy app on a phone shows: a private ntfy server bundled in `compose.yaml` (with logins), or the public ntfy.sh with a long random topic and, if you like, counts only (`HOARD_NTFY_MINIMAL=1`). Setup, the iPhone caveat and every setting: [deploy/ntfy/README.md](deploy/ntfy/README.md). Test with `docker compose exec hoard python -m hoard.admin test-notify`.
 
 To start over, stop the containers and delete `data/hoard.sqlite3*` and `data/folder-agent.json`.
 
