@@ -16,7 +16,7 @@ from modules.titles import group_key
 
 from . import db
 from .igdb import IMAGE_ID, Igdb, IgdbError, credentials, download_image
-from .matching import Decision, decide, search_term
+from .matching import EXACT, Decision, decide, search_term
 
 log = logging.getLogger("hoard.enrich")
 
@@ -33,6 +33,10 @@ class Catalog(Protocol):
 
     def search(self, conn: sqlite3.Connection, term: str) -> list[dict[str, Any]]:
         """Return the candidates for a search term."""
+        ...
+
+    def named(self, conn: sqlite3.Connection, term: str) -> list[dict[str, Any]]:
+        """Return the entries named exactly like the term (case ignored)."""
         ...
 
 
@@ -105,7 +109,13 @@ def look_up(conn: sqlite3.Connection, work: sqlite3.Row, catalog: Catalog) -> De
         # Score against what the person typed, but let them choose: they searched because the first try failed.
         ranked = decide(work["search_title"], found).candidates
         return Decision("review" if ranked else "not_found", candidates=ranked)
-    return decide(work["folder_title"], catalog.search(conn, search_term(work["folder_title"])))
+    term = search_term(work["folder_title"])
+    found = catalog.search(conn, term)
+    if not any(c["score"] == EXACT for c in decide(work["folder_title"], found).candidates):
+        # Search can miss a game with exactly this name; ask for the name too and merge.
+        known = {c["igdb_id"] for c in found}
+        found += [c for c in catalog.named(conn, term) if c["igdb_id"] not in known]
+    return decide(work["folder_title"], found)
 
 
 def save_cover(covers: Path, image_id: str | None) -> Path | None:

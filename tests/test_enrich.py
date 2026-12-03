@@ -68,6 +68,12 @@ def test_without_the_edition_words_one_match_is_accepted():
     assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 1
 
 
+def test_an_edition_is_not_accepted_for_a_plain_folder_name():
+    # The folder may be the original game: a person decides.
+    assert decide("Warcraft I", [cand(1, "Warcraft I: Remastered")]).status == "review"
+    assert decide("Port Royale 3 Gold", [cand(1, "Port Royale 3: Gold Edition")]).status == "matched"
+
+
 def test_two_games_with_the_same_name_need_a_person():
     assert decide("Prey", [cand(1, "Prey", year=2006), cand(2, "Prey", year=2017)]).status == "review"
 
@@ -219,6 +225,10 @@ class FakeCatalog:
         self.terms.append(term)
         return self.answers.get(term, [])
 
+    def named(self, conn, term):
+        self.terms.append(f"named {term}")
+        return [c for c in self.answers.get(f"named {term}", [])]
+
 
 CATALOG = {
     "Halo: Reach": [cand(1, "Halo: Reach", year=2010, cover="co1")],
@@ -260,7 +270,8 @@ def work(conn, work_id):
 def test_one_work_per_title_group_and_the_results(site):
     _web, conn, catalog, ids, _items, _put, covers = site
     assert set(ids) == {"Halo- Reach", "Prey", "Unknown Thing"}  # the two Halo folders are one game
-    assert catalog.terms == ["Halo: Reach", "Prey", "Unknown Thing"]
+    # Without an exact hit the exact name is asked for too.
+    assert catalog.terms == ["Halo: Reach", "Prey", "Unknown Thing", "named Unknown Thing"]
     halo = work(conn, ids["Halo- Reach"])
     assert (halo["status"], halo["title"], halo["release_year"], halo["cover"]) == ("matched", "Halo: Reach", 2010, "co1")
     assert json.loads(halo["genres"]) == ["RPG"]
@@ -278,7 +289,7 @@ def test_a_rescan_keeps_the_works_and_a_new_title_gets_one(site):
     put("Halo- Reach", "Prey", "Unknown Thing", "New Game")
     assert work(conn, ids["Halo- Reach"])["status"] == "matched"
     assert enrich.enrich_pending(conn, catalog, covers) == 1
-    assert catalog.terms[-1] == "New Game"
+    assert catalog.terms[-2:] == ["New Game", "named New Game"]
 
 
 def test_the_game_page_and_the_list_show_the_catalog_data(site):
@@ -430,3 +441,27 @@ def test_titles_matched_to_the_same_igdb_game_are_one_game(site):
     work_id = conn.execute("SELECT id FROM works WHERE folder_title = 'Halo Reach GOTY'").fetchone()[0]
     web.post(f"/review/{work_id}/pick", data={"igdb_id": "9"})
     assert "4 games" in web.get("/games?view=grid").text
+
+
+def test_a_name_search_misses_is_found_by_its_exact_name(site):
+    _web, conn, catalog, _ids, _items, put, covers = site
+    catalog.answers["CONTROL"] = [cand(5, "Control: Ultimate Edition", main=False)]
+    catalog.answers["named CONTROL"] = [cand(6, "Control", year=2019), cand(5, "Control: Ultimate Edition")]
+    put("Halo- Reach", "Prey", "Unknown Thing", "CONTROL")
+    enrich.enrich_pending(conn, catalog, covers)
+    w = conn.execute("SELECT * FROM works WHERE folder_title = 'CONTROL'").fetchone()
+    assert (w["status"], w["title"], w["release_year"]) == ("matched", "Control", 2019)
+    assert [c["igdb_id"] for c in json.loads(w["candidates"])] == [6, 5]  # merged without doubles
+
+
+def test_the_exact_name_query_is_cached(tmp_path):
+    path = str(tmp_path / "c.sqlite3")
+    db.init_db(path)
+    conn = db.connect(path)
+    try:
+        s = FakeSession(token(), Answer(200, [{"id": 1, "name": "Control"}]))
+        c = client(s)
+        assert c.named(conn, "CONTROL")[0]["name"] == "Control" == c.named(conn, "CONTROL")[0]["name"]
+        assert len(s.calls) == 2 and 'where name ~ "CONTROL";' in s.calls[1][1]["data"].decode()
+    finally:
+        conn.close()

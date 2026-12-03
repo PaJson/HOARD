@@ -113,8 +113,15 @@ class Igdb:
         raise IgdbError(f"IGDB kept refusing {endpoint} (rate limit or sign-in)")
 
     def search(self, conn: sqlite3.Connection, term: str) -> list[dict[str, Any]]:
-        """Return up to 10 candidates for a title, from the cache when it was asked within CACHE_DAYS."""
-        body = f'search "{term}"; fields {FIELDS}; limit 10;'
+        """Return up to 10 candidates for a title from IGDB's search."""
+        return self._cached_query(conn, f'search "{term}"; fields {FIELDS}; limit 10;')
+
+    def named(self, conn: sqlite3.Connection, term: str) -> list[dict[str, Any]]:
+        """Return the games named exactly this (case ignored); search can miss them ("CONTROL" found no Control)."""
+        return self._cached_query(conn, f'fields {FIELDS}; where name ~ "{term}"; limit 10;')
+
+    def _cached_query(self, conn: sqlite3.Connection, body: str) -> list[dict[str, Any]]:
+        """Run a games query, from the cache when it was asked within CACHE_DAYS, and return candidates."""
         games = cached(conn, "igdb", body)
         if games is None:
             games = self.query("games", body)

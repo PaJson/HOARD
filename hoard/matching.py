@@ -81,8 +81,9 @@ class Decision:
 def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
     """Rank the candidates (each with 'name' and 'alt_names') and accept one only when it is clearly the game.
 
-    Accepted: exactly one candidate at the best of EXACT or EDITION, or one main game among several there.
-    Never accepted alone: a folder name with a note in brackets, which may mean a remake or a fan version.
+    Accepted: exactly one candidate at the best of EXACT or EDITION, or one main game among several there;
+    EDITION only when the folder name has edition words itself. Never accepted alone: a folder name with a note in
+    brackets, which may mean a remake or a fan version.
     """
     if not candidates:
         return Decision("not_found")
@@ -92,7 +93,9 @@ def decide(folder_title: str, candidates: list[dict[str, Any]]) -> Decision:
                      for c in candidates),
                     key=lambda c: (-c["score"], not (c.get("type") and c["type"].casefold() in notes)))
     top = ranked[0]["score"]
-    if top < EDITION or has_note(folder_title):
+    # Without edition words of its own the folder may be the original: "Warcraft I" is not "Warcraft I: Remastered".
+    plain_folder = not EDITION_WORDS.search(normalize(search_term(folder_title)))
+    if top < EDITION or has_note(folder_title) or (top == EDITION and plain_folder):
         return Decision("review", candidates=ranked)
     best = [c for c in ranked if c["score"] == top]
     if len(best) > 1:
