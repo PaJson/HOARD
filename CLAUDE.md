@@ -240,7 +240,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-12-04, version 0.3.0. Stage 1 is done; from stage 2 the grouping of copies and the IGDB lookup are built; from stage 3 the update events, ntfy notifications and a read-only Admin page (merged as #33 and #34); then the scan watchdog and the quicker review page (#36) and Movies and TV Shows with the TMDB lookup (#37). Docker/compose runs on optiplex behind nginx (Storage1 game libraries and the `/srv/Media` movie and show libraries scanned, `TMDB_TOKEN` set). optiplex runs the code of `main` (each branch was deployed before its merge; no wipe since 2026-12-03).
+As of 2026-12-04, version 0.3.1. Stage 1 is done; from stage 2 the grouping of copies and the IGDB lookup are built; from stage 3 the update events, ntfy notifications and a read-only Admin page (merged as #33 and #34); then the scan watchdog and the quicker review page (#36) and Movies and TV Shows with the TMDB lookup (#37); 0.3.1 adds TMDB's logo (#39), "New season" / "New episodes" events and `HOARD_NTFY_SKIP` (#40). Docker/compose runs on optiplex behind nginx (Storage1 game libraries and the `/srv/Media` movie and show libraries scanned, `TMDB_TOKEN` set). optiplex runs the code of `main` (each branch was deployed before its merge; no wipe since 2026-12-03).
 
 ### Built and working
 
