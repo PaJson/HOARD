@@ -33,7 +33,7 @@ def test_admin_page_shows_sources_clients_and_counts(env):
     put(env, "a", "b")
     put(env, "a", "c")
     page = env["client"].get("/admin").text
-    assert ">LOCAL</span> Local" in page and "Desktop" in page
+    assert ">Local</span></td>" in page and "Desktop" in page
     # Two current items, one missing; three events: c new, b missing (the first scan was the baseline).
     assert '<td class="num">2</td>' in page and '<td class="num">1</td>' in page
     assert "2 events" in page and "1 unread" in page and "1 item went missing" in page
@@ -88,3 +88,17 @@ def test_test_button_reports_the_outcome(env, monkeypatch):
     monkeypatch.setattr(notify, "settings", lambda: notify.Settings(Broken("https://ntfy.sh", "t", "tk_x"), False, None))
     page = env["client"].post("/admin/test-notify").text
     assert "answered HTTP 403" in page and "tk_x" not in page
+
+
+def test_admin_page_groups_the_places_of_a_library_and_flags_one_behind(env):
+    conn = env["conn"]
+    for root, stamp in (("/srv/Storage1/GOG", "2026-12-05T10:00:00Z"), ("/srv/Storage2/GOG", "2026-12-04T22:00:00Z")):
+        sid, _ = create_source(conn, "folder", "Games (GOG)", root_path=root)
+        conn.execute("UPDATE sources SET last_snapshot_at = ? WHERE id = ?", (stamp, sid))
+    conn.commit()
+    page = env["client"].get("/admin").text
+    table = page.split("<h2>Libraries")[1].split("</table>")[0]
+    assert table.count(">Games (GOG)</span>") == 1 and 'class="more"' in table
+    first, second = table.index("/srv/Storage1/GOG"), table.index("/srv/Storage2/GOG")
+    assert first < second and "behind the others" in table[second:]
+    assert "behind the others" not in table[first:second]

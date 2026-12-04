@@ -3,24 +3,26 @@
 {% block content %}
 <h1>Admin</h1>
 
-<h2>Sources <span class="sum">{{ sources|length }}</span></h2>
-<p class="meta">Each folder scanner or store agent reports as a source, with its own token.</p>
+<h2>Libraries <span class="sum">{{ libraries|length }}</span></h2>
+<p class="meta">Each library is a tab on the category pages. A library can be spread over several places (folders,
+disks, shares, later store accounts); each place is scanned on its own, with its own token, and keeps its last
+state while it cannot be read.</p>
 <table class="adm">
-  <thead><tr><th>Source</th><th>Kind</th><th class="num">Items</th><th class="num">Missing</th>
-    <th>Last scan</th><th>Last heartbeat</th></tr></thead>
+  <thead><tr><th>Library</th><th>Where</th><th class="num">Items</th><th class="num">Missing</th>
+    <th>Last scan</th></tr></thead>
   <tbody>
-  {% for s in sources %}
-  <tr>
-    <td><span class="adm-badge" style="background: {{ s.color }}">{{ s.badge or s.label }}</span> {{ s.label }}
-      <span class="meta">#{{ s.id }}</span></td>
-    <td>{{ s.kind }}</td>
-    <td class="num">{{ s.current }}</td>
-    <td class="num">{{ s.missing or '' }}</td>
-    <td>{{ s.snapshot|utc if s.snapshot else 'never' }}</td>
-    <td>{{ s.heartbeat|utc if s.heartbeat else '' }}</td>
+  {% for lib in libraries %}
+  {% for p in lib.places %}
+  <tr{% if not loop.first %} class="more"{% endif %}>
+    <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>{% endif %}</td>
+    <td>{{ p.where }} <span class="meta">{{ p.kind }} #{{ p.id }}</span></td>
+    <td class="num">{{ p.current }}</td>
+    <td class="num">{{ p.missing or '' }}</td>
+    <td>{{ p.snapshot|utc if p.snapshot else 'never' }}{% if p.behind %} <span class="warn-text">behind the others: missed a scan?</span>{% endif %}</td>
   </tr>
+  {% endfor %}
   {% else %}
-  <tr><td colspan="6" class="empty">No sources yet.</td></tr>
+  <tr><td colspan="5" class="empty">No libraries yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>

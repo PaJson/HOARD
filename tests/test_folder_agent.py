@@ -155,10 +155,10 @@ def test_read_credentials_prefers_the_file_then_the_environment(tmp_path, monkey
     from agents.folder_agent.__main__ import read_credentials
 
     creds = tmp_path / "c.json"
-    creds.write_text(json.dumps({"sources": {"Games": {"source_id": 3, "token": "abc"}}}))
-    assert read_credentials(str(creds), {"source_id": 1}, "Games") == (3, "abc")
+    creds.write_text(json.dumps({"sources": {"/srv/Games": {"source_id": 3, "token": "abc"}}}))
+    assert read_credentials(str(creds), {"source_id": 1}, "/srv/Games") == (3, "abc")
     with pytest.raises(RuntimeError, match="restart the server"):
-        read_credentials(str(creds), {"source_id": 1}, "Movies")
+        read_credentials(str(creds), {"source_id": 1}, "/srv/Movies")
 
     monkeypatch.setenv("HOARD_AGENT_TOKEN", "env-token")
     assert read_credentials(None, {"source_id": 1}) == (1, "env-token")
@@ -176,11 +176,11 @@ def test_run_once_sends_the_snapshot_with_the_credentials(tmp_path, monkeypatch)
 
     from agents.folder_agent.__main__ import run_once
 
-    make(tmp_path, "games/Game A/@P2P/Game.A-GROUP/setup.exe", 100)
-    make(tmp_path, "gog/Game B/@GOG/setup.exe", 100)
+    make(tmp_path, "disk1/Game A/@GOG/setup.exe", 100)
+    make(tmp_path, "disk2/Game B/@GOG/setup.exe", 100)
     creds = tmp_path / "c.json"
-    creds.write_text(json.dumps({"sources": {"Games": {"source_id": 5, "token": "tok"},
-                                             "GOG": {"source_id": 6, "token": "tok6"}}}))
+    creds.write_text(json.dumps({"sources": {str(tmp_path / "disk1"): {"source_id": 5, "token": "tok"},
+                                             str(tmp_path / "disk2"): {"source_id": 6, "token": "tok6"}}}))
     sent = []
 
     class Reply:
@@ -193,8 +193,8 @@ def test_run_once_sends_the_snapshot_with_the_credentials(tmp_path, monkeypatch)
     monkeypatch.setattr(requests, "put", fake_put)
     monkeypatch.setenv("HOARD_SERVER_URL", "http://hoard:8000/")
     args = argparse.Namespace(dry_run=False, json=False, credentials=str(creds))
-    libs = [Library("Games", str(tmp_path / "games"), layout="at-folders"),
-            Library("Games (GOG)", str(tmp_path / "gog"), source="GOG")]
+    # One library spread over two disks: each disk is sent on its own.
+    libs = [Library("Games (GOG)", str(tmp_path / "disk1")), Library("Games (GOG)", str(tmp_path / "disk2"))]
 
     assert run_once({"server_url": "http://ignored"}, libs, args) is True
     assert sent == [{"url": "http://hoard:8000/api/v1/sources/5/snapshot",
@@ -352,8 +352,8 @@ def test_a_hanging_library_fails_only_its_own_source(tmp_path, monkeypatch, caps
     make(tmp_path, "Games/Game A/@P2P/setup.exe")
     make(tmp_path, "Slow/Game B/@P2P/setup.exe")
     creds = tmp_path / "c.json"
-    creds.write_text(json.dumps({"sources": {"Games": {"source_id": 1, "token": "a"},
-                                             "Slow": {"source_id": 2, "token": "b"}}}))
+    creds.write_text(json.dumps({"sources": {str(tmp_path / "Games"): {"source_id": 1, "token": "a"},
+                                             str(tmp_path / "Slow"): {"source_id": 2, "token": "b"}}}))
     sent = []
 
     class Reply:
@@ -371,11 +371,23 @@ def test_a_hanging_library_fails_only_its_own_source(tmp_path, monkeypatch, caps
         cfg = {"server_url": "http://x", "stall_seconds": 0.3}
         assert run_once(cfg, libs, args) is False
         assert sent == ["http://x/api/v1/sources/1/snapshot"]
-        assert "[Slow] Scan failed, nothing sent: No answer" in capsys.readouterr().err
+        assert "Slow] Scan failed, nothing sent: No answer" in capsys.readouterr().err
         # While Slow's read is stuck, its next round fails at once and Games still goes out.
         assert run_once(cfg, libs, args) is False
         assert sent == ["http://x/api/v1/sources/1/snapshot"] * 2
-        assert "[Slow] Scan failed, nothing sent: The previous scan is still stuck" in capsys.readouterr().err
+        assert "Slow] Scan failed, nothing sent: The previous scan is still stuck" in capsys.readouterr().err
     finally:
         release.set()
-        scanner._stuck.pop("Slow")[0].join(5)
+        scanner._stuck.pop(str(tmp_path / "Slow"))[0].join(5)
+
+
+def test_without_credentials_a_library_in_two_places_is_refused(tmp_path, monkeypatch, capsys):
+    import argparse
+
+    from agents.folder_agent.__main__ import run_once
+
+    monkeypatch.setenv("HOARD_AGENT_TOKEN", "tok")
+    args = argparse.Namespace(dry_run=False, json=False, credentials=None)
+    libs = [Library("Games (GOG)", str(tmp_path / "a")), Library("Games (GOG)", str(tmp_path / "b"))]
+    assert run_once({"server_url": "http://x", "source_id": 1}, libs, args) is False
+    assert "need --credentials" in capsys.readouterr().err

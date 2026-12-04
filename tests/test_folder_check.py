@@ -193,32 +193,22 @@ def test_squash():
 
 
 
-TWICE = """
-[[library]]
-name = "Games (GOG)"
-path = "/a"
-[[library]]
-name = "Games (GOG)"
-path = "/b"
-"""
 
-SHARED = """
+TWO_DISKS = """
 [[library]]
-name = "GOG 1"
-path = "/a"
-source = "GOG"
+name = "Games (GOG)"
+path = "/srv/Storage1/Games (GOG)"
 [[library]]
-name = "GOG 2"
-path = "/b"
-source = "GOG"
+name = "Games (GOG)"
+path = "/srv/Storage2/Games (GOG)"
 """
 
 
-def test_load_config_refuses_two_libraries_with_one_name(tmp_path):
+def test_load_config_allows_a_library_in_two_places_but_not_a_path_twice(tmp_path):
     cfg = tmp_path / "c.toml"
-    cfg.write_text(TWICE)
-    with pytest.raises(SystemExit, match=r"Library names must differ: Games \(GOG\)"):
-        cli.load_config(str(cfg))
-    cfg.write_text(SHARED)
+    cfg.write_text(TWO_DISKS)
     _, libraries = cli.load_config(str(cfg))
-    assert [lib.source for lib in libraries] == ["GOG", "GOG"]
+    assert [lib.name for lib in libraries] == ["Games (GOG)", "Games (GOG)"]
+    cfg.write_text(TWO_DISKS.replace("Storage2", "Storage1"))
+    with pytest.raises(SystemExit, match="appears more than once"):
+        cli.load_config(str(cfg))

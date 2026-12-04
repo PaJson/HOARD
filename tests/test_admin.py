@@ -20,40 +20,48 @@ def tokens(creds):
     return json.loads(creds.read_text())["sources"]
 
 
-def test_ensure_sources_creates_one_source_per_label_and_the_credentials(tmp_path):
+GOG1, GOG2 = ("Games (GOG)", "/srv/Storage1/Games (GOG)"), ("Games (GOG)", "/srv/Storage2/Games (GOG)")
+MOVIES = ("Movies", "/srv/Media/Movies")
+
+
+def test_ensure_sources_makes_a_source_per_place_and_the_credentials(tmp_path):
     creds = tmp_path / "data" / "folder-agent.json"
     with open_db(tmp_path) as conn:
-        assert ensure_sources(conn, "folder", ["Games", "Movies"], creds) == ["Games", "Movies"]
-        rows = {r["label"]: r for r in conn.execute("SELECT id, kind, label, token_hash FROM sources")}
+        assert ensure_sources(conn, "folder", [GOG1, GOG2, MOVIES], creds) == [GOG1[1], GOG2[1], MOVIES[1]]
+        rows = {r["root_path"]: r for r in conn.execute("SELECT id, kind, label, root_path, token_hash FROM sources")}
     saved = tokens(creds)
-    assert set(saved) == {"Games", "Movies"}
-    for label, entry in saved.items():
-        assert entry["source_id"] == rows[label]["id"] and rows[label]["kind"] == "folder"
-        assert hash_token(entry["token"]) == rows[label]["token_hash"]
+    assert set(saved) == {GOG1[1], GOG2[1], MOVIES[1]}
+    assert [rows[p]["label"] for p in (GOG1[1], GOG2[1], MOVIES[1])] == ["Games (GOG)", "Games (GOG)", "Movies"]
+    for root, entry in saved.items():
+        assert entry["source_id"] == rows[root]["id"] and rows[root]["kind"] == "folder"
+        assert hash_token(entry["token"]) == rows[root]["token_hash"]
     if os.name == "posix":
         assert stat.S_IMODE(creds.stat().st_mode) == 0o600
 
 
-def test_ensure_sources_is_idempotent_and_adds_a_new_label(tmp_path):
+def test_ensure_sources_is_idempotent_adds_a_place_and_follows_a_rename(tmp_path):
     creds = tmp_path / "folder-agent.json"
     with open_db(tmp_path) as conn:
-        ensure_sources(conn, "folder", ["Games"], creds)
+        ensure_sources(conn, "folder", [GOG1], creds)
         first = creds.read_text()
-        assert ensure_sources(conn, "folder", ["Games"], creds) == []
+        assert ensure_sources(conn, "folder", [GOG1], creds) == []
         assert creds.read_text() == first
-        assert ensure_sources(conn, "folder", ["Games", "TV Shows"], creds) == ["TV Shows"]
-        assert tokens(creds)["Games"] == json.loads(first)["sources"]["Games"]
+        assert ensure_sources(conn, "folder", [GOG1, GOG2], creds) == [GOG2[1]]
+        assert tokens(creds)[GOG1[1]] == json.loads(first)["sources"][GOG1[1]]
+        # A new name in the config renames the place's source; its id and token stay.
+        assert ensure_sources(conn, "folder", [("GOG", GOG1[1]), GOG2], creds) == []
+        assert conn.execute("SELECT label FROM sources WHERE root_path = ?", (GOG1[1],)).fetchone()[0] == "GOG"
         assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 2
 
 
 def test_ensure_sources_gives_a_lost_token_back_without_a_new_source(tmp_path):
     creds = tmp_path / "folder-agent.json"
     with open_db(tmp_path) as conn:
-        ensure_sources(conn, "folder", ["Games"], creds)
-        old = tokens(creds)["Games"]
+        ensure_sources(conn, "folder", [GOG1], creds)
+        old = tokens(creds)[GOG1[1]]
         creds.unlink()
-        assert ensure_sources(conn, "folder", ["Games"], creds) == ["Games"]
-        new = tokens(creds)["Games"]
+        assert ensure_sources(conn, "folder", [GOG1], creds) == [GOG1[1]]
+        new = tokens(creds)[GOG1[1]]
         count = conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
         old_hash = conn.execute("SELECT 1 FROM sources WHERE token_hash = ?",
                                 (hash_token(old["token"]),)).fetchone()
@@ -63,21 +71,22 @@ def test_ensure_sources_gives_a_lost_token_back_without_a_new_source(tmp_path):
 
 def test_ensure_sources_replaces_stale_or_broken_credentials(tmp_path):
     creds = tmp_path / "folder-agent.json"
-    for broken in ('{"sources": {"Games": {"source_id": 7, "token": "stale"}}}', "not json",
-                   '{"source_id": 1, "token": "x"}', '{"sources": {"Games": "x"}}'):
+    root = GOG1[1]
+    for broken in (json.dumps({"sources": {root: {"source_id": 1, "token": "stale"}}}), "not json",
+                   '{"source_id": 1, "token": "x"}', json.dumps({"sources": {root: "x"}})):
         creds.write_text(broken)
         with open_db(tmp_path) as conn:
-            assert ensure_sources(conn, "folder", ["Games"], creds) == ["Games"]
-        assert tokens(creds)["Games"]["token"] != "stale"
+            assert ensure_sources(conn, "folder", [GOG1], creds) == [root]
+        assert tokens(creds)[root]["token"] != "stale"
         (tmp_path / "hoard.sqlite3").unlink()
 
 
-def test_a_source_dropped_from_the_config_stays_but_loses_its_token(tmp_path):
+def test_a_place_dropped_from_the_config_stays_but_loses_its_token(tmp_path):
     creds = tmp_path / "folder-agent.json"
     with open_db(tmp_path) as conn:
-        ensure_sources(conn, "folder", ["Games", "Old"], creds)
-        assert ensure_sources(conn, "folder", ["Games"], creds) == []
-        assert set(tokens(creds)) == {"Games"}
+        ensure_sources(conn, "folder", [GOG1, GOG2], creds)
+        assert ensure_sources(conn, "folder", [GOG1], creds) == []
+        assert set(tokens(creds)) == {GOG1[1]}
         assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 2
 
 
@@ -109,14 +118,13 @@ name = "Movies"
 path = "/m"
 layout = "movies"
 [[library]]
-name = "Movies (Unsorted)"
+name = "Movies"
 path = "/u"
 layout = "movies"
-source = "Movies"
 """
 
 
-def test_the_command_line_reads_the_sources_from_the_agent_config(tmp_path, monkeypatch, capsys):
+def test_the_command_line_reads_the_places_from_the_agent_config(tmp_path, monkeypatch, capsys):
     from hoard import admin
 
     config = tmp_path / "folder-agent.toml"
@@ -125,10 +133,10 @@ def test_the_command_line_reads_the_sources_from_the_agent_config(tmp_path, monk
     base = ["admin", "--db", str(tmp_path / "hoard.sqlite3")]
     monkeypatch.setattr("sys.argv", [*base, "ensure-sources", "--config", str(config), "--credentials", str(creds)])
     admin.main()
-    assert "New tokens for: Games, Movies." in capsys.readouterr().out
-    assert set(tokens(creds)) == {"Games", "Movies"}
+    assert "New tokens for: /x, /m, /u." in capsys.readouterr().out
+    assert set(tokens(creds)) == {"/x", "/m", "/u"}
     admin.main()
-    assert "up to date (2 sources)" in capsys.readouterr().out
+    assert "up to date (3 sources)" in capsys.readouterr().out
     monkeypatch.setattr("sys.argv", [*base, "delete-source", "--id", "1"])
     admin.main()
     assert "Deleted source 1 (Games) and its 0 items." in capsys.readouterr().out

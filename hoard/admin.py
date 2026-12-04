@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from modules.sources import library_sources
+from modules.sources import library_places
 
 from . import db, notify
 from .auth import hash_token, new_token
@@ -22,9 +22,9 @@ python -m hoard.admin test-notify
 python -m hoard.admin ensure-sources --config /config/folder-agent.toml --credentials /data/folder-agent.json
 python -m hoard.admin delete-source --id 1
 
-The token is printed once; only its hash is stored. ensure-sources is for container start-up: it reads the
-sources the folder agent's [[library]] blocks report to and makes each one a source of kind folder, writing
-the tokens to the credentials file when one is missing or no longer matches the database (after a wipe).
+The token is printed once; only its hash is stored. ensure-sources is for container start-up: it makes every
+[[library]] block of the folder agent's config a source of kind folder (named after the library, found by its
+path), writing the tokens to the credentials file when one is missing or no longer matches the database.
 delete-source removes a source with its items, versions and events (catalog matches and review choices stay).
 """
 
@@ -74,32 +74,38 @@ def _saved_sources(credentials: Path) -> dict[str, Any]:
     return saved if isinstance(saved, dict) else {}
 
 
-def ensure_sources(conn: sqlite3.Connection, kind: str, labels: list[str], credentials: Path) -> list[str]:
-    """Make sure each label has a source and the credentials file a working token for it; return the labels fixed.
+def ensure_sources(conn: sqlite3.Connection, kind: str, places: list[tuple[str, str]],
+                   credentials: Path) -> list[str]:
+    """Make sure each (library name, path) has a source and the file a working token; return the paths fixed.
 
-    A source with the same kind and label whose token was lost keeps its id and items and only gets a new token.
-    Sources no longer named are left alone (delete-source removes one); their tokens leave the file.
+    A source is found by its kind and path (root_path): it keeps its id and items when its token was lost, and takes
+    a new library name from the config. Places no longer in the config are left alone (delete-source removes one);
+    their tokens leave the file.
     """
     saved = _saved_sources(credentials)
     tokens: dict[str, dict[str, Any]] = {}
     fixed = []
-    for label in labels:
-        entry = saved.get(label)
-        if isinstance(entry, dict) and isinstance(entry.get("token"), str) and conn.execute(
-                "SELECT 1 FROM sources WHERE id = ? AND kind = ? AND label = ? AND token_hash = ?",
-                (entry.get("source_id"), kind, label, hash_token(entry["token"]))).fetchone():
-            tokens[label] = entry
+    for label, root in places:
+        row = conn.execute("SELECT id, label FROM sources WHERE kind = ? AND root_path = ? ORDER BY id",
+                           (kind, root)).fetchone()
+        if row is not None and row["label"] != label:
+            with conn:
+                conn.execute("UPDATE sources SET label = ? WHERE id = ?", (label, row["id"]))
+        entry = saved.get(root)
+        if (row is not None and isinstance(entry, dict) and entry.get("source_id") == row["id"]
+                and isinstance(entry.get("token"), str) and conn.execute(
+                    "SELECT 1 FROM sources WHERE id = ? AND token_hash = ?",
+                    (row["id"], hash_token(entry["token"]))).fetchone()):
+            tokens[root] = entry
             continue
-        existing = conn.execute("SELECT id FROM sources WHERE kind = ? AND label = ? ORDER BY id",
-                                (kind, label)).fetchone()
-        if existing is None:
-            source_id, token = create_source(conn, kind, label)
+        if row is None:
+            source_id, token = create_source(conn, kind, label, root_path=root)
         else:
-            source_id, token = existing["id"], new_token()
+            source_id, token = row["id"], new_token()
             with conn:
                 conn.execute("UPDATE sources SET token_hash = ? WHERE id = ?", (hash_token(token), source_id))
-        tokens[label] = {"source_id": source_id, "token": token}
-        fixed.append(label)
+        tokens[root] = {"source_id": source_id, "token": token}
+        fixed.append(root)
     if fixed or set(saved) != set(tokens):
         write_credentials(credentials, tokens)
     return fixed
@@ -168,9 +174,9 @@ def main() -> None:
             print(f"Source {sid} created. Token (shown once, store it safely):\n{token}")
         elif args.cmd == "ensure-sources":
             with open(args.config, "rb") as f:
-                labels = library_sources(tomllib.load(f))
-            fixed = ensure_sources(conn, "folder", labels, Path(args.credentials))
-            print(f"New tokens for: {', '.join(fixed)}." if fixed else f"Tokens are up to date ({len(labels)} sources).")
+                places = library_places(tomllib.load(f))
+            fixed = ensure_sources(conn, "folder", places, Path(args.credentials))
+            print(f"New tokens for: {', '.join(fixed)}." if fixed else f"Tokens are up to date ({len(places)} sources).")
         elif args.cmd == "delete-source":
             row = conn.execute("SELECT label FROM sources WHERE id = ?", (args.id,)).fetchone()
             if row is None:

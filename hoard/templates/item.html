@@ -24,7 +24,7 @@
     </p>
     {% endif %}
     <p class="meta">
-      {{ 'Sources' if sources|length > 1 else 'Source' }}: {{ sources|join(", ") }}
+      {{ 'Libraries' if sources|length > 1 else 'Library' }}: {{ sources|join(", ") }}
       {% if origins %}&middot; {{ cat.origin_label }}{{ 's' if origins|length > 1 }}: {{ origins|join(", ") }}{% endif %}
       {% if fields.collection %}&middot; Collection: {{ fields.collection }}{% endif %}
       {% if fields.seasons %}&middot; {{ fields.seasons|plural('season') }}, {{ fields.episodes|plural('episode') }}{% endif %}

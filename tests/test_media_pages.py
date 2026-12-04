@@ -62,7 +62,7 @@ def test_movies_with_the_same_id_are_one_and_the_same_name_with_another_id_is_no
     page = web.get("/movies?view=grid").text
     assert titles(page) == ["8 Mile (2002)", "Dune (1984)", "Dune (2021)"]
     assert "3 movies &middot; 4 folders" in page
-    assert '<option value="year"' in page and "<label>Library" in page
+    assert '<option value="year"' in page and "<label>Folder" in page
     # The release year comes from the folder name.
     assert titles(web.get("/movies?view=grid&sort=year").text) == ["Dune (2021)", "8 Mile (2002)", "Dune (1984)"]
     assert titles(web.get("/movies?view=grid&sub=Sorted").text) == ["8 Mile (2002)"]

@@ -1,12 +1,11 @@
-"""Which source a folder agent library reports to; shared by the agent and the server's ensure-sources."""
+"""The places a folder agent config scans: one per [[library]] block, shared by the agent and ensure-sources.
+
+A library (what a tab shows) may be spread over several places, written as blocks with the same name; each place is
+its own source on the server, with its own token and snapshot, found by its path.
+"""
 from typing import Any
 
 
-def source_label(name: str, source: str | None = None) -> str:
-    """Return the source a library reports to: its `source` setting, else its own name."""
-    return (source or "").strip() or name
-
-
-def library_sources(cfg: dict[str, Any]) -> list[str]:
-    """Return the sources the config's [[library]] blocks report to, each once, in config order."""
-    return list(dict.fromkeys(source_label(str(lib["name"]), lib.get("source")) for lib in cfg.get("library", [])))
+def library_places(cfg: dict[str, Any]) -> list[tuple[str, str]]:
+    """Return (library name, path) of every [[library]] block, in config order."""
+    return [(str(lib["name"]), str(lib["path"])) for lib in cfg.get("library", [])]

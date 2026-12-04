@@ -591,4 +591,4 @@ def test_igdbs_title_shows_when_the_folder_has_another_of_its_names(site):
     page = web.get(f"/games/{item}").text
     assert "2005 · RPG · IGDB: “Resident Evil 4” · <a" in page
     # The catalog row comes before the source line.
-    assert page.index('class="meta catalog"') < page.index("Source: Local")
+    assert page.index('class="meta catalog"') < page.index("Library: Local")

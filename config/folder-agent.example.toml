@@ -31,12 +31,10 @@ source_id = 1
 # fix = "ignore"
 
 # ---- 4. Libraries ---------------------------------------------------------------------------------
-# Each library reports to a source: its own tab on the category pages, its own token and snapshot, so a share
-# that is down only holds up its own source. That is the library's name unless `source` names another one;
-# libraries with the same `source` are one source (two movie folders as "Movies", or GOG games spread over two
-# disks: names "Games (GOG) 1" and "Games (GOG) 2", both source = "Games (GOG)"). Names must differ, as they are
-# part of each game's key. A new source needs a restart
-# of the server (docker compose restart hoard), which makes its token.
+# Each library is a tab on the category pages. A library spread over several places (two disks, two shares) is
+# written as one block per place with the same name; the blocks may differ in their other settings (subcategory).
+# Each block is scanned and sent on its own, so a share that is down only freezes its own block. The server makes
+# a token per block on start (found by its path): after adding a block, run docker compose restart hoard.
 # <game>/@Origin/<entry>. The sub-category comes from the @ folder name (P2P, GitHub, ...).
 # @Patch becomes patch versions, @Update update versions, @Xtra extra versions and so on.
 [[library]]
@@ -76,10 +74,9 @@ subcategory = "Scene"
 # layout = "shows"
 # subcategory = "Sorted"
 #
-# A second TV folder in the same source (one "TV Shows" tab):
+# A second place of the same library (one "TV Shows" tab; the subcategory tells them apart):
 # [[library]]
-# name = "TV Shows (Unsorted)"
+# name = "TV Shows"
 # path = "/srv/Media/TV Shows (Unsorted)"
 # layout = "shows"
 # subcategory = "Unsorted"
-# source = "TV Shows"

@@ -103,7 +103,7 @@ def test_sort_by_updated_uses_the_newest_version_of_any_copy(site):
 def test_game_page_shows_every_copy_with_sub_headings(site):
     client, _conn, ids, _sid = site
     page = client.get(f"/games/{ids['scene']}").text
-    assert "Sources: Local, Store" in page and "3 folders" in page
+    assert "Libraries: Local, Store" in page and "3 folders" in page
     assert "Origins: GOG, Scene, Steam" in page
     # The "Game" section holds GOG, Scene and the store entry: one sub-heading each.
     section = page[page.index("<h2>Game</h2>"):page.index("<h2>Updates</h2>")]
