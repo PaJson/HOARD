@@ -112,6 +112,39 @@ def test_a_new_movie_and_a_new_episode_are_events(site):
     scan()
     page = web.get("/updates").text
     assert "New movie" in page and "Alien (1979)" in page
-    assert "Season 02 (1987-1988) · 2 episodes" in page
+    assert "New episodes" in page and "Season 2 · 2 episodes, 1 new" in page
+    assert "New version" not in page
     events = web.get("/updates").text
     assert re.search(r'href="/movies/\d+"', events)
+
+
+def test_a_new_season_is_news_and_a_renamed_season_folder_is_not(site):
+    web, *_, scan, media = site
+    make(media, "TV/ALF {tvdb-78020}/Season 03 (1988-1989)/ALF - s03e01.mkv")
+    make(media, "TV/ALF {tvdb-78020}/Season 03 (1988-1989)/ALF - s03e02.mkv")
+    (media / "TV/ALF {tvdb-78020}/Season 02 (1987-1988)").rename(media / "TV/ALF {tvdb-78020}/Season 02 (1987)")
+    scan()
+    page = web.get("/updates").text
+    assert "New season" in page and "Season 3 · 2 episodes" in page
+    assert "Season 2" not in page and "New episodes" not in page and "New version" not in page
+
+
+def test_specials_and_a_season_that_had_no_videos_yet(site):
+    web, *_, scan, media = site
+    make(media, "TV/ALF {tvdb-78020}/Specials/ALF - s00e01.mkv")
+    make(media, "TV/ALF {tvdb-78020}/Season 01 (1986-1987)/ALF - s01e02.mkv")
+    scan()
+    page = web.get("/updates").text
+    assert "Specials · 1 episode" in page and "Season 1 · 2 episodes, 1 new" in page
+
+
+def test_the_first_scan_with_episode_counts_is_only_their_baseline(site):
+    web, conn, items, scan, media = site
+    conn.execute("UPDATE items SET fields = '{}' WHERE id = ?", (items["ALF"],))
+    conn.commit()
+    make(media, "TV/ALF {tvdb-78020}/Season 02 (1987-1988)/ALF - s02e02.mkv")
+    scan()
+    assert "ALF" not in web.get("/updates").text
+    make(media, "TV/ALF {tvdb-78020}/Season 02 (1987-1988)/ALF - s02e03.mkv")
+    scan()
+    assert "Season 2 · 3 episodes, 1 new" in web.get("/updates").text

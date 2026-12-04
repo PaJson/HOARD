@@ -93,14 +93,14 @@ def test_notify() -> int:
     if found is None:
         print("Notifications are off: set HOARD_NTFY_URL and HOARD_NTFY_TOPIC.")
         return 1
-    ntfy, minimal, page = found
+    ntfy, page = found.ntfy, found.page
     try:
         ntfy.send("HOARD: test", "Notifications from HOARD reach this topic.",
                   f"{page}/updates" if page else None)
     except notify.NotifyError as e:
         print(f"Not sent: {e}")
         return 1
-    print(f"Sent to {ntfy.url} (topic not shown){', counts only' if minimal else ''}.")
+    print(f"Sent to {ntfy.url} (topic not shown){', counts only' if found.minimal else ''}.")
     return 0
 
 

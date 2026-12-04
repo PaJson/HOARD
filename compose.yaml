@@ -29,6 +29,7 @@ services:
       HOARD_NTFY_TOPIC: ${HOARD_NTFY_TOPIC:-}
       HOARD_NTFY_TOKEN: ${HOARD_NTFY_TOKEN:-}
       HOARD_NTFY_MINIMAL: ${HOARD_NTFY_MINIMAL:-}
+      HOARD_NTFY_SKIP: ${HOARD_NTFY_SKIP:-}
       # HOARD's own address as the phone reaches it, so a tap on a notification opens the Updates page.
       HOARD_URL: ${HOARD_URL:-}
     ports:

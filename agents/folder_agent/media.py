@@ -96,10 +96,12 @@ def scan_movies(lib: "scanner.Library") -> list[dict[str, Any]]:
 def _show(lib: "scanner.Library", folder: os.DirEntry[str]) -> dict[str, Any] | None:
     """Build the item of one show: every season (and Specials) is a version, other folders are extras.
 
-    A season's label carries its episode count, so a new episode shows up as a new version on the Updates page.
+    `fields.season_episodes` counts the episodes per season number ("0" is Specials); the server compares it with the
+    last scan to tell a new season from new episodes, so renaming a season folder is no news.
     """
     title, ids = ids_of(folder.name)
     versions, seasons, episodes, first_year = [], 0, 0, None
+    per_season: dict[str, int] = {}
     heading = lib.subcategory or lib.name
     for entry in scanner._listdir(folder.path):
         if entry.is_dir():
@@ -108,6 +110,8 @@ def _show(lib: "scanner.Library", folder: os.DirEntry[str]) -> dict[str, Any] | 
                 count = sum(1 for root, _d, files in os.walk(entry.path) for f in files if is_video(f))
                 label = f"{entry.name} · {count} episode{'' if count == 1 else 's'}"
                 version = scanner._version(label, entry.path, "main", heading)
+                number = str(int(season.group(1))) if season else "0"
+                per_season[number] = per_season.get(number, 0) + count
                 if season:
                     seasons += 1
                     episodes += count
@@ -125,7 +129,8 @@ def _show(lib: "scanner.Library", folder: os.DirEntry[str]) -> dict[str, Any] | 
         return None
     return {"key": f"folder:{lib.name}/{folder.name}", "category": lib.category, "subcategory": lib.subcategory,
             "title": title, "external_ids": ids, "versions": versions,
-            "fields": {"year": year_of(title) or first_year, "seasons": seasons, "episodes": episodes}}
+            "fields": {"year": year_of(title) or first_year, "seasons": seasons, "episodes": episodes,
+                       "season_episodes": per_season}}
 
 
 def scan_shows(lib: "scanner.Library") -> list[dict[str, Any]]:

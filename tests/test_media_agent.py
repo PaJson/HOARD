@@ -73,7 +73,8 @@ def test_a_show_has_a_version_per_season_and_extras(tmp_path):
     (item,) = scan_library(lib)
 
     assert (item["category"], item["title"], item["external_ids"]) == ("tv", "ALF", {"tvdb": "78020"})
-    assert item["fields"] == {"year": 1986, "seasons": 2, "episodes": 3}
+    assert item["fields"] == {"year": 1986, "seasons": 2, "episodes": 3,
+                              "season_episodes": {"1": 2, "2": 1, "0": 1}}
     got = {v["label"]: (v["role"], v["file_count"]) for v in item["versions"]}
     assert got == {"Season 01 (1986-1987) · 2 episodes": ("main", 3), "Season 02 (1987-1988) · 1 episode": ("main", 1),
                    "Specials · 1 episode": ("main", 1), "Subs": ("extra", 1)}

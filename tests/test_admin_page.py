@@ -10,7 +10,7 @@ from hoard.notify import NotifyError, Ntfy
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     for name in ("HOARD_NTFY_URL", "HOARD_NTFY_TOPIC", "HOARD_NTFY_TOKEN", "HOARD_NTFY_MINIMAL", "HOARD_URL",
-                 "IGDB_CLIENT_ID", "IGDB_CLIENT_SECRET"):
+                 "HOARD_NTFY_SKIP", "IGDB_CLIENT_ID", "IGDB_CLIENT_SECRET"):
         monkeypatch.delenv(name, raising=False)
     path = str(tmp_path / "t.sqlite3")
     app = create_app(path)
@@ -54,6 +54,16 @@ def test_admin_page_shows_the_topic_but_never_the_token(env, monkeypatch):
     page = env["client"].get("/admin").text
     assert "hoard-abc" in page and "access token" in page and "public" in page
     assert "tk_verysecret" not in page
+    assert "Patch, Crack, Extra, Document, Requirement, Installer" in page
+
+
+def test_admin_page_shows_what_is_not_sent(env, monkeypatch):
+    monkeypatch.setenv("HOARD_NTFY_URL", "https://ntfy.sh")
+    monkeypatch.setenv("HOARD_NTFY_TOPIC", "hoard-abc")
+    monkeypatch.setenv("HOARD_NTFY_SKIP", "none")
+    assert "nothing: every kind of news is sent" in env["client"].get("/admin").text
+    monkeypatch.setenv("HOARD_NTFY_SKIP", "episode, pacth")
+    assert "New episodes, pacth" in env["client"].get("/admin").text
 
 
 def test_test_button_reports_the_outcome(env, monkeypatch):
@@ -67,7 +77,7 @@ def test_test_button_reports_the_outcome(env, monkeypatch):
         def send(self, title, message, click=None):
             sent.append(title)
 
-    monkeypatch.setattr(notify, "settings", lambda: (Fake("https://ntfy.sh", "t", "tk_x"), False, None))
+    monkeypatch.setattr(notify, "settings", lambda: notify.Settings(Fake("https://ntfy.sh", "t", "tk_x"), False, None))
     env["client"].post("/admin/test-notify")
     assert sent == ["HOARD: test"] and "Test message sent." in env["client"].get("/admin").text
 
@@ -75,6 +85,6 @@ def test_test_button_reports_the_outcome(env, monkeypatch):
         def send(self, title, message, click=None):
             raise NotifyError("ntfy at https://ntfy.sh answered HTTP 403")
 
-    monkeypatch.setattr(notify, "settings", lambda: (Broken("https://ntfy.sh", "t", "tk_x"), False, None))
+    monkeypatch.setattr(notify, "settings", lambda: notify.Settings(Broken("https://ntfy.sh", "t", "tk_x"), False, None))
     page = env["client"].post("/admin/test-notify").text
     assert "answered HTTP 403" in page and "tk_x" not in page

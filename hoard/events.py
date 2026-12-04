@@ -27,7 +27,9 @@ NOTIFY_TYPES = ("new_item", "new_version")
 PAGE = 200
 # What a version's role is called on the Updates page.
 ROLE_NAMES = {"main": "New version", "update": "Update", "patch": "Patch", "dlc": "DLC", "crack": "Crack",
-              "extra": "Extra", "doc": "Document", "requirement": "Requirement", "installer": "Installer"}
+              "extra": "Extra", "doc": "Document", "requirement": "Requirement", "installer": "Installer",
+              # A show's seasons, told apart by the episode counts (snapshot.SEASON_EPISODES), not by a role.
+              "season": "New season", "episode": "New episodes"}
 
 
 class Change(NamedTuple):
