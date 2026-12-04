@@ -150,7 +150,7 @@ def check_lookup(web, conn, app, libs):
     assert grid.count('src="/covers/tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg"') == 1  # both copies are one movie
     assert '<option value="Drama"' in grid
     page = web.get(f"/movies/{items['8 Mile (2002)']}").text
-    assert "A rapper from Detroit." in page and "Drama, Music" in page and "not endorsed or certified by TMDB" in page
+    assert "A rapper from Detroit." in page and "Drama, Music" in page and "otherwise approved by TMDB" in page and "/static/tmdb.svg?v=" in page
     assert "TMDB: not found under this id" in web.get(f"/movies/{items['Gone (2001)']}").text
     assert "An alien lives with a family." in web.get(f"/tv/{items['ALF']}").text
     assert web.get("/covers/tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg").content.startswith(b"poster")

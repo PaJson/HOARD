@@ -40,6 +40,11 @@ def test_admin_page_shows_sources_clients_and_counts(env):
     assert "IGDB_CLIENT_ID" in page  # the lookup is off in tests
     assert "Off. Set HOARD_NTFY_URL" in page and "disabled" in page
     assert 'href="/admin"' in env["client"].get("/games").text
+    # TMDB's logo and notice on Admin; game pages do not use TMDB, so they carry neither.
+    assert "/static/tmdb.svg?v=" in page and "otherwise approved by TMDB" in page
+    assert "tmdb.svg" not in env["client"].get("/games").text
+    logo = env["client"].get("/static/tmdb.svg")
+    assert logo.status_code == 200 and logo.headers["content-type"].startswith("image/svg+xml")
 
 
 def test_admin_page_shows_the_topic_but_never_the_token(env, monkeypatch):

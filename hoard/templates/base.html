@@ -34,7 +34,7 @@
   </main>
   <footer>
     {{ app_info.APP_NAME }} v{{ app_info.__version__ }} &middot; {{ app_info.APP_TAGLINE }}
-    {% if cat is defined and cat.lookup == 'tmdb' %}<br>Movie and show data and posters from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.{% endif %}
+    {% if cat is defined and cat.lookup == 'tmdb' %}{% include '_tmdb.html' %}{% endif %}
   </footer>
   {% endblock %}
 </body>

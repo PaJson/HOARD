@@ -57,7 +57,7 @@ def admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTM
         "sources": sources(conn),
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
         "lookup": enrich.counts(conn), "igdb": credentials() is not None,
-        "tmdb": tmdb.token() is not None, "tmdb_notice": tmdb.ATTRIBUTION,
+        "tmdb": tmdb.token() is not None,
         "media": {"Movies": enrich.counts(conn, "movies"), "TV shows": enrich.counts(conn, "tv")},
         "cached": conn.execute("SELECT COUNT(*) FROM api_cache").fetchone()[0],
         "covers": sum(1 for _ in covers.glob("*.jpg")) if covers.is_dir() else 0,

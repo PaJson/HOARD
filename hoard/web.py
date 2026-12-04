@@ -20,6 +20,7 @@ from . import db, enrich, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
 from .deps import get_conn
 from .grouping import GameKey, copy_ids, copy_key, game_keys
+from .tmdb import ATTRIBUTION as TMDB_NOTICE
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -87,7 +88,7 @@ def nav_categories(request: Request) -> list[Category]:
 templates.env.filters["filesize"] = filesize
 templates.env.filters["plural"] = plural
 templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url,
-                             review_count=review_count, nav_categories=nav_categories)
+                             review_count=review_count, nav_categories=nav_categories, tmdb_notice=TMDB_NOTICE)
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
