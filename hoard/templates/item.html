@@ -14,15 +14,6 @@
   </div>
   <div>
     <h1>{{ item.title }}</h1>
-    <p class="meta">
-      {{ 'Sources' if sources|length > 1 else 'Source' }}: {{ sources|join(", ") }}
-      {% if origins %}&middot; {{ cat.origin_label }}{{ 's' if origins|length > 1 }}: {{ origins|join(", ") }}{% endif %}
-      {% if fields.collection %}&middot; Collection: {{ fields.collection }}{% endif %}
-      {% if fields.seasons %}&middot; {{ fields.seasons|plural('season') }}, {{ fields.episodes|plural('episode') }}{% endif %}
-      {% if folders > 1 %}&middot; {{ folders }} folders{% endif %}
-      {% if added %}&middot; Added: {{ added }}{% endif %}
-      {% if updated %}&middot; Updated: {{ updated }}{% endif %}
-    </p>
     {% if catalog %}
     <p class="meta catalog">
       {%- for p in catalog %}{{ ' · ' if not loop.first }}
@@ -32,6 +23,15 @@
       {%- endfor -%}
     </p>
     {% endif %}
+    <p class="meta">
+      {{ 'Sources' if sources|length > 1 else 'Source' }}: {{ sources|join(", ") }}
+      {% if origins %}&middot; {{ cat.origin_label }}{{ 's' if origins|length > 1 }}: {{ origins|join(", ") }}{% endif %}
+      {% if fields.collection %}&middot; Collection: {{ fields.collection }}{% endif %}
+      {% if fields.seasons %}&middot; {{ fields.seasons|plural('season') }}, {{ fields.episodes|plural('episode') }}{% endif %}
+      {% if folders > 1 %}&middot; {{ folders }} folders{% endif %}
+      {% if added %}&middot; Added: {{ added }}{% endif %}
+      {% if updated %}&middot; Updated: {{ updated }}{% endif %}
+    </p>
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if description %}<p>{{ description }}</p>{% endif %}
     {% if links %}
