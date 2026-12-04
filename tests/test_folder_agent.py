@@ -155,8 +155,10 @@ def test_read_credentials_prefers_the_file_then_the_environment(tmp_path, monkey
     from agents.folder_agent.__main__ import read_credentials
 
     creds = tmp_path / "c.json"
-    creds.write_text(json.dumps({"source_id": 3, "token": "abc"}))
-    assert read_credentials(str(creds), {"source_id": 1}) == (3, "abc")
+    creds.write_text(json.dumps({"sources": {"Games": {"source_id": 3, "token": "abc"}}}))
+    assert read_credentials(str(creds), {"source_id": 1}, "Games") == (3, "abc")
+    with pytest.raises(RuntimeError, match="restart the server"):
+        read_credentials(str(creds), {"source_id": 1}, "Movies")
 
     monkeypatch.setenv("HOARD_AGENT_TOKEN", "env-token")
     assert read_credentials(None, {"source_id": 1}) == (1, "env-token")
@@ -174,26 +176,31 @@ def test_run_once_sends_the_snapshot_with_the_credentials(tmp_path, monkeypatch)
 
     from agents.folder_agent.__main__ import run_once
 
-    make(tmp_path, "Game A/@P2P/Game.A-GROUP/setup.exe", 100)
+    make(tmp_path, "games/Game A/@P2P/Game.A-GROUP/setup.exe", 100)
+    make(tmp_path, "gog/Game B/@GOG/setup.exe", 100)
     creds = tmp_path / "c.json"
-    creds.write_text(json.dumps({"source_id": 5, "token": "tok"}))
-    sent = {}
+    creds.write_text(json.dumps({"sources": {"Games": {"source_id": 5, "token": "tok"},
+                                             "GOG": {"source_id": 6, "token": "tok6"}}}))
+    sent = []
 
     class Reply:
         ok, status_code, text = True, 200, "{}"
 
     def fake_put(url, json, headers, timeout):
-        sent.update(url=url, headers=headers, items=len(json["items"]))
+        sent.append({"url": url, "headers": headers, "items": [i["title"] for i in json["items"]]})
         return Reply()
 
     monkeypatch.setattr(requests, "put", fake_put)
     monkeypatch.setenv("HOARD_SERVER_URL", "http://hoard:8000/")
     args = argparse.Namespace(dry_run=False, json=False, credentials=str(creds))
-    libs = [Library("Games", str(tmp_path), layout="at-folders")]
+    libs = [Library("Games", str(tmp_path / "games"), layout="at-folders"),
+            Library("Games (GOG)", str(tmp_path / "gog"), source="GOG")]
 
     assert run_once({"server_url": "http://ignored"}, libs, args) is True
-    assert sent == {"url": "http://hoard:8000/api/v1/sources/5/snapshot",
-                    "headers": {"Authorization": "Bearer tok"}, "items": 1}
+    assert sent == [{"url": "http://hoard:8000/api/v1/sources/5/snapshot",
+                     "headers": {"Authorization": "Bearer tok"}, "items": ["Game A"]},
+                    {"url": "http://hoard:8000/api/v1/sources/6/snapshot",
+                     "headers": {"Authorization": "Bearer tok6"}, "items": ["Game B"]}]
 
 
 def test_run_once_reports_a_failed_round_when_the_server_is_unreachable(tmp_path, monkeypatch):
@@ -281,8 +288,8 @@ def test_a_hanging_share_fails_the_scan_and_later_rounds_wait_for_it(tmp_path, m
             scanner.watched_snapshot(libs, stall_seconds=0.3)
     finally:
         release.set()
-    stuck = scanner._stuck
-    assert stuck is not None
+    stuck, path = scanner._stuck[""]
+    assert "Slow" in path
     stuck.join(5)
     # Once the share answers again, scanning works as before.
     snapshot = scanner.watched_snapshot(libs, stall_seconds=5)
@@ -331,3 +338,44 @@ def test_the_loop_retries_a_failed_round_sooner_and_keeps_going(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         agent.run_forever({}, [], argparse.Namespace(every=360), sleep=sleep)
     assert waits == [300, 21600, 300]
+
+
+def test_a_hanging_library_fails_only_its_own_source(tmp_path, monkeypatch, capsys):
+    import argparse
+    import json
+
+    import requests
+
+    from agents.folder_agent import scanner
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "Games/Game A/@P2P/setup.exe")
+    make(tmp_path, "Slow/Game B/@P2P/setup.exe")
+    creds = tmp_path / "c.json"
+    creds.write_text(json.dumps({"sources": {"Games": {"source_id": 1, "token": "a"},
+                                             "Slow": {"source_id": 2, "token": "b"}}}))
+    sent = []
+
+    class Reply:
+        ok, status_code, text = True, 200, "{}"
+
+    def fake_put(url, **kwargs):
+        sent.append(url)
+        return Reply()
+
+    monkeypatch.setattr(requests, "put", fake_put)
+    args = argparse.Namespace(dry_run=False, json=False, credentials=str(creds))
+    libs = [Library("Slow", str(tmp_path / "Slow")), Library("Games", str(tmp_path / "Games"))]
+    release = _hang_on(monkeypatch, "Slow")
+    try:
+        cfg = {"server_url": "http://x", "stall_seconds": 0.3}
+        assert run_once(cfg, libs, args) is False
+        assert sent == ["http://x/api/v1/sources/1/snapshot"]
+        assert "[Slow] Scan failed, nothing sent: No answer" in capsys.readouterr().err
+        # While Slow's read is stuck, its next round fails at once and Games still goes out.
+        assert run_once(cfg, libs, args) is False
+        assert sent == ["http://x/api/v1/sources/1/snapshot"] * 2
+        assert "[Slow] Scan failed, nothing sent: The previous scan is still stuck" in capsys.readouterr().err
+    finally:
+        release.set()
+        scanner._stuck.pop("Slow")[0].join(5)
