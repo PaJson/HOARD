@@ -21,7 +21,8 @@ POSTER_URL = "https://image.tmdb.org/t/p/w342/{}.jpg"
 COVER_ID = re.compile(r"^tmdb-([A-Za-z0-9]{1,64})$")
 # TMDB's docs speak of about 40 requests per second; one at a time with a short pause stays well below.
 MIN_INTERVAL = 0.1
-ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+# The notice TMDB's API terms (section 3, Attribution) ask for, word for word, next to their logo (static/tmdb.svg).
+ATTRIBUTION = "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
 # The id systems /find accepts that a folder can carry, and what TMDB calls them there.
 FIND_SOURCES = {"imdb": "imdb_id", "tvdb": "tvdb_id"}
 

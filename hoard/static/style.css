@@ -70,6 +70,9 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 h1 { margin: 16px 0 12px; font-size: 24px; }
 h2 { font-size: 16px; margin: 24px 0 8px; }
 footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
+/* TMDB's logo stays smaller than the HOARD name in the top bar, as their terms ask. */
+.tmdb { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.tmdb img { display: block; height: 12px; width: auto; }
 
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
 .tabs a {
