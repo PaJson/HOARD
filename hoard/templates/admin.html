@@ -44,6 +44,13 @@
 <p class="warn">Off: put IGDB_CLIENT_ID and IGDB_CLIENT_SECRET in the server's .env and restart it.</p>
 {% endif %}
 
+<h2>Movies and shows (TMDB)</h2>
+<p>{% for cat, n in media.items() %}{{ cat }}: {{ n.matched }} matched &middot; {{ n.not_found }} not found{% if n.pending %} &middot; {{ n.pending }} waiting{% endif %}{{ '' if loop.last else ' / ' }}{% endfor %}</p>
+{% if not tmdb %}
+<p class="warn">Off: put TMDB_TOKEN (the API Read Access Token from themoviedb.org/settings/api) in the server's .env and restart it.</p>
+{% endif %}
+<p class="meta">{{ tmdb_notice }}</p>
+
 <h2>Updates</h2>
 <p>{{ events.total }} events &middot; <a href="/updates">{{ events.unread }} unread</a> &middot; {{ events.missing|plural('item') }} went missing</p>
 

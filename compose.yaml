@@ -22,6 +22,8 @@ services:
       # written here; the values stay in .env (chmod 600).
       IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
       IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+      # TMDB look-ups for movies and TV shows (posters, descriptions, genres), by the id in the folder name.
+      TMDB_TOKEN: ${TMDB_TOKEN:-}
       # Phone notifications through ntfy (see .env.example); off unless URL and topic are set.
       HOARD_NTFY_URL: ${HOARD_NTFY_URL:-}
       HOARD_NTFY_TOPIC: ${HOARD_NTFY_TOPIC:-}

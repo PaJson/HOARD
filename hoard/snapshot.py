@@ -23,9 +23,9 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                    now: datetime | None = None) -> SnapshotResult:
     """Replace one source's items, matched by key.
 
-    Runs in a single transaction, so a failure leaves the catalog untouched.
-    Items absent from the snapshot are marked missing and purged after 30 days. What changed since the source's
-    last snapshot is recorded as events; a source's first snapshot is only the baseline and records none.
+    One transaction, so a failure leaves the catalog untouched. Items absent from it are marked missing and purged
+    after 30 days. Changes since the last snapshot are events; a source's first snapshot is only the baseline, and
+    so are new items of a category the source never had (a movies library added to the folder agent).
     """
     now = now or datetime.now(UTC)
     stamp = utcnow_iso(now)
@@ -37,6 +37,7 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
         rows = {r["key"]: r for r in conn.execute(
             "SELECT id, key, category, title, missing_since FROM items WHERE source_id = ?", (source_id,))}
         existing = {k: r["id"] for k, r in rows.items()}
+        known_categories = {r["category"] for r in rows.values()}
         changes: list[events.Change] = []
         for item in snap.items:
             values = (
@@ -54,7 +55,8 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                 )
                 item_id = cur.lastrowid
                 added += 1
-                changes.append(events.Change("new_item", item_id, item.category, item.title))
+                if item.category in known_categories:
+                    changes.append(events.Change("new_item", item_id, item.category, item.title))
             else:
                 # A version is the same one when its role, heading and label are (a folder name, an installer).
                 before = {(r["role"], r["heading"], r["label"]) for r in conn.execute(

@@ -14,13 +14,15 @@
     <div class="top">
       <a class="brand" href="/">{{ app_info.APP_NAME }}</a>
       <nav>
-        <a href="/games" class="{{ 'active' if request.url.path.startswith('/games') }}">Games</a>
+        {% for c in nav_categories(request) %}
+        <a href="{{ c.url }}" class="{{ 'active' if request.url.path == c.url or request.url.path.startswith(c.url ~ '/') }}">{{ c.name }}</a>
+        {% endfor %}
         {% set waiting = review_count(request) %}
         <a href="/review" class="{{ 'active' if request.url.path.startswith('/review') }}"
            title="Games the catalog lookup was not sure about">Review{% if waiting %} <span class="count">{{ waiting }}</span>{% endif %}</a>
         {% set unread = bell_count(request) %}
         <a href="/updates" class="bell {{ 'active' if request.url.path.startswith('/updates') }}"
-           title="Updates: new games and new versions{% if unread %} ({{ unread }} unread){% endif %}" aria-label="Updates">
+           title="Updates: new games, movies and shows, and new versions{% if unread %} ({{ unread }} unread){% endif %}" aria-label="Updates">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>{% if unread %}<span class="count">{{ unread }}</span>{% endif %}</a>
         <a href="/admin" class="admin {{ 'active' if request.url.path.startswith('/admin') }}">Admin</a>
       </nav>
@@ -32,6 +34,7 @@
   </main>
   <footer>
     {{ app_info.APP_NAME }} v{{ app_info.__version__ }} &middot; {{ app_info.APP_TAGLINE }}
+    {% if cat is defined and cat.lookup == 'tmdb' %}<br>Movie and show data and posters from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.{% endif %}
   </footer>
   {% endblock %}
 </body>

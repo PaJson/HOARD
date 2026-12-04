@@ -4,9 +4,9 @@
 <h1>What are you looking for?</h1>
 <div class="tiles">
   {% for c in categories %}
-  <a class="tile" href="{{ c.url }}">
-    <span class="tile-name">{{ c.name }}</span>
-    <span class="tile-count">{{ c.games|plural('game') }} &middot; {{ c.folders|plural('folder') }}</span>
+  <a class="tile" href="{{ c.cat.url }}">
+    <span class="tile-name">{{ c.cat.name }}</span>
+    <span class="tile-count">{{ c.entries|plural(c.cat.noun) }} &middot; {{ c.folders|plural('folder') }}</span>
   </a>
   {% endfor %}
 </div>

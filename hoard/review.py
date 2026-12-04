@@ -19,6 +19,7 @@ from . import db, enrich
 from .deps import get_conn
 from .igdb import IMAGE_ID, credentials
 from .matching import decide, search_term
+from .tmdb import COVER_ID
 from .web import templates
 
 router = APIRouter()
@@ -86,7 +87,8 @@ def review(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HT
     items = first_items(conn)
     contents = folder_contents(conn)
     # Only works whose game still exists; a title that left every library keeps its work but is not listed.
-    rows = [w for w in conn.execute("SELECT * FROM works WHERE status IN ('review', 'not_found') AND confirmed = 0"
+    rows = [w for w in conn.execute("SELECT * FROM works WHERE category = 'games' AND status IN ('review', 'not_found')"
+                                    " AND confirmed = 0"
                                     " ORDER BY folder_title COLLATE NOCASE") if w["group_key"] in items]
     return templates.TemplateResponse(request, "review.html", {
         "unsure": [card(w, items, contents) for w in rows if w["status"] == "review"],
@@ -169,7 +171,7 @@ def cover(request: Request, image_id: str, conn: sqlite3.Connection = Depends(ge
 
     Only covers named by a work (its own or a candidate's) are fetched, so this is no open proxy.
     """
-    if not IMAGE_ID.match(image_id):
+    if not (IMAGE_ID.match(image_id) or COVER_ID.match(image_id)):
         raise HTTPException(404, "Not found")
     covers: Path = request.app.state.covers
     path = covers / f"{image_id}.jpg"

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Games &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block title %}{{ cat.name }} &middot; {{ app_info.APP_NAME }}{% endblock %}
 {# A column header of the list: sorts by that column, and reverses the order when it is the active one. #}
 {% macro th(key, label, cls='') %}
 {% set l = sort_link(key) %}
@@ -11,7 +11,7 @@
 {% endmacro %}
 {% block body_class %}browse{% endblock %}
 {% block page %}
-{# The header and the toolbar stay put; the games scroll in their own panel, with the A-Z bar beside the scrollbar. #}
+{# The header and the toolbar stay put; the entries scroll in their own panel, with the A-Z bar beside the scrollbar. #}
 <div class="chrome"><div class="chrome-in">
   <nav class="tabs">
     <a href="{{ link(source=none, sub=none) }}"
@@ -22,10 +22,10 @@
     {% endfor %}
   </nav>
 
-  <form class="toolbar" method="get" action="/games">
+  <form class="toolbar" method="get" action="{{ cat.url }}">
     {% if source is not none %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
     <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
-    <label>Origin
+    <label>{{ cat.origin_label }}
       <select name="sub">
         <option value="">Any</option>
         {% for s in subs %}<option value="{{ s }}" {{ 'selected' if sub == s }}>{{ s }}</option>{% endfor %}
@@ -50,15 +50,15 @@
     {% endif %}
     <label>Sort
       <select name="sort">
-        {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ label }}</option>{% endfor %}
+        {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ cat.origin_label if key == 'origin' else label }}</option>{% endfor %}
       </select>
       <a class="reverse" href="{{ link(dir='asc' if order == 'desc' else 'desc') }}" title="Reverse the order">{{ '\u25b2' if order == 'asc' else '\u25bc' }}</a>
     </label>
     <span class="seg" aria-label="View">
       {% for v in views %}<a href="{{ link(view=v) }}" data-view="{{ v }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
     </span>
-    <span class="counts" title="A game found under the same name in several libraries is listed once; folders counts every copy.">
-      {{ n_games|plural('game') }} &middot; {{ n_folders|plural('folder') }}
+    <span class="counts" title="A {{ cat.noun }} found in several libraries is listed once; folders counts every copy.">
+      {{ n_games|plural(cat.noun) }} &middot; {{ n_folders|plural('folder') }}
     </span>
   </form>
 </div></div>
@@ -70,16 +70,16 @@
 <div class="games {{ view }}" id="games">
   <div class="lhead">
     {{ th('title', 'Title') }}
-    {{ th('origin', 'Origin', 'c-origin') }}
+    {{ th('origin', cat.origin_label, 'c-origin') }}
     {{ th('downloads', 'Downloads', 'num c-dl') }}
     {{ th('size', 'Size', 'num c-size') }}
     {{ th('added', 'Added', 'num') }}
     {{ th('updated', 'Updated', 'num c-upd') }}
   </div>
   {% for it in items %}
-  <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="/games/{{ it.id }}">
+  <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="{{ cat.url }}/{{ it.id }}">
     <div class="cover{{ ' no-game' if it.no_game }}"
-         {% if it.no_game %}title="No copy of the game itself, only the files listed"{% endif %}>
+         {% if it.no_game %}title="No copy of the {{ cat.noun }} itself, only the files listed"{% endif %}>
       {% if it.cover %}<img src="/covers/{{ it.cover }}.jpg" alt="" loading="lazy" decoding="async">{% else %}
       <span class="initial">{{ it.title[:1]|upper }}</span>{% endif %}
       {% if it.badges %}
@@ -100,7 +100,7 @@
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">No games found.</p>
+<p class="empty">No {{ cat.noun }}s found.</p>
 {% endif %}
 </div>
 {% if letters %}

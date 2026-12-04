@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from . import db
 from .auth import hash_token
+from .categories import CATEGORIES, item_url
 from .deps import get_conn
 from .review import form
 from .web import templates
@@ -65,7 +66,7 @@ def mark_read(conn: sqlite3.Connection, ids: list[int] | None = None, up_to: int
 
 def event_dict(row: sqlite3.Row) -> dict[str, Any]:
     """Describe one event as the API sends it."""
-    url = f"/games/{row['item_id']}" if row["item_id"] is not None and row["category"] == "games" else None
+    url = item_url(row["category"], row["item_id"])
     return {"id": row["id"], "type": row["type"], "category": row["category"], "title": row["title"],
             "version": row["version"], "role": row["role"], "item_id": row["item_id"], "url": url,
             "source": {"id": row["source_id"], "label": row["label"]}, "time": row["created_at"],
@@ -130,9 +131,10 @@ def post_read(body: ReadIn, _client: int = Depends(client_from_token),
 # --- The Updates page --------------------------------------------------------------------------------------------
 
 def label(row: sqlite3.Row) -> str:
-    """Return what an event is called on the page: New game, Update, DLC..."""
+    """Return what an event is called on the page: New game, New movie, Update, DLC..."""
     if row["type"] == "new_item":
-        return "New game" if row["category"] == "games" else "New"
+        cat = CATEGORIES.get(row["category"])
+        return f"New {cat.noun}" if cat else "New"
     return ROLE_NAMES.get(row["role"] or "", "New version")
 
 
@@ -157,7 +159,7 @@ def updates(request: Request, before: int | None = None,
         days.setdefault(day(r["created_at"]), []).append({
             "id": r["id"], "label": label(r), "type": r["type"], "role": r["role"], "title": r["title"],
             "version": r["version"], "source": r["label"], "read": bool(r["read"]),
-            "url": f"/games/{r['item_id']}" if r["live"] and r["category"] == "games" else None})
+            "url": item_url(r["category"], r["item_id"]) if r["live"] else None})
     return templates.TemplateResponse(request, "updates.html", {
         "days": days, "unread": unread_count(conn), "newest": rows[0]["id"] if rows and before is None else None,
         "older": rows[PAGE - 1]["id"] if len(rows) > PAGE else None})
