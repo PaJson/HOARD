@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from . import enrich, notify, tmdb
+from . import enrich, events, notify, tmdb
 from .deps import get_conn
 from .igdb import credentials
 from .web import badge_color, templates
@@ -43,10 +43,13 @@ def notifications() -> dict[str, Any]:
     found = notify.settings()
     if found is None:
         return {"on": False}
-    ntfy, minimal, page = found
+    ntfy = found.ntfy
     parts = urlsplit(ntfy.url)
+    # What the skipped roles are called on the Updates page, in that page's order.
+    skipped = [name for role, name in events.ROLE_NAMES.items() if role in found.skip]
+    skipped += sorted(r for r in found.skip if r not in events.ROLE_NAMES)  # names HOARD does not know: typos
     return {"on": True, "server": ntfy.url, "public": parts.hostname == "ntfy.sh", "topic": ntfy.topic,
-            "token": ntfy.has_token, "minimal": minimal, "page": page}
+            "token": ntfy.has_token, "minimal": found.minimal, "page": found.page, "skipped": skipped}
 
 
 @router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
@@ -76,7 +79,7 @@ def test_notify(request: Request) -> RedirectResponse:
     if found is None:
         outcome = (False, "Notifications are off: set HOARD_NTFY_URL and HOARD_NTFY_TOPIC in .env.")
     else:
-        ntfy, _, page = found
+        ntfy, page = found.ntfy, found.page
         try:
             ntfy.send("HOARD: test", "Notifications from HOARD reach this topic.", f"{page}/updates" if page else None)
             outcome = (True, "Test message sent.")

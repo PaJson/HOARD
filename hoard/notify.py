@@ -1,8 +1,8 @@
 """Phone notifications through ntfy: after a scan with news, one message with what is new.
 
-A self-hosted ntfy (private) and the public ntfy.sh differ only in the server address; HOARD_NTFY_MINIMAL sends
-counts only. Sending runs in its own thread and remembers what was sent, so a slow or missing ntfy never holds up
-a snapshot, and what could not be sent goes out with the next message.
+Own server and ntfy.sh differ only in the address; HOARD_NTFY_MINIMAL sends counts only, HOARD_NTFY_SKIP leaves
+kinds of versions out (the bell still counts them). Sending runs in its own thread and remembers what was sent, so
+a slow or missing ntfy never holds up a snapshot, and what could not be sent goes out with the next message.
 """
 import logging
 import os
@@ -11,7 +11,7 @@ import threading
 from collections import Counter
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import NamedTuple, Protocol
 from urllib.parse import quote
 
 import requests
@@ -26,6 +26,8 @@ MAX_BYTES = 3500
 FRESH = timedelta(days=1)
 RETRY_SECONDS = 600
 IDLE_SECONDS = 3600
+# Kinds of new versions (event roles) not sent when HOARD_NTFY_SKIP is not set; "none" sends every kind.
+DEFAULT_SKIP = frozenset({"patch", "crack", "extra", "doc", "requirement", "installer"})
 # How the page's labels are counted in a title: "2 new games, 1 update".
 PLURALS = {"New game": ("new game", "new games"), "New movie": ("new movie", "new movies"),
            "New show": ("new show", "new shows"), "New season": ("new season", "new seasons"),
@@ -72,14 +74,32 @@ class Ntfy:
             raise NotifyError(f"ntfy at {self.url} answered HTTP {r.status_code}")
 
 
-def settings() -> tuple[Ntfy, bool, str | None] | None:
-    """Return the notifier, the minimal flag and the page link from the environment, or None when not set up."""
+class Settings(NamedTuple):
+    """The notification settings from the environment."""
+    ntfy: Ntfy
+    minimal: bool
+    page: str | None
+    # Event roles that are not sent (patch, crack...); new games, movies and shows are always sent.
+    skip: frozenset[str] = frozenset()
+
+
+def skip_list(text: str | None) -> frozenset[str]:
+    """Return the roles HOARD_NTFY_SKIP names: unset or empty is DEFAULT_SKIP, "none" is nothing."""
+    names = {n.strip().lower() for n in (text or "").split(",") if n.strip()}
+    if not names:
+        return DEFAULT_SKIP
+    return frozenset() if names == {"none"} else frozenset(names)
+
+
+def settings() -> Settings | None:
+    """Return the notification settings from the environment, or None when ntfy is not set up."""
     url, topic = os.environ.get("HOARD_NTFY_URL", "").strip(), os.environ.get("HOARD_NTFY_TOPIC", "").strip()
     if not url or not topic:
         return None
     minimal = os.environ.get("HOARD_NTFY_MINIMAL", "").strip().lower() in ("1", "true", "yes", "on")
     page = os.environ.get("HOARD_URL", "").strip().rstrip("/")
-    return Ntfy(url, topic, os.environ.get("HOARD_NTFY_TOKEN", "").strip() or None), minimal, page or None
+    return Settings(Ntfy(url, topic, os.environ.get("HOARD_NTFY_TOKEN", "").strip() or None), minimal, page or None,
+                    skip_list(os.environ.get("HOARD_NTFY_SKIP")))
 
 
 def counted(labels: Counter[str]) -> str:
@@ -109,14 +129,18 @@ def summary(rows: list[sqlite3.Row], minimal: bool) -> tuple[str, str]:
 
 
 def deliver(conn: sqlite3.Connection, notifier: Notifier, minimal: bool = False, page: str | None = None,
-            now: datetime | None = None) -> int:
-    """Send every news event not sent yet in one message and return how many it held (0: nothing to send)."""
+            now: datetime | None = None, skip: frozenset[str] = frozenset()) -> int:
+    """Send every news event not sent yet in one message and return how many it held (0: nothing to send).
+
+    New versions whose role is in `skip` are left out of the message but marked sent all the same.
+    """
     cutoff = db.utcnow_iso((now or datetime.now(UTC)) - FRESH)
     with conn:
         conn.execute("UPDATE events SET sent = 1 WHERE sent = 0 AND created_at < ?", (cutoff,))
     marks = ",".join("?" * len(events.NOTIFY_TYPES))
     rows = conn.execute(f"SELECT * FROM events WHERE sent = 0 AND type IN ({marks}) ORDER BY id",
                         events.NOTIFY_TYPES).fetchall()
+    rows = [r for r in rows if r["type"] != "new_version" or r["role"] not in skip]
     last = conn.execute("SELECT MAX(id) FROM events WHERE sent = 0").fetchone()[0]
     if rows:
         title, text = summary(rows, minimal)
@@ -131,9 +155,10 @@ def deliver(conn: sqlite3.Connection, notifier: Notifier, minimal: bool = False,
 class Sender:
     """The thread that sends news after each snapshot; poke() wakes it, a failure waits and tries again."""
 
-    def __init__(self, db_path: str, notifier: Notifier, minimal: bool, page: str | None) -> None:
+    def __init__(self, db_path: str, notifier: Notifier, minimal: bool, page: str | None,
+                 skip: frozenset[str] = frozenset()) -> None:
         """Prepare the thread; start() runs it."""
-        self.db_path, self.notifier, self.minimal, self.page = db_path, notifier, minimal, page
+        self.db_path, self.notifier, self.minimal, self.page, self.skip = db_path, notifier, minimal, page, skip
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread = threading.Thread(target=self._run, name="hoard-notify", daemon=True)
 
@@ -157,7 +182,7 @@ class Sender:
             wait = IDLE_SECONDS
             try:
                 with closing(db.connect(self.db_path)) as conn:
-                    sent = deliver(conn, self.notifier, self.minimal, self.page)
+                    sent = deliver(conn, self.notifier, self.minimal, self.page, skip=self.skip)
                 if sent:
                     log.info("Sent a notification about %d events", sent)
             except NotifyError as e:
@@ -182,6 +207,6 @@ def start_sender(db_path: str) -> Sender | None:
         log.addHandler(handler)
         log.setLevel(logging.INFO)
         log.propagate = False
-    sender = Sender(db_path, *found)
+    sender = Sender(db_path, found.ntfy, found.minimal, found.page, found.skip)
     sender.start()
     return sender

@@ -61,6 +61,7 @@
   <tr><th>Topic</th><td><code>{{ notify.topic }}</code> <span class="meta">subscribe to this in the ntfy app</span></td></tr>
   <tr><th>Login</th><td>{{ 'access token' if notify.token else 'none' }}</td></tr>
   <tr><th>Text</th><td>{{ 'counts only' if notify.minimal else 'counts and titles' }}</td></tr>
+  <tr><th>Not sent</th><td>{{ notify.skipped|join(', ') if notify.skipped else 'nothing: every kind of news is sent' }} <span class="meta">HOARD_NTFY_SKIP; the bell counts everything</span></td></tr>
   <tr><th>Tap opens</th><td>{{ notify.page ~ '/updates' if notify.page else 'nothing (set HOARD_URL)' }}</td></tr>
 </table>
 {% else %}

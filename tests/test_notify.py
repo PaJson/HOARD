@@ -91,6 +91,23 @@ def test_a_show_counts_new_seasons_and_seasons_with_new_episodes(conn):
                                  "New season: ALF (Season 3 · 1 episode)"]
 
 
+def test_skipped_kinds_are_not_sent_but_marked_sent(conn):
+    sid, _ = create_source(conn, "folder", "Local")
+    apply_snapshot(conn, sid, snap(item("hades", [("Hades-GOG", "main")])))
+    apply_snapshot(conn, sid, snap(item("hades", [("Hades-GOG", "main"), ("Hades.Crack", "crack"),
+                                                  ("Hades.Update", "update")]), item("balatro")))
+    fake = FakeNotifier()
+    assert deliver(conn, fake, skip=notify.DEFAULT_SKIP) == 2
+    assert fake.sent[0][0] == "HOARD: 1 new game, 1 update"
+    assert conn.execute("SELECT COUNT(*) FROM events WHERE sent = 0").fetchone()[0] == 0
+    # Only skipped news: nothing is sent, and it is not sent later either.
+    apply_snapshot(conn, sid, snap(item("hades", [("Hades-GOG", "main"), ("Hades.Crack", "crack"),
+                                                  ("Hades.Update", "update"), ("Hades.Trainer", "extra")]),
+                                   item("balatro")))
+    assert deliver(conn, fake, skip=notify.DEFAULT_SKIP) == 0 and len(fake.sent) == 1
+    assert deliver(conn, fake) == 0 and len(fake.sent) == 1
+
+
 def test_a_failed_send_is_tried_again(conn):
     news(conn, "balatro")
     with pytest.raises(NotifyError):
@@ -172,7 +189,8 @@ def test_ntfy_against_a_real_http_server():
 
 
 def test_settings_come_from_the_environment(monkeypatch):
-    for name in ("HOARD_NTFY_URL", "HOARD_NTFY_TOPIC", "HOARD_NTFY_TOKEN", "HOARD_NTFY_MINIMAL", "HOARD_URL"):
+    for name in ("HOARD_NTFY_URL", "HOARD_NTFY_TOPIC", "HOARD_NTFY_TOKEN", "HOARD_NTFY_MINIMAL", "HOARD_URL",
+                 "HOARD_NTFY_SKIP"):
         monkeypatch.delenv(name, raising=False)
     assert notify.settings() is None
     monkeypatch.setenv("HOARD_NTFY_URL", "https://ntfy.sh")
@@ -180,15 +198,26 @@ def test_settings_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("HOARD_NTFY_TOPIC", "hoard-x")
     monkeypatch.setenv("HOARD_NTFY_MINIMAL", "yes")
     monkeypatch.setenv("HOARD_URL", "https://hoard.lan/")
-    ntfy, minimal, page = notify.settings()  # type: ignore[misc]
-    assert (ntfy.url, ntfy.topic, minimal, page) == ("https://ntfy.sh", "hoard-x", True, "https://hoard.lan")
+    found = notify.settings()
+    assert found is not None
+    assert (found.ntfy.url, found.ntfy.topic, found.minimal, found.page) == ("https://ntfy.sh", "hoard-x", True,
+                                                                             "https://hoard.lan")
+    assert found.skip == notify.DEFAULT_SKIP
+    monkeypatch.setenv("HOARD_NTFY_SKIP", " Crack, episode ,")
+    assert notify.settings().skip == {"crack", "episode"}  # type: ignore[union-attr]
+
+
+def test_the_skip_list():
+    assert notify.skip_list(None) == notify.skip_list("") == notify.skip_list(" , ") == notify.DEFAULT_SKIP
+    assert notify.skip_list("none") == notify.skip_list("NONE") == frozenset()
+    assert notify.skip_list("patch,dlc") == {"patch", "dlc"}
 
 
 def test_test_notify_command(monkeypatch, capsys):
     monkeypatch.setattr(notify, "settings", lambda: None)
     assert admin.test_notify() == 1
     s = FakeSession()
-    monkeypatch.setattr(notify, "settings", lambda: (Ntfy("https://ntfy.sh", "secret-topic", session=s), True, None))  # type: ignore[arg-type]
+    monkeypatch.setattr(notify, "settings", lambda: notify.Settings(Ntfy("https://ntfy.sh", "secret-topic", session=s), True, None))  # type: ignore[arg-type]
     assert admin.test_notify() == 0
     out = capsys.readouterr().out
     assert "secret-topic" not in out and s.calls[0][0] == "https://ntfy.sh/secret-topic"

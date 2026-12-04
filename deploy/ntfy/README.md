@@ -115,7 +115,8 @@ Switching later only means changing `.env` and resubscribing in the app; HOARD d
 | `HOARD_NTFY_TOPIC` | the topic |
 | `HOARD_NTFY_TOKEN` | access token (`tk_...`) of a user who may write the topic; empty for an open topic |
 | `HOARD_NTFY_MINIMAL` | `1`: counts only ("2 new games, 1 update"), never titles |
+| `HOARD_NTFY_SKIP` | kinds of new versions not sent, comma-separated: `main`, `update`, `patch`, `dlc`, `crack`, `extra`, `doc`, `requirement`, `installer`, `season`, `episode`. New games, movies and shows are always sent. Unset or empty: `patch,crack,extra,doc,requirement,installer`; `none` sends everything. The bell and the Updates page show every kind either way |
 | `HOARD_URL` | HOARD's address as the phone reaches it; a tap on a message opens the Updates page |
 | `HOARD_NTFY_BASE_URL`, `HOARD_NTFY_PORT`, `HOARD_NTFY_BIND`, `HOARD_NTFY_DATA`, `HOARD_NTFY_UPSTREAM` | the bundled ntfy server, see above |
 
-What is sent: after each scan with news, one message: a title with the counts and up to 15 lines like `Update: Dead Cells (Dead.Cells.Update.v35-RUNE)`. Missing games are never sent. When notifications are first turned on, only news from the last day is sent, not the whole history. If ntfy cannot be reached, HOARD tries again after 10 minutes and after the next scan; nothing is lost.
+What is sent: after each scan with news, one message: a title with the counts and up to 15 lines like `Update: Dead Cells (Dead.Cells.Update.v35-RUNE)`. Missing games and the kinds in `HOARD_NTFY_SKIP` are never sent. When notifications are first turned on, only news from the last day is sent, not the whole history. If ntfy cannot be reached, HOARD tries again after 10 minutes and after the next scan; nothing is lost.
