@@ -51,3 +51,20 @@ name = "Games (Scene)"
 path = "/srv/Storage1/Games (Scene)"
 layout = "children"
 subcategory = "Scene"
+
+# Movies: <Title (Year) {tmdb-123}>/<files>. The whole movie folder is one version; the id in braces joins copies
+# in several libraries (and links to TMDB). A folder without an id whose sub-folders have ids is a collection.
+# Category "movies" comes from the layout. Leave these out if you have no such folders.
+# [[library]]
+# name = "Movies"
+# path = "/srv/Media/Movies"
+# layout = "movies"
+# subcategory = "Sorted"
+
+# TV shows: <Show {tvdb-456}>/Season 01 (2020)/<episodes>. Every season (and Specials) is a version, other
+# folders (Subs, Extras) are extras. Category "tv" comes from the layout.
+# [[library]]
+# name = "TV Shows"
+# path = "/srv/Media/TV Shows"
+# layout = "shows"
+# subcategory = "Sorted"

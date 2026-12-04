@@ -10,6 +10,8 @@ layouts and the link-file rule are described just below.
 #                                         one version; names in `bundle` make the whole @
 #                                         folder one version (GOG installers + .bin parts)
 #   children     <game>/<release>         every sub-folder is one version (Scene)
+#   movies       <Title (Year) {tmdb-N}>  the movie folder is one version (see media.py)
+#   shows        <Show {tvdb-N}>/<Season> every season folder is one version (see media.py)
 #
 # Loose .url, .htm and .html files are link files, never part of a game, so they are skipped
 # (their contents are not read). Inside a folder they are left alone: they belong to it.
@@ -55,7 +57,8 @@ class Library:
     """One configured library root and how its folders are laid out."""
     name: str
     path: str
-    category: str = "games"
+    # Empty: from the layout (movies for "movies", tv for "shows", else games).
+    category: str = ""
     layout: str = "at-folders"
     subcategory: str | None = None
     bundle: list[str] = field(default_factory=list)
@@ -63,6 +66,15 @@ class Library:
     kinds: dict[str, str] = field(default_factory=default_kinds)
     # word -> kind for release names (the config's [words]); used by the "children" layout.
     words: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Take the category from the layout when the config does not name one."""
+        self.category = self.category or LAYOUT_CATEGORY.get(self.layout, "games")
+
+
+# The category a library holds when its config does not say.
+LAYOUT_CATEGORY = {"movies": "movies", "shows": "tv"}
+MEDIA_LAYOUTS = tuple(LAYOUT_CATEGORY)
 
 
 def _raise(err: OSError) -> NoReturn:
@@ -222,6 +234,10 @@ def scan_library(lib: Library) -> list[dict[str, Any]]:
     PROGRESS.touch(lib.path)
     if not os.path.isdir(lib.path):
         raise ScanError(f"Library folder not found: {lib.path}")
+    if lib.layout in MEDIA_LAYOUTS:
+        # Imported here: media.py uses this module's helpers.
+        from . import media
+        return media.scan_movies(lib) if lib.layout == "movies" else media.scan_shows(lib)
     scan = {"at-folders": _scan_at_folders, "children": _scan_children}.get(lib.layout)
     if scan is None:
         raise ScanError(f"Unknown layout '{lib.layout}' for library {lib.name}")

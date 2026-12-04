@@ -1,4 +1,4 @@
-"""Server-rendered pages."""
+"""Server-rendered pages: the start page, and a list and a detail page per category (games, movies, TV shows)."""
 import hashlib
 import json
 import sqlite3
@@ -8,7 +8,7 @@ from contextlib import closing
 from functools import cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
@@ -17,23 +17,12 @@ from fastapi.templating import Jinja2Templates
 from modules import app_info
 
 from . import db, enrich
+from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
 from .deps import get_conn
-from .grouping import GameKey, copy_ids, game_keys, game_of
+from .grouping import GameKey, copy_ids, copy_key, game_keys
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
-
-ROLE_SECTIONS = [
-    ("main", "Game"),
-    ("patch", "Patches"),
-    ("update", "Updates"),
-    ("dlc", "DLC"),
-    ("crack", "Cracks"),
-    ("requirement", "Requirements"),
-    ("installer", "Online installers"),
-    ("extra", "Extras"),
-    ("doc", "Documents"),
-]
 
 
 def filesize(num: float | None) -> str:
@@ -83,26 +72,35 @@ def review_count(request: Request) -> int:
                             " AND confirmed = 0").fetchone()[0]
 
 
+def shown_categories(conn: sqlite3.Connection) -> list[Category]:
+    """Return the categories with pages that hold something; Games always, it is the first one built."""
+    present = {r[0] for r in conn.execute("SELECT DISTINCT category FROM items WHERE missing_since IS NULL")}
+    return [c for c in CATEGORIES.values() if c.key == "games" or c.key in present]
+
+
+def nav_categories(request: Request) -> list[Category]:
+    """Return the categories for the top bar."""
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        return shown_categories(conn)
+
+
 templates.env.filters["filesize"] = filesize
 templates.env.filters["plural"] = plural
 templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url,
-                             review_count=review_count)
-
-# Categories that have a page: category -> (name on the start page, address).
-CATEGORY_PAGES = {"games": ("Games", "/games")}
+                             review_count=review_count, nav_categories=nav_categories)
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the start page: one tile per category that has a page, with how much it holds."""
     folders: dict[str, int] = {}
-    games: dict[str, set[GameKey]] = {}
+    entries: dict[str, set[GameKey]] = {}
     keys = game_keys(conn)
-    for r in conn.execute("SELECT category, title FROM items WHERE missing_since IS NULL"):
+    for r in conn.execute("SELECT category, title, external_ids FROM items WHERE missing_since IS NULL"):
         folders[r["category"]] = folders.get(r["category"], 0) + 1
-        games.setdefault(r["category"], set()).add(game_of(keys, r["title"]))
-    categories = [{"name": name, "url": url, "folders": folders.get(key, 0), "games": len(games.get(key, ()))}
-                  for key, (name, url) in CATEGORY_PAGES.items()]
+        entries.setdefault(r["category"], set()).add(copy_key(keys, r["category"], r["title"], r["external_ids"]))
+    categories = [{"cat": c, "folders": folders.get(c.key, 0), "entries": len(entries.get(c.key, ()))}
+                  for c in shown_categories(conn)]
     return templates.TemplateResponse(request, "home.html", {"categories": categories})
 
 
@@ -165,7 +163,9 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
     sizes = [r["total_size"] for r in copies if r["total_size"] is not None]
     added = min((r["added"] for r in copies if r["added"]), default="")
     updated = max((r["updated"] for r in copies if r["updated"]), default="")
+    years = [json.loads(r["fields"]).get("year") for r in copies]
     return {"id": copies[0]["id"], "title": copies[0]["title"], "badges": badges,
+            "year": next((y for y in years if isinstance(y, int)), None),
             "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
             "no_game": "main" not in roles, "folders": len(copies),
             "version_count": sum(r["version_count"] for r in copies),
@@ -173,22 +173,54 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
             "added": added, "updated": updated, "day": added[:10], "updated_day": updated[:10]}
 
 
+class ListQuery:
+    """The filters, search, sort order and layout of a list page, read from the address."""
+
+    def __init__(self, source: int | None = None, sub: str | None = None, has: str | None = None,
+                 genre: str | None = None, sort: str = "title", order: str = Query("", alias="dir"), q: str = "",
+                 view: str | None = None) -> None:
+        """Keep the query parameters as they came; browse() checks them."""
+        self.source, self.sub, self.has, self.genre = source, sub, has, genre
+        self.sort, self.order, self.q, self.view = sort, order, q, view
+
+
 @router.get("/games", response_class=HTMLResponse, include_in_schema=False)
-def games(request: Request, source: int | None = None, sub: str | None = None,
-          has: str | None = None, genre: str | None = None, sort: str = "title", order: str = Query("", alias="dir"), q: str = "",
-          view: str | None = None, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the games grid or list: one entry per game, with source tabs, filters, search and sorting."""
-    sort = sort if sort in SORTS else "title"
+def games(request: Request, f: ListQuery = Depends(), conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the games list."""
+    return browse(request, CATEGORIES["games"], f, conn)
+
+
+@router.get("/movies", response_class=HTMLResponse, include_in_schema=False)
+def movies(request: Request, f: ListQuery = Depends(), conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the movies list."""
+    return browse(request, CATEGORIES["movies"], f, conn)
+
+
+@router.get("/tv", response_class=HTMLResponse, include_in_schema=False)
+def shows(request: Request, f: ListQuery = Depends(), conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the TV shows list."""
+    return browse(request, CATEGORIES["tv"], f, conn)
+
+
+def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connection) -> HTMLResponse:
+    """Render a category's grid or list: one entry per game or movie, with source tabs, filters, search and sorting.
+
+    Copies of one entry (the same name or id in several libraries) are merged into it.
+    """
+    source, sub, has, genre, q = f.source, f.sub, f.has, f.genre, f.q
+    sort = f.sort if f.sort in SORTS else "title"
+    order, view = f.order, f.view
     order = order if order in ("asc", "desc") else DEFAULT_ORDER[sort]
     # An explicit ?view= is remembered in a cookie; without it the cookie decides.
     chosen = view if view in VIEWS else None
     remembered = request.cookies.get(VIEW_COOKIE)
     view = chosen or (remembered if remembered in VIEWS else "grid")
-    base = "i.category = 'games' AND i.missing_since IS NULL"
+    # The key is one of CATEGORIES' own constants, never text from the request.
+    base = f"i.category = '{cat.key}' AND i.missing_since IS NULL"
 
     # Every current game folder, with what the list shows; folders with the same name are merged below.
     rows = conn.execute(
-        "SELECT i.id, i.title, i.source_id, i.subcategory, i.fields, s.badge_text,"
+        "SELECT i.id, i.title, i.source_id, i.subcategory, i.fields, i.external_ids, i.category, s.badge_text,"
         " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
         " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles,"
         " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
@@ -196,13 +228,15 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {base} ORDER BY i.id").fetchall()
     copies: dict[GameKey, list[sqlite3.Row]] = {}
     in_source: dict[int, set[GameKey]] = {}
-    keys = game_keys(conn)
+    keys = game_keys(conn) if cat.key == "games" else {}
     for r in rows:
-        key = game_of(keys, r["title"])
+        key = copy_key(keys, cat.key, r["title"], r["external_ids"])
         copies.setdefault(key, []).append(r)
         in_source.setdefault(r["source_id"], set()).add(key)
+    # A tab per source that has something in this category (or is the one chosen).
     tabs = [{"id": s["id"], "label": s["label"], "n": len(in_source.get(s["id"], ()))}
-            for s in conn.execute("SELECT id, label FROM sources ORDER BY label COLLATE NOCASE")]
+            for s in conn.execute("SELECT id, label FROM sources ORDER BY label COLLATE NOCASE")
+            if s["id"] in in_source or s["id"] == source]
     total = len(copies)
 
     where, params = [base], []
@@ -243,11 +277,12 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
     # What the catalog lookup knows: cover, release year and genres (only for matched works).
     works: dict[GameKey, sqlite3.Row] = {}
     for r in conn.execute("SELECT group_key, cover, release_year, genres FROM works"
-                          " WHERE category = 'games' AND status = 'matched'"):
+                          " WHERE category = ? AND status = 'matched'", (cat.key,)):
         works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
     for entry in entries:
         w = works.get(entry["key"])
-        entry["cover"], entry["year"] = (w["cover"], w["release_year"]) if w else (None, None)
+        # Without a catalog match the year the agent read from the folder name is used (movies, shows).
+        entry["cover"], entry["year"] = (w["cover"], w["release_year"]) if w else (None, entry["year"])
         entry["genres"] = json.loads(w["genres"]) if w else []
     genres = sorted({g for e in entries for g in e["genres"]}, key=str.casefold)
     if genre:
@@ -274,7 +309,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
                   "sort": None if sort == "title" else sort,
                   "dir": None if order == DEFAULT_ORDER[sort] else order, **changes}
         query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
-        return "/games" + (f"?{query}" if query else "")
+        return cat.url + (f"?{query}" if query else "")
 
     def sort_link(key: str) -> dict[str, str | bool]:
         """Describe a column header: its link sorts by that column, or reverses the order if it is the active one."""
@@ -284,7 +319,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
                 "arrow": "\u25b2" if order == "asc" else "\u25bc"}
 
     response = templates.TemplateResponse(request, "games.html", {
-        "items": entries, "tabs": tabs, "total": total, "subs": subs,
+        "cat": cat, "items": entries, "tabs": tabs, "total": total, "subs": subs,
         "source": source, "sub": sub, "has": has, "has_options": has_options, "q": q,
         "genre": genre, "genres": genres,
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
@@ -304,18 +339,34 @@ def display_label(label: str, heading: str) -> str:
 
 
 @router.get("/games/{item_id}", response_class=HTMLResponse, include_in_schema=False)
-def game(request: Request, item_id: int,
-         conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render one game: every copy of it, with the versions of each kind in one section.
+def game(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render one game."""
+    return item_page(request, CATEGORIES["games"], item_id, conn)
+
+
+@router.get("/movies/{item_id}", response_class=HTMLResponse, include_in_schema=False)
+def movie(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render one movie."""
+    return item_page(request, CATEGORIES["movies"], item_id, conn)
+
+
+@router.get("/tv/{item_id}", response_class=HTMLResponse, include_in_schema=False)
+def show(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render one TV show."""
+    return item_page(request, CATEGORIES["tv"], item_id, conn)
+
+
+def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Connection) -> HTMLResponse:
+    """Render one game, movie or show: every copy of it, with the versions of each kind in one section.
 
     Where a section has versions from more than one origin they are listed under a sub-heading per origin.
     """
     item = conn.execute(
         "SELECT i.*, s.label AS source_label, s.badge_color FROM items i"
-        " JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.category = 'games'",
-        (item_id,)).fetchone()
+        " JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.category = ?",
+        (item_id, cat.key)).fetchone()
     if item is None:
-        raise HTTPException(404, "Game not found")
+        raise HTTPException(404, f"{cat.noun.capitalize()} not found")
 
     ids = copy_ids(conn, item_id)
     marks = ",".join("?" * len(ids))
@@ -326,7 +377,7 @@ def game(request: Request, item_id: int,
         f"SELECT v.*, i.subcategory AS subcategory FROM versions v JOIN items i ON i.id = v.item_id"
         f" WHERE v.item_id IN ({marks})", ids).fetchall()
     sections = []
-    for role, title in ROLE_SECTIONS:
+    for role, title in cat.sections:
         group = []
         for r in rows:
             if r["role"] != role:
@@ -358,7 +409,16 @@ def game(request: Request, item_id: int,
 
     origins: list[str] = []
     links: list[str] = []
+    # The outside catalogs' pages, from the ids the agents sent (a movie's {tmdb-65}).
+    catalog_links: dict[str, str] = {}
+    fields: dict[str, Any] = {}
     for c in copies:
+        for system, value in json.loads(c["external_ids"]).items():
+            page = ID_PAGES.get((cat.key, system))
+            name = ID_NAMES.get(system) or str(system)
+            if page and name not in catalog_links:
+                catalog_links[name] = page.format(quote(str(value), safe=""))
+        fields = {**json.loads(c["fields"]), **fields}
         for origin in json.loads(c["fields"]).get("origins") or [c["subcategory"]]:
             if origin and origin not in origins:
                 origins.append(origin)
@@ -372,9 +432,9 @@ def game(request: Request, item_id: int,
     added = min((d["added"] for d in dates if d["added"]), default="")[:10]
     updated = max((d["updated"] for d in dates if d["updated"]), default="")[:10]
 
-    work = enrich.work_for(conn, "games", item["title"])
+    work = enrich.work_for(conn, cat.key, item["title"]) if cat.lookup else None
     return templates.TemplateResponse(request, "item.html", {
-        "item": item, "origins": origins, "sections": sections, "sources": sources,
+        "cat": cat, "fields": fields, "catalog_links": catalog_links, "item": item, "origins": origins, "sections": sections, "sources": sources,
         "work": work, "genres": json.loads(work["genres"]) if work else [],
         # An agent's own description wins over the catalog's.
         "description": next((c["description"] for c in copies if c["description"]), None)

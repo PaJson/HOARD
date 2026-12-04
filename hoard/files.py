@@ -14,9 +14,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 
 from . import zipstream
+from .categories import CATEGORIES
 from .deps import get_conn
 from .grouping import copy_ids
-from .web import ROLE_SECTIONS, templates
+from .web import templates
 
 router = APIRouter()
 
@@ -118,13 +119,13 @@ def download(version_id: int, path: str = "",
 @router.get("/zip/{item_id}/{role}", include_in_schema=False)
 def download_section(item_id: int, role: str,
                      conn: sqlite3.Connection = Depends(get_conn)) -> StreamingResponse:
-    """Every downloadable version of one role of a game, from all its copies, in one zip: one top folder each."""
-    item = conn.execute("SELECT title FROM items WHERE id = ? AND category = 'games'",
-                        (item_id,)).fetchone()
-    titles = dict(ROLE_SECTIONS)
+    """Every downloadable version of one role of an item, from all its copies, in one zip: one top folder each."""
+    item = conn.execute("SELECT title, category FROM items WHERE id = ?", (item_id,)).fetchone()
+    cat = CATEGORIES.get(item["category"]) if item else None
+    titles = dict(cat.sections) if cat else {}
     if item is None or role not in titles:
         raise HTTPException(404, "Not found")
-    # Every copy of the game (the same name in several libraries) contributes its versions.
+    # Every copy (the same game or movie in several libraries) contributes its versions.
     ids = copy_ids(conn, item_id)
     marks = ",".join("?" * len(ids))
     rows = conn.execute(f"SELECT id FROM versions WHERE item_id IN ({marks}) AND role = ? AND kind = 'files'"

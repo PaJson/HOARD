@@ -1,0 +1,117 @@
+import io
+import re
+import zipfile
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agents.folder_agent.scanner import Library, build_snapshot
+from hoard import db
+from hoard.admin import create_source
+from hoard.main import create_app
+
+
+def make(root, rel, data=b"x" * 10):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    for name in ("IGDB_CLIENT_ID", "IGDB_CLIENT_SECRET", "HOARD_NTFY_URL", "HOARD_NTFY_TOPIC"):
+        monkeypatch.delenv(name, raising=False)
+    media = tmp_path / "media"
+    make(media, "Movies/8 Mile (2002) {tmdb-65}/8 Mile (2002) [BluRay - 1080p - H264 - Eng].mkv", b"movie")
+    make(media, "Movies (Unsorted)/8 Mile (2002) {tmdb-65}/8.Mile.2002.720p.mkv")
+    make(media, "Movies (Unsorted)/Dune (1984) {tmdb-841}/Dune (1984) [WEB - 1080p - H264].mkv")
+    make(media, "Movies (Unsorted)/Dune (2021) {tmdb-438631}/Dune (2021) [WEB - 2160p - HEVC].mkv")
+    make(media, "TV/ALF {tvdb-78020}/Season 01 (1986-1987)/ALF - s01e01.mkv")
+    make(media, "TV/ALF {tvdb-78020}/Season 02 (1987-1988)/ALF - s02e01.mkv")
+    make(media, "TV/ALF {tvdb-78020}/Subs/alf.zip")
+    make(media, "Games/Some Game/@P2P/setup.exe")
+    libs = [Library("Movies", str(media / "Movies"), layout="movies", subcategory="Sorted"),
+            Library("Movies (Unsorted)", str(media / "Movies (Unsorted)"), layout="movies", subcategory="Unsorted"),
+            Library("TV Shows", str(media / "TV"), layout="shows"),
+            Library("Games", str(media / "Games"))]
+    path = str(tmp_path / "hoard.sqlite3")
+    app = create_app(path)
+    with TestClient(app) as web:
+        conn = db.connect(path)
+        sid, tok = create_source(conn, "folder", "Local")
+
+        def scan():
+            r = web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"},
+                        json=build_snapshot(libs))
+            assert r.status_code == 200, r.text
+
+        scan()
+        items = {}
+        for r in conn.execute("SELECT id, title FROM items ORDER BY id"):
+            items.setdefault(r["title"], r["id"])
+        yield web, conn, items, scan, media
+        conn.close()
+
+
+def titles(page):
+    return re.findall(r'<div class="ptitle">([^<]+)<', page)
+
+
+def test_movies_with_the_same_id_are_one_and_the_same_name_with_another_id_is_not(site):
+    web, _conn, *_ = site
+    page = web.get("/movies?view=grid").text
+    assert titles(page) == ["8 Mile (2002)", "Dune (1984)", "Dune (2021)"]
+    assert "3 movies &middot; 4 folders" in page
+    assert '<option value="year"' in page and "<label>Library" in page
+    # The release year comes from the folder name.
+    assert titles(web.get("/movies?view=grid&sort=year").text) == ["Dune (2021)", "8 Mile (2002)", "Dune (1984)"]
+    assert titles(web.get("/movies?view=grid&sub=Sorted").text) == ["8 Mile (2002)"]
+
+
+def test_a_movie_page_lists_both_copies_and_links_to_tmdb(site):
+    web, _conn, items, *_ = site
+    page = web.get(f"/movies/{items['8 Mile (2002)']}").text
+    assert "&larr; Movies</a>" in page and "2 folders" in page
+    assert 'href="https://www.themoviedb.org/movie/65"' in page
+    assert "<h2>Movie</h2>" in page and "BluRay 1080p H264" in page and "720p" in page
+    # A movie is not a game, and the other way round.
+    assert web.get(f"/games/{items['8 Mile (2002)']}").status_code == 404
+    assert web.get(f"/movies/{items['Some Game']}").status_code == 404
+
+
+def test_a_show_page_has_seasons_and_extras(site):
+    web, _conn, items, *_ = site
+    assert titles(web.get("/tv?view=grid").text) == ["ALF"]
+    page = web.get(f"/tv/{items['ALF']}").text
+    assert "2 seasons, 2 episodes" in page and 'href="https://thetvdb.com/dereferrer/series/78020"' in page
+    assert "<h2>Seasons</h2>" in page and "<h2>Extras</h2>" in page
+    assert "Season 01 (1986-1987) · 1 episode" in page
+
+
+def test_a_section_zip_works_for_movies(site):
+    web, _conn, items, *_ = site
+    r = web.get(f"/zip/{items['8 Mile (2002)']}/main")
+    assert r.status_code == 200
+    names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    assert len([n for n in names if n.endswith(".mkv")]) == 2
+    assert web.get(f"/zip/{items['8 Mile (2002)']}/patch").status_code == 404
+
+
+def test_the_start_page_and_the_top_bar_show_the_categories_with_something_in_them(site):
+    web, *_ = site
+    home = web.get("/").text
+    assert "3 movies &middot; 4 folders" in home and "1 show &middot; 1 folder" in home
+    nav = home.split("<nav>")[1].split("</nav>")[0]
+    assert nav.index(">Games<") < nav.index(">Movies<") < nav.index(">TV Shows<")
+
+
+def test_a_new_movie_and_a_new_episode_are_events(site):
+    web, _conn, _items, scan, media = site
+    make(media, "Movies/Alien (1979) {tmdb-348}/Alien (1979) [BluRay - 1080p - H264].mkv")
+    make(media, "TV/ALF {tvdb-78020}/Season 02 (1987-1988)/ALF - s02e02.mkv")
+    scan()
+    page = web.get("/updates").text
+    assert "New movie" in page and "Alien (1979)" in page
+    assert "Season 02 (1987-1988) · 2 episodes" in page
+    events = web.get("/updates").text
+    assert re.search(r'href="/movies/\d+"', events)

@@ -27,7 +27,8 @@ FRESH = timedelta(days=1)
 RETRY_SECONDS = 600
 IDLE_SECONDS = 3600
 # How the page's labels are counted in a title: "2 new games, 1 update".
-PLURALS = {"New game": ("new game", "new games"), "Update": ("update", "updates"), "DLC": ("DLC", "DLCs"),
+PLURALS = {"New game": ("new game", "new games"), "New movie": ("new movie", "new movies"),
+           "New show": ("new show", "new shows"), "Update": ("update", "updates"), "DLC": ("DLC", "DLCs"),
            "Patch": ("patch", "patches"), "New version": ("new version", "new versions")}
 
 

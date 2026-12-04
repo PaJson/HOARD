@@ -12,7 +12,7 @@ from modules.titles import group_key
 
 from .kinds import ALIASES, CANONICAL
 from .releases import guess_kind
-from .scanner import Library, ScanError, _listdir, _loose_file
+from .scanner import MEDIA_LAYOUTS, Library, ScanError, _listdir, _loose_file
 
 # Files that are neither a game nor worth a remark.
 IGNORED_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
@@ -251,6 +251,9 @@ def run_check(libraries: list[Library]) -> bool:
     ok = True
     checks = []
     for lib in libraries:
+        if lib.layout in MEDIA_LAYOUTS:
+            print(f"\n== {lib.name} ({lib.path}): not checked, the check knows game folders only ==")
+            continue
         try:
             chk = check_library(lib)
         except ScanError as e:

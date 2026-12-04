@@ -2,7 +2,7 @@
 {% from "_row.html" import node %}
 {% block title %}{{ item.title }} &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a class="back" data-back href="/games" title="Back to the list">&larr; Games</a> &rsaquo; {{ item.title }}</p>
+<p class="crumbs"><a class="back" data-back href="{{ cat.url }}" title="Back to the list">&larr; {{ cat.name }}</a> &rsaquo; {{ item.title }}</p>
 
 <div class="item-head">
   <div class="cover large">
@@ -16,7 +16,9 @@
     <h1>{{ item.title }}</h1>
     <p class="meta">
       {{ 'Sources' if sources|length > 1 else 'Source' }}: {{ sources|join(", ") }}
-      {% if origins %}&middot; Origins: {{ origins|join(", ") }}{% endif %}
+      {% if origins %}&middot; {{ cat.origin_label }}{{ 's' if origins|length > 1 }}: {{ origins|join(", ") }}{% endif %}
+      {% if fields.collection %}&middot; Collection: {{ fields.collection }}{% endif %}
+      {% if fields.seasons %}&middot; {{ fields.seasons|plural('season') }}, {{ fields.episodes|plural('episode') }}{% endif %}
       {% if folders > 1 %}&middot; {{ folders }} folders{% endif %}
       {% if added %}&middot; Added: {{ added }}{% endif %}
       {% if updated %}&middot; Updated: {{ updated }}{% endif %}
@@ -33,6 +35,9 @@
       {% else %}IGDB: not looked up yet{% endif %}
       &middot; <a href="/review/{{ work.id }}">{{ 'Change' if work.status == 'matched' else 'Choose' }}</a>
     </p>
+    {% endif %}
+    {% if catalog_links %}
+    <p class="meta catalog">{% for name, url in catalog_links.items() %}{{ ' · ' if not loop.first }}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ name }}</a>{% endfor %}</p>
     {% endif %}
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if description %}<p>{{ description }}</p>{% endif %}
@@ -71,6 +76,6 @@
   </div>
 </details>
 {% else %}
-<p class="empty">No downloads for this game.</p>
+<p class="empty">No downloads for this {{ cat.noun }}.</p>
 {% endfor %}
 {% endblock %}
