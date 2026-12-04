@@ -365,8 +365,8 @@ def show(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_
 def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dict[str, str]) -> list[dict[str, Any]]:
     """Return the parts of the catalog row under the heading: year, genres, the catalog's links and its state.
 
-    The catalog's title only shows when the heading is none of its names (its title, TMDB's original title, IGDB's
-    alternative names); the year in brackets, case and punctuation do not count. A part with `url` is a link,
+    The catalog's own title only shows when it is not the heading in other words (a Swedish folder name for a movie
+    TMDB knows in English); the year in brackets, case and punctuation do not count. A part with `url` is a link,
     `here` marks a link inside HOARD.
     """
     system = cat.lookup.upper()
@@ -376,8 +376,7 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
             parts.append({"text": str(work["release_year"])})
         if genres := json.loads(work["genres"] or "[]"):
             parts.append({"text": ", ".join(genres)})
-        names = {matching.normalize(n) for n in [work["title"], *json.loads(work["other_titles"])]}
-        if matching.normalize(matching.search_term(title)) not in names:
+        if matching.normalize(matching.search_term(title)) != matching.normalize(work["title"]):
             parts.append({"text": f"{system}: “{work['title']}”"})
         if work["url"]:
             parts.append({"text": system, "url": work["url"]})

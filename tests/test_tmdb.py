@@ -52,14 +52,11 @@ def test_cover_ids_and_work_fields():
     assert tmdb.cover_id("/7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg") == "tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa"
     assert tmdb.cover_id("/../x.jpg") is None and tmdb.cover_id(None) is None
     fields = tmdb.work_fields("movies", MOVIE)
-    assert fields == {"title": "8 Mile", "other_titles": [], "description": "A rapper from Detroit.", "genres": ["Drama", "Music"],
+    assert fields == {"title": "8 Mile", "description": "A rapper from Detroit.", "genres": ["Drama", "Music"],
                       "release_year": 2002, "cover": "tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa",
                       "url": "https://www.themoviedb.org/movie/65", "tmdb_id": "65"}
     assert tmdb.work_fields("tv", SHOW)["url"] == "https://www.themoviedb.org/tv/1490"
     assert tmdb.work_fields("tv", SHOW)["cover"] is None
-    swedish = {**MOVIE, "title": "Children's Island", "original_title": "Barnens ö"}
-    assert tmdb.work_fields("movies", swedish)["other_titles"] == ["Barnens ö"]
-    assert tmdb.work_fields("movies", {**MOVIE, "original_title": "8 Mile"})["other_titles"] == []
 
 
 def test_details_by_tmdb_id_sends_the_token_and_caches(conn, monkeypatch):
@@ -161,10 +158,6 @@ def check_lookup(web, conn, app, libs):
     conn.execute("UPDATE works SET title = 'Eight Mile' WHERE group_key = 'tmdb:65'")
     conn.commit()
     assert "2002 · Drama, Music · TMDB: “Eight Mile” · <a" in web.get(f"/movies/{items['8 Mile (2002)']}").text
-    # ...but not when the folder carries one of its other names (a Swedish film's original title).
-    conn.execute("""UPDATE works SET other_titles = '["8 Mile"]' WHERE group_key = 'tmdb:65'""")
-    conn.commit()
-    assert "2002 · Drama, Music · <a" in web.get(f"/movies/{items['8 Mile (2002)']}").text
     assert "TMDB: not found under this id · <a" in web.get(f"/movies/{items['Gone (2001)']}").text
     assert "An alien lives with a family." in web.get(f"/tv/{items['ALF']}").text
     assert web.get("/covers/tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg").content.startswith(b"poster")

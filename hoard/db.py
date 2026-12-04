@@ -65,8 +65,6 @@ CREATE TABLE IF NOT EXISTS works (
     status       TEXT NOT NULL DEFAULT 'pending',
     confirmed    INTEGER NOT NULL DEFAULT 0,
     title        TEXT,
-    -- The catalog's other names for it (JSON list): TMDB's original title, IGDB's alternative names.
-    other_titles TEXT NOT NULL DEFAULT '[]',
     description  TEXT,
     genres       TEXT NOT NULL DEFAULT '[]',
     release_year INTEGER,

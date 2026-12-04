@@ -68,10 +68,9 @@ def apply(conn: sqlite3.Connection, work_id: int, decision: Decision, confirmed:
     c = decision.chosen or {}
     with conn:
         conn.execute(
-            "UPDATE works SET status=?, confirmed=?, title=?, other_titles=?, description=?, genres=?,"
-            " release_year=?, cover=?, url=?, candidates=?, checked_at=? WHERE id=?",
-            (decision.status, int(confirmed), c.get("name"), json.dumps(c.get("alt_names") or []), c.get("summary"),
-             json.dumps(c.get("genres") or []),
+            "UPDATE works SET status=?, confirmed=?, title=?, description=?, genres=?, release_year=?, cover=?,"
+            " url=?, candidates=?, checked_at=? WHERE id=?",
+            (decision.status, int(confirmed), c.get("name"), c.get("summary"), json.dumps(c.get("genres") or []),
              c.get("year"), c.get("cover"), c.get("url"), json.dumps(decision.candidates), db.utcnow_iso(),
              work_id))
         conn.execute("DELETE FROM external_ids WHERE work_id = ? AND system = 'igdb'", (work_id,))

@@ -582,13 +582,13 @@ def test_a_candidate_only_on_consoles_is_marked(site):
     assert web.get("/review").text.count('<span class="console">consoles only</span>') == 1
 
 
-def test_igdbs_title_is_not_repeated_when_the_folder_has_one_of_its_other_names(site):
+def test_igdbs_title_shows_when_the_folder_has_another_of_its_names(site):
     web, conn, catalog, _ids, _items, put, covers = site
     catalog.answers["Biohazard 4"] = [cand(9, "Resident Evil 4", alt=["Biohazard 4"], year=2005)]
     put("Halo- Reach", "HALO- REACH ", "Prey", "Unknown Thing", "Biohazard 4")
     enrich.enrich_pending(conn, catalog, covers)
-    row = conn.execute("SELECT id, other_titles FROM works WHERE folder_title = 'Biohazard 4'").fetchone()
-    assert json.loads(row["other_titles"]) == ["Biohazard 4"]
     item = conn.execute("SELECT id FROM items WHERE title = 'Biohazard 4'").fetchone()["id"]
     page = web.get(f"/games/{item}").text
-    assert "2005 · RPG · <a" in page and "IGDB: “" not in page
+    assert "2005 · RPG · IGDB: “Resident Evil 4” · <a" in page
+    # The catalog row comes before the source line.
+    assert page.index('class="meta catalog"') < page.index("Source: Local")
