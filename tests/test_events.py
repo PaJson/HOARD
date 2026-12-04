@@ -40,6 +40,17 @@ def test_the_first_snapshot_is_only_the_baseline(env):
     assert all_events(env["conn"]) == []
 
 
+def test_a_category_new_to_the_source_is_only_a_baseline_too(env):
+    conn, sid = env["conn"], env["sid"]
+    apply_snapshot(conn, sid, snap(item("a")))
+    movie = {"key": "m", "category": "movies", "title": "Alien", "versions": []}
+    # A movies library joins the folder agent: its movies are not news, a new game in the same snapshot is.
+    apply_snapshot(conn, sid, snap(item("a"), item("b"), movie))
+    assert all_events(conn) == [("new_item", "B", None, None)]
+    apply_snapshot(conn, sid, snap(item("a"), item("b"), movie, {**movie, "key": "m2", "title": "Heat"}))
+    assert all_events(conn)[-1] == ("new_item", "Heat", None, None)
+
+
 def test_new_games_new_versions_and_missing_items_are_events(env):
     conn, sid = env["conn"], env["sid"]
     apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main")]), item("b")))

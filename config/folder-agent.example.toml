@@ -54,7 +54,7 @@ subcategory = "Scene"
 
 # Movies: <Title (Year) {tmdb-123}>/<files>. The whole movie folder is one version; the id in braces joins copies
 # in several libraries (and links to TMDB). A folder without an id whose sub-folders have ids is a collection.
-# Category "movies" comes from the layout. Leave these out if you have no such folders.
+# Category "movies" comes from the layout; the sub-category is the Library on the Movies page. Leave these out if you have no such folders.
 # [[library]]
 # name = "Movies"
 # path = "/srv/Media/Movies"
