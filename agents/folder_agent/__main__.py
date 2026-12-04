@@ -55,6 +55,11 @@ def load_config(path: str) -> tuple[dict[str, Any], list[Library]]:
     libraries = [Library(**lib) for lib in cfg.get("library", [])]
     if not libraries:
         sys.exit("The config has no [[library]] sections.")
+    # The name is part of every item's key: a game folder on two disks would be one item twice.
+    names = [lib.name for lib in libraries]
+    if twice := sorted({n for n in names if names.count(n) > 1}):
+        sys.exit(f"Library names must differ: {', '.join(twice)}. Give each its own name; libraries that should be"
+                 " one tab share a `source`.")
     try:
         kinds = merge_kinds(cfg.get("folders", {}))
         words = merge_words(cfg.get("words", {}))

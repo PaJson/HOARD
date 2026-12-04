@@ -190,3 +190,35 @@ def test_load_config_applies_the_folders_table(tmp_path):
 
 def test_squash():
     assert squash("Key-Gens") == "keygens" and squash("How To") == "howto"
+
+
+
+TWICE = """
+[[library]]
+name = "Games (GOG)"
+path = "/a"
+[[library]]
+name = "Games (GOG)"
+path = "/b"
+"""
+
+SHARED = """
+[[library]]
+name = "GOG 1"
+path = "/a"
+source = "GOG"
+[[library]]
+name = "GOG 2"
+path = "/b"
+source = "GOG"
+"""
+
+
+def test_load_config_refuses_two_libraries_with_one_name(tmp_path):
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(TWICE)
+    with pytest.raises(SystemExit, match=r"Library names must differ: Games \(GOG\)"):
+        cli.load_config(str(cfg))
+    cfg.write_text(SHARED)
+    _, libraries = cli.load_config(str(cfg))
+    assert [lib.source for lib in libraries] == ["GOG", "GOG"]
