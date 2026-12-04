@@ -246,3 +246,88 @@ def test_statx_birthtime_is_none_or_plausible(tmp_path):
     else:
         # Not every filesystem stores a birth time (tmpfs often does not).
         assert born is None or abs(time.time() - born) < 3600
+
+
+def _hang_on(monkeypatch, name):
+    """Make os.scandir block on any path containing `name` until the returned event is set."""
+    import threading
+
+    from agents.folder_agent import scanner
+
+    release = threading.Event()
+    real = scanner.os.scandir
+
+    def scandir(path):
+        if name in str(path):
+            release.wait(10)
+        return real(path)
+
+    monkeypatch.setattr(scanner.os, "scandir", scandir)
+    return release
+
+
+def test_a_hanging_share_fails_the_scan_and_later_rounds_wait_for_it(tmp_path, monkeypatch):
+    from agents.folder_agent import scanner
+
+    make(tmp_path, "Games/Game A/@P2P/setup.exe")
+    make(tmp_path, "Slow/Game B/@P2P/setup.exe")
+    libs = [Library("Games", str(tmp_path / "Games")), Library("Slow", str(tmp_path / "Slow"))]
+    release = _hang_on(monkeypatch, "Slow")
+    try:
+        with pytest.raises(ScanError, match="No answer .* while reading .*Slow"):
+            scanner.watched_snapshot(libs, stall_seconds=0.3)
+        # The stuck read cannot be cancelled: the next round refuses to start another one.
+        with pytest.raises(ScanError, match="still stuck"):
+            scanner.watched_snapshot(libs, stall_seconds=0.3)
+    finally:
+        release.set()
+    stuck = scanner._stuck
+    assert stuck is not None
+    stuck.join(5)
+    # Once the share answers again, scanning works as before.
+    snapshot = scanner.watched_snapshot(libs, stall_seconds=5)
+    assert sorted(i["title"] for i in snapshot["items"]) == ["Game A", "Game B"]
+
+
+def test_a_slow_but_moving_scan_is_not_a_hang(tmp_path, monkeypatch):
+    from agents.folder_agent import scanner
+
+    for n in range(6):
+        make(tmp_path, f"Game {n}/@P2P/setup.exe")
+    real = scanner.os.scandir
+
+    def slow(path):
+        import time
+        time.sleep(0.1)
+        return real(path)
+
+    monkeypatch.setattr(scanner.os, "scandir", slow)
+    # Each read takes a third of the limit, the whole scan much longer than it.
+    snapshot = scanner.watched_snapshot([Library("Games", str(tmp_path))], stall_seconds=0.3)
+    assert len(snapshot["items"]) == 6
+
+
+def test_scan_errors_come_through_the_watchdog(tmp_path):
+    from agents.folder_agent import scanner
+
+    with pytest.raises(ScanError, match="not found"):
+        scanner.watched_snapshot([Library("Gone", str(tmp_path / "gone"))], stall_seconds=5)
+
+
+def test_the_loop_retries_a_failed_round_sooner_and_keeps_going(monkeypatch):
+    import argparse
+
+    from agents.folder_agent import __main__ as agent
+
+    results = iter([False, True, False])
+    monkeypatch.setattr(agent, "run_once", lambda cfg, libs, args: next(results))
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 3:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        agent.run_forever({}, [], argparse.Namespace(every=360), sleep=sleep)
+    assert waits == [300, 21600, 300]
