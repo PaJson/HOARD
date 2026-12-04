@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from modules import app_info
 
-from . import db, enrich
+from . import db, enrich, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
 from .deps import get_conn
 from .grouping import GameKey, copy_ids, copy_key, game_keys
@@ -68,7 +68,7 @@ def plural(count: int, noun: str) -> str:
 def review_count(request: Request) -> int:
     """Return how many lookups wait for a person (shown next to Review in the top bar)."""
     with closing(db.connect(request.app.state.db_path)) as conn:
-        return conn.execute("SELECT COUNT(*) FROM works WHERE status IN ('review', 'not_found')"
+        return conn.execute("SELECT COUNT(*) FROM works WHERE category = 'games' AND status IN ('review', 'not_found')"
                             " AND confirmed = 0").fetchone()[0]
 
 
@@ -278,7 +278,12 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
     works: dict[GameKey, sqlite3.Row] = {}
     for r in conn.execute("SELECT group_key, cover, release_year, genres FROM works"
                           " WHERE category = ? AND status = 'matched'", (cat.key,)):
-        works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
+        if cat.key == "games":
+            works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
+        else:
+            # A movie's or show's work is named by its id: "tmdb:65" is the copy key ("tmdb", "65").
+            system, _, value = r["group_key"].partition(":")
+            works.setdefault((system, value), r)
     for entry in entries:
         w = works.get(entry["key"])
         # Without a catalog match the year the agent read from the folder name is used (movies, shows).
@@ -432,7 +437,10 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
     added = min((d["added"] for d in dates if d["added"]), default="")[:10]
     updated = max((d["updated"] for d in dates if d["updated"]), default="")[:10]
 
-    work = enrich.work_for(conn, cat.key, item["title"]) if cat.lookup else None
+    if cat.lookup == "igdb":
+        work = enrich.work_for(conn, cat.key, item["title"])
+    else:
+        work = media_lookup.work_of(conn, cat.key, item) if cat.lookup else None
     return templates.TemplateResponse(request, "item.html", {
         "cat": cat, "fields": fields, "catalog_links": catalog_links, "item": item, "origins": origins, "sections": sections, "sources": sources,
         "work": work, "genres": json.loads(work["genres"]) if work else [],

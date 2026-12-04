@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
 
-from . import admin_web, db, enrich, events, files, notify, review, web
+from . import admin_web, db, enrich, events, files, media_lookup, notify, review, web
 from .auth import hash_token
 from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
@@ -26,9 +26,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         """Run the catalog lookup and the notifications in the background (each only when it is set up)."""
         app.state.worker = enrich.start_worker(db_path, app.state.covers)
+        app.state.media_worker = media_lookup.start_worker(db_path, app.state.covers)
         app.state.sender = notify.start_sender(db_path)
         yield
-        for thread in (app.state.worker, app.state.sender):
+        for thread in (app.state.worker, app.state.media_worker, app.state.sender):
             if thread is not None:
                 thread.stop()
 
@@ -37,7 +38,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     app.state.db_path = db_path
     # Covers live next to the database (data/covers in the container's /data volume).
     app.state.covers = Path(db_path).resolve().parent / "covers"
-    app.state.worker = app.state.sender = app.state.notify_test = None
+    app.state.worker = app.state.media_worker = app.state.sender = app.state.notify_test = None
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(web.router)
     app.include_router(files.router)
@@ -71,7 +72,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                      conn: sqlite3.Connection = Depends(get_conn)) -> SnapshotResult:
         """Replace the calling source's items with the posted snapshot, then wake the lookup and the sender."""
         result = apply_snapshot(conn, source_id, snap)
-        for thread in (app.state.worker, app.state.sender):
+        for thread in (app.state.worker, app.state.media_worker, app.state.sender):
             if thread is not None:
                 thread.poke()
         return result

@@ -23,7 +23,15 @@
       {% if added %}&middot; Added: {{ added }}{% endif %}
       {% if updated %}&middot; Updated: {{ updated }}{% endif %}
     </p>
-    {% if work %}
+    {% if work and cat.lookup == 'tmdb' %}
+    {% if work.status == 'matched' %}
+    <p class="meta catalog">
+      TMDB: {% if work.url %}<a href="{{ work.url }}" target="_blank" rel="noopener noreferrer">{{ work.title }}</a>{% else %}{{ work.title }}{% endif %}
+      {% if work.release_year %}({{ work.release_year }}){% endif %}
+      {% if genres %}&middot; {{ genres|join(", ") }}{% endif %}
+    </p>
+    {% elif work.status == 'not_found' %}<p class="meta catalog">TMDB: not found under this id</p>{% endif %}
+    {% elif work %}
     <p class="meta catalog">
       {% if work.status == 'matched' %}
       IGDB: {% if work.url %}<a href="{{ work.url }}" target="_blank" rel="noopener noreferrer">{{ work.title }}</a>{% else %}{{ work.title }}{% endif %}
@@ -36,8 +44,11 @@
       &middot; <a href="/review/{{ work.id }}">{{ 'Change' if work.status == 'matched' else 'Choose' }}</a>
     </p>
     {% endif %}
-    {% if catalog_links %}
-    <p class="meta catalog">{% for name, url in catalog_links.items() %}{{ ' · ' if not loop.first }}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ name }}</a>{% endfor %}</p>
+    {# The TMDB line above already links to TMDB once a movie or show was found there. #}
+    {% set matched = work and cat.lookup == 'tmdb' and work.status == 'matched' %}
+    {% set others = catalog_links|dictsort|rejectattr('0', 'equalto', 'TMDB' if matched else '')|list %}
+    {% if others %}
+    <p class="meta catalog">{% for name, url in others %}{{ ' · ' if not loop.first }}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ name }}</a>{% endfor %}</p>
     {% endif %}
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if description %}<p>{{ description }}</p>{% endif %}

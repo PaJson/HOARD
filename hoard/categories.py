@@ -19,7 +19,7 @@ class Category:
     # One item and several, as the pages count them: "1 movie", "5 movies".
     noun: str
     sections: tuple[tuple[str, str], ...]
-    # Which outside catalog the server looks items up in ("igdb"), or "" when the agent's ids are all there is.
+    # Which outside catalog the server looks items up in: "igdb" by title (with a review), "tmdb" by the folder's id.
     lookup: str = ""
     # What the list calls the sub-category: where the files came from (games) or which library they are in.
     origin_label: str = "Origin"
@@ -27,8 +27,10 @@ class Category:
 
 CATEGORIES = {c.key: c for c in (
     Category("games", "Games", "/games", "game", GAME_SECTIONS, lookup="igdb"),
-    Category("movies", "Movies", "/movies", "movie", (("main", "Movie"), ("extra", "Extras")), origin_label="Library"),
-    Category("tv", "TV Shows", "/tv", "show", (("main", "Seasons"), ("extra", "Extras")), origin_label="Library"),
+    Category("movies", "Movies", "/movies", "movie", (("main", "Movie"), ("extra", "Extras")), lookup="tmdb",
+             origin_label="Library"),
+    Category("tv", "TV Shows", "/tv", "show", (("main", "Seasons"), ("extra", "Extras")), lookup="tmdb",
+             origin_label="Library"),
 )}
 
 # Ids that name a movie or a show for sure, in the order they are trusted for joining copies.

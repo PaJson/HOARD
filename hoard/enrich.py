@@ -17,6 +17,7 @@ from modules.titles import group_key
 from . import db
 from .igdb import IMAGE_ID, Igdb, IgdbError, credentials, download_image
 from .matching import EDITION, EXACT, Decision, decide, search_term, without_editions
+from .tmdb import COVER_ID, TmdbError, download_poster
 
 log = logging.getLogger("hoard.enrich")
 
@@ -133,13 +134,14 @@ def look_up(conn: sqlite3.Connection, work: sqlite3.Row, catalog: Catalog) -> De
 
 def save_cover(covers: Path, image_id: str | None) -> Path | None:
     """Make sure a cover is on disk (download it once) and return its path; None if there is none or it failed."""
-    if not image_id or not IMAGE_ID.match(image_id):
+    if not image_id or not (IMAGE_ID.match(image_id) or COVER_ID.match(image_id)):
         return None
     path = covers / f"{image_id}.jpg"
     if not path.exists():
         try:
-            data = download_image(image_id)
-        except IgdbError as e:
+            # TMDB posters are named tmdb-<file>, IGDB covers by their plain image id.
+            data = download_poster(image_id) if COVER_ID.match(image_id) else download_image(image_id)
+        except (IgdbError, TmdbError) as e:
             log.warning("Cover %s: %s", image_id, e)
             return None
         covers.mkdir(parents=True, exist_ok=True)
@@ -153,7 +155,8 @@ def save_cover(covers: Path, image_id: str | None) -> Path | None:
 def enrich_pending(conn: sqlite3.Connection, catalog: Catalog, covers: Path | None, limit: int = BATCH) -> int:
     """Look up to `limit` works that wait for it; return how many were looked up (0: nothing left to do)."""
     sync_works(conn)
-    works = conn.execute("SELECT * FROM works WHERE status = 'pending' ORDER BY id LIMIT ?", (limit,)).fetchall()
+    works = conn.execute("SELECT * FROM works WHERE status = 'pending' AND category = 'games' ORDER BY id LIMIT ?",
+                         (limit,)).fetchall()
     for work in works:
         decision = look_up(conn, work, catalog)
         apply(conn, work["id"], decision)
@@ -164,20 +167,28 @@ def enrich_pending(conn: sqlite3.Connection, catalog: Catalog, covers: Path | No
     return len(works)
 
 
-def counts(conn: sqlite3.Connection) -> dict[str, int]:
-    """Return how many works are matched, waiting for review, not found and still to look up."""
-    found = {r["status"]: r["n"] for r in conn.execute("SELECT status, COUNT(*) AS n FROM works GROUP BY status")}
+def counts(conn: sqlite3.Connection, category: str = "games") -> dict[str, int]:
+    """Return how many works of a category are matched, waiting for review, not found and still to look up."""
+    found = {r["status"]: r["n"] for r in conn.execute(
+        "SELECT status, COUNT(*) AS n FROM works WHERE category = ? GROUP BY status", (category,))}
     return {s: found.get(s, 0) for s in ("matched", "review", "not_found", "pending")}
 
 
 class Worker:
-    """The background thread that keeps looking works up; poke() wakes it after a snapshot or a new search."""
+    """The background thread that keeps looking works up; poke() wakes it after a snapshot or a new search.
 
-    def __init__(self, db_path: str, covers: Path, catalog: Catalog) -> None:
+    round() does one batch (IGDB here; media_lookup.MediaWorker overrides it for TMDB); errors in PAUSE are an
+    outside service that is down, logged as a warning.
+    """
+
+    PAUSE: tuple[type[Exception], ...] = (IgdbError,)
+    NAME = "hoard-enrich"
+
+    def __init__(self, db_path: str, covers: Path, catalog: Catalog | None) -> None:
         """Prepare the thread; start() runs it."""
         self.db_path, self.covers, self.catalog = db_path, covers, catalog
         self._wake, self._stop = threading.Event(), threading.Event()
-        self._thread = threading.Thread(target=self._run, name="hoard-enrich", daemon=True)
+        self._thread = threading.Thread(target=self._run, name=self.NAME, daemon=True)
 
     def start(self) -> None:
         """Start looking works up."""
@@ -198,13 +209,17 @@ class Worker:
         self._wake.wait(seconds)
         self._wake.clear()
 
+    def round(self, conn: sqlite3.Connection) -> int:
+        """Look up one batch of works; return how many (0: nothing left)."""
+        return enrich_pending(conn, self.catalog, self.covers) if self.catalog else 0
+
     def _run(self) -> None:
         """Look works up in batches until none is left, then rest; a failure waits RETRY_SECONDS and tries again."""
         while not self._stop.is_set():
             try:
                 with closing(db.connect(self.db_path)) as conn:
-                    done = enrich_pending(conn, self.catalog, self.covers)
-            except IgdbError as e:
+                    done = self.round(conn)
+            except self.PAUSE as e:
                 log.warning("Lookup paused: %s", e)
                 self._rest(RETRY_SECONDS)
                 continue
