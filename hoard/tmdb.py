@@ -1,6 +1,6 @@
 """TMDB client: details of a movie or a show by its id, posters; answers are cached in SQLite like IGDB's.
 
-Read from TMDB's docs (developer.themoviedb.org, 2026-12-04), not yet run against the real service: v3 with the
+Read from TMDB's docs (developer.themoviedb.org, 2026-12-04), run on optiplex the same day: v3 with the
 "API Read Access Token" as a Bearer header, GET /3/movie/{id}, /3/tv/{id}, /3/find/{id}?external_source=tvdb_id,
 posters at image.tmdb.org/t/p/<size><poster_path>. Free for non-commercial use with attribution to TMDB.
 """
