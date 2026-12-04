@@ -1,4 +1,4 @@
-"""Command line admin: create sources and their tokens (the token is shown once)."""
+"""Command line admin: create sources and clients and their tokens (a token is shown once)."""
 import argparse
 import json
 import os
@@ -6,12 +6,15 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from . import db
+from . import db, notify
 from .auth import hash_token, new_token
 
 USAGE = """
 python -m hoard.admin create-source --kind folder --label Local --badge-text LOCAL
 python -m hoard.admin list-sources
+python -m hoard.admin create-client --label "Desktop"
+python -m hoard.admin list-clients
+python -m hoard.admin test-notify
 python -m hoard.admin ensure-source --kind folder --label Local --credentials /data/folder-agent.json
 
 The token is printed once; only its hash is stored. ensure-source is for container start-up:
@@ -31,6 +34,16 @@ def create_source(conn: sqlite3.Connection, kind: str, label: str,
             " VALUES (?,?,?,?,?,?)",
             (kind, label, badge_text, badge_color, root_path, hash_token(token)),
         )
+    assert cur.lastrowid is not None  # an INSERT always sets it
+    return cur.lastrowid, token
+
+
+def create_client(conn: sqlite3.Connection, label: str) -> tuple[int, str]:
+    """Add a client that may read events and mark them read; return (id, token), storing only the hash."""
+    token = new_token()
+    with conn:
+        cur = conn.execute("INSERT INTO clients (label, token_hash, created_at) VALUES (?,?,?)",
+                           (label, hash_token(token), db.utcnow_iso()))
     assert cur.lastrowid is not None  # an INSERT always sets it
     return cur.lastrowid, token
 
@@ -74,8 +87,25 @@ def ensure_source(conn: sqlite3.Connection, kind: str, label: str, credentials: 
     return True
 
 
+def test_notify() -> int:
+    """Send a test message with the settings from the environment; return the exit code."""
+    found = notify.settings()
+    if found is None:
+        print("Notifications are off: set HOARD_NTFY_URL and HOARD_NTFY_TOPIC.")
+        return 1
+    ntfy, minimal, page = found
+    try:
+        ntfy.send("HOARD: test", "Notifications from HOARD reach this topic.",
+                  f"{page}/updates" if page else None)
+    except notify.NotifyError as e:
+        print(f"Not sent: {e}")
+        return 1
+    print(f"Sent to {ntfy.url} (topic not shown){', counts only' if minimal else ''}.")
+    return 0
+
+
 def main() -> None:
-    """Parse the command line and run create-source, ensure-source or list-sources."""
+    """Parse the command line and run one of the commands in USAGE."""
     ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", default=os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH))
@@ -93,8 +123,14 @@ def main() -> None:
     e.add_argument("--badge-color")
     e.add_argument("--credentials", required=True, help="JSON file the agent reads its token from")
     sub.add_parser("list-sources")
+    cl = sub.add_parser("create-client", help="a token for a program that follows the events")
+    cl.add_argument("--label", required=True)
+    sub.add_parser("list-clients")
+    sub.add_parser("test-notify", help="send a test message with the HOARD_NTFY_* settings")
     args = ap.parse_args()
 
+    if args.cmd == "test-notify":
+        raise SystemExit(test_notify())
     db.init_db(args.db)
     # closing() because sqlite3's own `with` only ends the transaction and leaves the file open
     with closing(db.connect(args.db)) as conn:
@@ -106,6 +142,12 @@ def main() -> None:
             wrote = ensure_source(conn, args.kind, args.label, Path(args.credentials),
                                   args.badge_text, args.badge_color)
             print("Wrote new credentials." if wrote else "Credentials are up to date.")
+        elif args.cmd == "create-client":
+            cid, token = create_client(conn, args.label)
+            print(f"Client {cid} created. Token (shown once, store it safely):\n{token}")
+        elif args.cmd == "list-clients":
+            for r in conn.execute("SELECT id, label, created_at FROM clients"):
+                print(f"{r['id']}\t{r['label']}\tcreated: {r['created_at']}")
         else:
             for r in conn.execute("SELECT id, kind, label, last_snapshot_at FROM sources"):
                 print(f"{r['id']}\t{r['kind']}\t{r['label']}\t"

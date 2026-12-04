@@ -25,6 +25,7 @@ htmlcov/
 
 # Runtime data (database, cached images, staging)
 data/
+ntfy-data/
 *.sqlite
 *.sqlite3
 *.db

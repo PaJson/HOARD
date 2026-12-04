@@ -1,0 +1,158 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from hoard import db, events
+from hoard.admin import create_client, create_source
+from hoard.main import create_app
+from hoard.schemas import SnapshotIn
+from hoard.snapshot import apply_snapshot
+
+
+def item(key, title=None, versions=()):
+    return {"key": key, "category": "games", "title": title or key.title(),
+            "versions": [{"label": label, "kind": "files", "role": role} for label, role in versions]}
+
+
+def snap(*items):
+    return SnapshotIn.model_validate({"generated_at": "2026-12-03T18:00:00Z", "items": list(items),
+                                      "allow_empty": True})
+
+
+@pytest.fixture
+def env(tmp_path):
+    path = str(tmp_path / "t.sqlite3")
+    app = create_app(path)
+    conn = db.connect(path)
+    sid, token = create_source(conn, "folder", "Local")
+    _, client_token = create_client(conn, "Desktop")
+    yield {"client": TestClient(app), "conn": conn, "sid": sid, "token": token, "client_token": client_token}
+    conn.close()
+
+
+def all_events(conn):
+    return [(r["type"], r["title"], r["version"], r["role"]) for r in conn.execute("SELECT * FROM events ORDER BY id")]
+
+
+def test_the_first_snapshot_is_only_the_baseline(env):
+    apply_snapshot(env["conn"], env["sid"], snap(item("a", versions=[("A-Group", "main")])))
+    assert all_events(env["conn"]) == []
+
+
+def test_new_games_new_versions_and_missing_items_are_events(env):
+    conn, sid = env["conn"], env["sid"]
+    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main")]), item("b")))
+    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main"), ("A.Update.v2-Group", "update")]),
+                                   item("c", versions=[("C-Group", "main")])))
+    assert all_events(conn) == [("new_version", "A", "A.Update.v2-Group", "update"), ("new_item", "C", None, None),
+                                ("missing", "B", None, None)]
+    # The same snapshot again changes nothing, and an item already missing is not reported twice.
+    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main"), ("A.Update.v2-Group", "update")]),
+                                   item("c", versions=[("C-Group", "main")])))
+    assert len(all_events(conn)) == 3
+
+
+def test_a_version_is_new_when_its_heading_differs(env):
+    conn, sid = env["conn"], env["sid"]
+    v = {"label": "Game-Group", "kind": "files", "heading": "P2P"}
+    apply_snapshot(conn, sid, SnapshotIn.model_validate(
+        {"generated_at": "2026-12-03T18:00:00Z", "items": [{"key": "a", "category": "games", "title": "A",
+                                                            "versions": [v]}]}))
+    apply_snapshot(conn, sid, SnapshotIn.model_validate(
+        {"generated_at": "2026-12-03T18:00:00Z", "items": [{"key": "a", "category": "games", "title": "A",
+                                                            "versions": [v, {**v, "heading": "Scene"}]}]}))
+    assert [e[0] for e in all_events(conn)] == ["new_version"]
+
+
+def test_an_event_outlives_its_purged_item(env):
+    conn, sid = env["conn"], env["sid"]
+    apply_snapshot(conn, sid, snap(item("a"), item("b")))
+    apply_snapshot(conn, sid, snap(item("a")))
+    apply_snapshot(conn, sid, snap(item("a")), now=datetime.now(UTC) + timedelta(days=31))
+    row = conn.execute("SELECT title, item_id FROM events WHERE type = 'missing'").fetchone()
+    assert (row["title"], row["item_id"]) == ("B", None)
+
+
+def test_the_bell_counts_unread_news_only(env):
+    conn, sid = env["conn"], env["sid"]
+    apply_snapshot(conn, sid, snap(item("a"), item("b")))
+    apply_snapshot(conn, sid, snap(item("a"), item("c")))
+    assert events.unread_count(conn) == 1  # c is new; b missing does not count
+    page = env["client"].get("/games").text
+    assert 'href="/updates"' in page and '<span class="count">1</span>' in page
+
+
+# --- The events API --------------------------------------------------------------------------------------------
+
+def api(env, method, path, token=None, **kw):
+    headers = {"Authorization": f"Bearer {token or env['client_token']}"}
+    return env["client"].request(method, path, headers=headers, **kw)
+
+
+def make_events(env, count):
+    conn, sid = env["conn"], env["sid"]
+    apply_snapshot(conn, sid, snap(item("base")))
+    apply_snapshot(conn, sid, snap(item("base"), *(item(f"g{i}") for i in range(count))))
+
+
+def test_events_need_a_client_token(env):
+    assert env["client"].get("/api/v1/events").status_code == 401
+    assert api(env, "GET", "/api/v1/events", token="nope").status_code == 401
+    # An agent's token is no client token.
+    assert api(env, "GET", "/api/v1/events", token=env["token"]).status_code == 401
+    # And a client's token cannot send a snapshot.
+    r = api(env, "PUT", f"/api/v1/sources/{env['sid']}/snapshot",
+            json={"generated_at": "2026-12-03T18:00:00Z", "items": [item("x")]})
+    assert r.status_code == 401
+
+
+def test_events_since_an_id_in_pages(env, monkeypatch):
+    make_events(env, 5)
+    r = api(env, "GET", "/api/v1/events?since=0&limit=3").json()
+    assert [e["title"] for e in r["events"]] == ["G0", "G1", "G2"] and r["more"] is True
+    first = r["events"][0]
+    assert first["type"] == "new_item" and first["url"] == f"/games/{first['item_id']}"
+    assert first["source"] == {"id": env["sid"], "label": "Local"} and first["read"] is False
+    r = api(env, "GET", f"/api/v1/events?since={r['last_id']}&limit=3").json()
+    assert [e["title"] for e in r["events"]] == ["G3", "G4"] and r["more"] is False
+    r = api(env, "GET", f"/api/v1/events?since={r['last_id']}").json()
+    assert r["events"] == [] and r["unread"] == 5
+
+
+def test_marking_events_read(env):
+    make_events(env, 4)
+    ids = [e["id"] for e in api(env, "GET", "/api/v1/events").json()["events"]]
+    assert api(env, "POST", "/api/v1/events/read", json={"ids": ids[:1]}).json() == {"marked": 1, "unread": 3}
+    assert api(env, "POST", "/api/v1/events/read", json={"up_to": ids[2]}).json() == {"marked": 2, "unread": 1}
+    assert api(env, "POST", "/api/v1/events/read", json={}).status_code == 422
+    assert api(env, "POST", "/api/v1/events/read", json={"ids": [1], "up_to": 2}).status_code == 422
+
+
+# --- The Updates page ------------------------------------------------------------------------------------------
+
+def test_updates_page_lists_news_by_day(env):
+    conn, sid = env["conn"], env["sid"]
+    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main")]), item("b")))
+    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main"), ("A.DLC-Group", "dlc")]),
+                                   item("c")))
+    page = env["client"].get("/updates").text
+    assert "New game" in page and "DLC" in page and "A.DLC-Group" in page
+    assert "B" not in page.split("<h2>")[1]  # the missing item is not news
+    item_c = conn.execute("SELECT id FROM items WHERE key = 'c'").fetchone()[0]
+    assert f'href="/games/{item_c}"' in page and page.count('class="unread"') == 2
+    newest = conn.execute("SELECT MAX(id) FROM events WHERE type != 'missing'").fetchone()[0]
+    r = env["client"].post("/updates/read", data={"up_to": str(newest)}, follow_redirects=False)
+    assert r.status_code == 303 and events.unread_count(conn) == 0
+    assert 'class="unread"' not in env["client"].get("/updates").text
+
+
+def test_updates_page_without_events_and_older_pages(env, monkeypatch):
+    assert "Nothing new yet" in env["client"].get("/updates").text
+    monkeypatch.setattr(events, "PAGE", 2)
+    make_events(env, 3)
+    page = env["client"].get("/updates").text
+    assert "G2" in page and "G1" in page and "G0" not in page and "/updates?before=" in page
+    before = page.split("/updates?before=")[1].split('"')[0]
+    older = env["client"].get(f"/updates?before={before}").text
+    assert "G0" in older and "Mark all as read" not in older

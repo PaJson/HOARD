@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Updates &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block content %}
+<div class="up-head">
+  <h1>Updates</h1>
+  {% if newest and unread %}
+  <form method="post" action="/updates/read">
+    <input type="hidden" name="up_to" value="{{ newest }}">
+    <button type="submit">Mark all as read</button>
+  </form>
+  {% endif %}
+</div>
+<p class="meta">New games and new versions since the last scan of each source.
+  {% if unread %}{{ unread }} unread.{% endif %}</p>
+{% for name, events in days.items() %}
+<h2>{{ name }}</h2>
+<ul class="up-list">
+  {% for e in events %}
+  <li class="{{ 'unread' if not e.read }}">
+    <span class="up-tag up-{{ e.type }}{% if e.role %} up-{{ e.role }}{% endif %}">{{ e.label }}</span>
+    {% if e.url %}<a href="{{ e.url }}">{{ e.title }}</a>{% else %}<span>{{ e.title }}</span>{% endif %}
+    {% if e.version %}<span class="up-version">{{ e.version }}</span>{% endif %}
+    <span class="meta">{{ e.source }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">Nothing new yet. The first scan of a source only sets what it has; later scans report what changed.</p>
+{% endfor %}
+{% if older %}<p><a href="/updates?before={{ older }}">Older updates</a></p>{% endif %}
+{% endblock %}

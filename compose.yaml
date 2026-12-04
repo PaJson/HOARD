@@ -22,6 +22,13 @@ services:
       # written here; the values stay in .env (chmod 600).
       IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
       IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+      # Phone notifications through ntfy (see .env.example); off unless URL and topic are set.
+      HOARD_NTFY_URL: ${HOARD_NTFY_URL:-}
+      HOARD_NTFY_TOPIC: ${HOARD_NTFY_TOPIC:-}
+      HOARD_NTFY_TOKEN: ${HOARD_NTFY_TOKEN:-}
+      HOARD_NTFY_MINIMAL: ${HOARD_NTFY_MINIMAL:-}
+      # HOARD's own address as the phone reaches it, so a tap on a notification opens the Updates page.
+      HOARD_URL: ${HOARD_URL:-}
     ports:
       # Only this machine by default: put nginx in front. Use HOARD_BIND=0.0.0.0 only on a trusted LAN.
       - "${HOARD_BIND:-127.0.0.1}:${HOARD_PORT:-7777}:7777"
@@ -65,3 +72,28 @@ services:
       - ${HOARD_DATA:-./data}:/data:ro
       - ${HOARD_FOLDER_AGENT_CONFIG:-./config/folder-agent.toml}:/config/folder-agent.toml:ro
       - *srv
+
+  # Optional: a private ntfy server for phone notifications (https://ntfy.sh). Not started unless asked:
+  # docker compose --profile ntfy up -d, or COMPOSE_PROFILES=ntfy in .env. Setup: deploy/ntfy/README.md.
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.3
+    profiles: [ntfy]
+    restart: unless-stopped
+    user: "${HOARD_UID:-10001}:${HOARD_GID:-10001}"
+    command: serve
+    environment:
+      # The address your phone uses to reach this server (through nginx with HTTPS).
+      NTFY_BASE_URL: ${HOARD_NTFY_BASE_URL:-http://localhost}
+      NTFY_LISTEN_HTTP: ":8080"
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      NTFY_AUTH_FILE: /var/lib/ntfy/auth.db
+      # Nobody reads or writes a topic without a user or token.
+      NTFY_AUTH_DEFAULT_ACCESS: deny-all
+      NTFY_BEHIND_PROXY: "true"
+      # Instant delivery to an iPhone through ntfy.sh: off. Read deploy/ntfy/README.md before turning it on.
+      NTFY_UPSTREAM_BASE_URL: ${HOARD_NTFY_UPSTREAM:-}
+    ports:
+      - "${HOARD_NTFY_BIND:-127.0.0.1}:${HOARD_NTFY_PORT:-7780}:8080"
+    volumes:
+      # Users, tokens and the message cache; must be writable by HOARD_UID.
+      - ${HOARD_NTFY_DATA:-./ntfy-data}:/var/lib/ntfy

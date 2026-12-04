@@ -92,7 +92,33 @@ CREATE TABLE IF NOT EXISTS api_cache (
     PRIMARY KEY (system, request)
 );
 
+-- What changed between two snapshots of a source (a new game, a new version, a missing item), for the bell,
+-- the Updates page and the events API. The title is kept, so an event outlives its purged item.
+CREATE TABLE IF NOT EXISTS events (
+    id         INTEGER PRIMARY KEY,
+    type       TEXT NOT NULL,
+    source_id  INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    item_id    INTEGER REFERENCES items(id) ON DELETE SET NULL,
+    category   TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    version    TEXT,
+    role       TEXT,
+    created_at TEXT NOT NULL,
+    read       INTEGER NOT NULL DEFAULT 0,
+    -- Whether a notification (ntfy) went out about it.
+    sent       INTEGER NOT NULL DEFAULT 0
+);
+
+-- Programs that follow the events (a desktop client): their tokens read events and mark them read, nothing else.
+CREATE TABLE IF NOT EXISTS clients (
+    id         INTEGER PRIMARY KEY,
+    label      TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
+CREATE INDEX IF NOT EXISTS idx_events_read ON events(read);
 CREATE INDEX IF NOT EXISTS idx_works_status ON works(status);
 CREATE INDEX IF NOT EXISTS idx_versions_item ON versions(item_id);
 """

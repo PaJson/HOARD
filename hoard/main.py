@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
 
-from . import db, enrich, files, review, web
+from . import admin_web, db, enrich, events, files, notify, review, web
 from .auth import hash_token
 from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
@@ -24,22 +24,26 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        """Run the catalog lookup in the background while the server runs (only with IGDB credentials)."""
+        """Run the catalog lookup and the notifications in the background (each only when it is set up)."""
         app.state.worker = enrich.start_worker(db_path, app.state.covers)
+        app.state.sender = notify.start_sender(db_path)
         yield
-        if app.state.worker is not None:
-            app.state.worker.stop()
+        for thread in (app.state.worker, app.state.sender):
+            if thread is not None:
+                thread.stop()
 
     app = FastAPI(title=app_info.APP_NAME, version=app_info.__version__,
                   description=app_info.APP_TAGLINE, lifespan=lifespan)
     app.state.db_path = db_path
     # Covers live next to the database (data/covers in the container's /data volume).
     app.state.covers = Path(db_path).resolve().parent / "covers"
-    app.state.worker = None
+    app.state.worker = app.state.sender = app.state.notify_test = None
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(web.router)
     app.include_router(files.router)
     app.include_router(review.router)
+    app.include_router(events.router)
+    app.include_router(admin_web.router)
 
     @app.get("/api/v1/info")
     def get_info() -> dict[str, str]:
@@ -65,10 +69,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
     @app.put("/api/v1/sources/{source_id}/snapshot", response_model=SnapshotResult)
     def put_snapshot(snap: SnapshotIn, source_id: int = Depends(source_from_token),
                      conn: sqlite3.Connection = Depends(get_conn)) -> SnapshotResult:
-        """Replace the calling source's items with the posted snapshot, then wake the catalog lookup."""
+        """Replace the calling source's items with the posted snapshot, then wake the lookup and the sender."""
         result = apply_snapshot(conn, source_id, snap)
-        if app.state.worker is not None:
-            app.state.worker.poke()
+        for thread in (app.state.worker, app.state.sender):
+            if thread is not None:
+                thread.poke()
         return result
 
     @app.post("/api/v1/sources/{source_id}/heartbeat", status_code=204)
