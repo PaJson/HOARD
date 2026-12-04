@@ -1,7 +1,7 @@
 """The review page, where a person settles the lookups that were not sure, and the cached covers.
 
-Forms post plain URL-encoded bodies, read here without a form library. HOARD is private (LAN and Tailscale) and has
-no accounts, so these actions are open to anyone who can reach it, like the downloads.
+Forms post plain URL-encoded bodies, read here without a form library. The page and its actions need the admin
+password (admin_auth); the covers are open, as the game pages show them.
 """
 import json
 import sqlite3
@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from modules.titles import group_key
 
 from . import db, enrich
+from .admin_auth import ADMIN
 from .deps import get_conn
 from .igdb import IMAGE_ID, credentials
 from .matching import decide, search_term
@@ -80,7 +81,7 @@ def card(work: sqlite3.Row, items: dict[str, int], contents: dict[str, list[str]
             "contents": (contents or {}).get(work["group_key"], [])}
 
 
-@router.get("/review", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/review", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
 def review(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the lookups a person must settle: unsure matches first, then titles the catalog did not find."""
     enrich.sync_works(conn)
@@ -97,7 +98,7 @@ def review(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HT
     })
 
 
-@router.get("/review/{work_id}", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/review/{work_id}", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
 def review_one(request: Request, work_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render one work's lookup, to change a match from the game's page."""
     work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
@@ -130,7 +131,7 @@ def decided(request: Request, fields: dict[str, str], work_id: int) -> Response:
     return templates.TemplateResponse(request, "_review_done.html", {"w": work, "item_id": item_id})
 
 
-@router.post("/review/{work_id}/pick", include_in_schema=False)
+@router.post("/review/{work_id}/pick", include_in_schema=False, dependencies=ADMIN)
 async def review_pick(request: Request, work_id: int) -> Response:
     """Confirm one candidate as the game, and save its cover."""
     fields = await form(request)
@@ -143,7 +144,7 @@ async def review_pick(request: Request, work_id: int) -> Response:
     return decided(request, fields, work_id)
 
 
-@router.post("/review/{work_id}/none", include_in_schema=False)
+@router.post("/review/{work_id}/none", include_in_schema=False, dependencies=ADMIN)
 async def review_none(request: Request, work_id: int) -> Response:
     """Record that the game is not in the catalog, so it is not asked about again."""
     fields = await form(request)
@@ -153,7 +154,7 @@ async def review_none(request: Request, work_id: int) -> Response:
     return decided(request, fields, work_id)
 
 
-@router.post("/review/{work_id}/search", include_in_schema=False)
+@router.post("/review/{work_id}/search", include_in_schema=False, dependencies=ADMIN)
 async def review_search(request: Request, work_id: int) -> RedirectResponse:
     """Look the game up again under another name; the new candidates come back to the review list."""
     fields = await form(request)

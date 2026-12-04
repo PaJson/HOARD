@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign in &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block content %}
+<h1>Sign in as admin</h1>
+{% if on %}
+<p class="meta">The admin can review catalog matches and see the Admin page and the folder paths.</p>
+<form method="post" action="/login" class="login">
+  <input type="hidden" name="next" value="{{ next }}">
+  <input type="password" name="password" placeholder="Admin password" autocomplete="current-password" autofocus required>
+  <button type="submit">Sign in</button>
+</form>
+{% if wrong %}<p class="warn">Wrong password.</p>{% endif %}
+{% else %}
+<p class="meta">Admin is off: set HOARD_ADMIN_PASSWORD in the server's .env and restart it (docker compose up -d).</p>
+{% endif %}
+{% endblock %}

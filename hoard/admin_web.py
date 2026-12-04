@@ -1,21 +1,26 @@
-"""The Admin page: the sources and clients, the catalog lookup, the events and the notification settings.
+"""The Admin page (sources, clients, lookups, events, notifications) and signing in and out as admin.
 
 It only shows and tests; tokens are made on the command line (python -m hoard.admin), where they are shown once.
 """
+import asyncio
+import hmac
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import enrich, events, notify, tmdb
+from . import admin_auth, enrich, events, notify, tmdb
+from .admin_auth import ADMIN
 from .deps import get_conn
 from .igdb import credentials
 from .web import badge_color, templates
 
 router = APIRouter()
+# A wrong password waits this long, so guessing is slow.
+WRONG_DELAY = 1.0
 
 
 def utc(stamp: str) -> str:
@@ -74,7 +79,7 @@ def notifications() -> dict[str, Any]:
             "token": ntfy.has_token, "minimal": found.minimal, "page": found.page, "skipped": skipped}
 
 
-@router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/admin", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
 def admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the Admin page."""
     covers = request.app.state.covers
@@ -94,7 +99,7 @@ def admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTM
     })
 
 
-@router.post("/admin/test-notify", include_in_schema=False)
+@router.post("/admin/test-notify", include_in_schema=False, dependencies=ADMIN)
 def test_notify(request: Request) -> RedirectResponse:
     """Send a test notification and remember the outcome for the page (the error never holds the token)."""
     found = notify.settings()
@@ -110,3 +115,45 @@ def test_notify(request: Request) -> RedirectResponse:
     request.app.state.notify_test = {"ok": outcome[0], "text": outcome[1],
                                      "time": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")}
     return RedirectResponse("/admin", status_code=303)
+
+
+# --- Signing in -----------------------------------------------------------------------------------------------------
+
+def _next(target: str) -> str:
+    """Return where to go after signing in: an address on this site, else the start page."""
+    ok = target.startswith("/") and not target.startswith("//") and "\\" not in target
+    return target if ok else "/"
+
+
+@router.get("/login", response_class=HTMLResponse, include_in_schema=False)
+def login_page(request: Request, next: str = "/") -> HTMLResponse:
+    """Render the sign-in form."""
+    return templates.TemplateResponse(request, "login.html", {
+        "next": _next(next), "on": admin_auth.password() is not None, "wrong": False})
+
+
+@router.post("/login", include_in_schema=False)
+async def login(request: Request) -> Response:
+    """Check the password; on success set the cookie and go on, else show the form again after a short wait."""
+    from .review import form
+
+    fields = await form(request)
+    secret = admin_auth.password()
+    given = fields.get("password", "")
+    if secret is not None and hmac.compare_digest(given.encode("utf-8"), secret.encode("utf-8")):
+        response = RedirectResponse(_next(fields.get("next", "/")), status_code=303)
+        # HttpOnly: scripts cannot read it; Lax: other sites cannot post forms with it.
+        response.set_cookie(admin_auth.COOKIE, admin_auth.cookie_value(secret), max_age=admin_auth.DAYS * 86400,
+                            httponly=True, samesite="lax")
+        return response
+    await asyncio.sleep(WRONG_DELAY)
+    return templates.TemplateResponse(request, "login.html", {
+        "next": _next(fields.get("next", "/")), "on": secret is not None, "wrong": True}, status_code=401)
+
+
+@router.post("/logout", include_in_schema=False)
+def logout() -> RedirectResponse:
+    """Forget the admin cookie and go to the start page."""
+    response = RedirectResponse("/", status_code=303)
+    response.delete_cookie(admin_auth.COOKIE)
+    return response
