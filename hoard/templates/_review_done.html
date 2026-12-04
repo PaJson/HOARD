@@ -1,0 +1,6 @@
+{#- A card after the decision, swapped in place on the review list. -#}
+<section class="rv done" id="w{{ w.id }}">
+  {% if item_id %}<a href="/games/{{ item_id }}">{{ w.folder_title }}</a>{% else %}<b>{{ w.folder_title }}</b>{% endif %}
+  <span>&rarr; {% if w.status == 'matched' %}{{ w.title }}{% if w.release_year %} ({{ w.release_year }}){% endif %}{% else %}not on IGDB{% endif %}</span>
+  <a class="undo" href="/review/{{ w.id }}">Change</a>
+</section>

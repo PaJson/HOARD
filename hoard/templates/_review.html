@@ -1,21 +1,25 @@
 {# One work on the review pages: its game, what was searched, the candidates to pick from, and what else to do. #}
 {% macro work_card(w, configured, back, picked=none) %}
+{#- On the list page a decision replaces the card in place (htmx), so the list does not jump back to the top. #}
+{% set inplace = back == '/review' %}
 <section class="rv" id="w{{ w.id }}">
   <div class="rv-head">
     {% if w.item_id %}<a href="/games/{{ w.item_id }}">{{ w.folder_title }}</a>{% else %}<b>{{ w.folder_title }}</b>{% endif %}
     <span class="meta">searched for &ldquo;{{ w.term }}&rdquo;</span>
   </div>
   {% if w.reason and not w.confirmed %}<p class="rv-why">{{ w.reason }}</p>{% endif %}
+  {% if w.contents %}<p class="rv-has" title="{{ w.contents|join('\n') }}">Folder: {% for c in w.contents[:3] %}{{ ' · ' if not loop.first }}{{ c|truncate(60, true, '…', 0) }}{% endfor %}{% if w.contents|length > 3 %} · +{{ w.contents|length - 3 }} more{% endif %}</p>{% endif %}
   {% if w.candidates %}
   <div class="cands">
     {% for c in w.candidates %}
-    <form method="post" action="/review/{{ w.id }}/pick">
+    <form method="post" action="/review/{{ w.id }}/pick"{% if inplace %} hx-post="/review/{{ w.id }}/pick" hx-target="#w{{ w.id }}" hx-swap="outerHTML"{% endif %}>
       <input type="hidden" name="igdb_id" value="{{ c.igdb_id }}">
       <input type="hidden" name="back" value="{{ back }}">
       <button class="cand{{ ' on' if picked == c.igdb_id }}" title="This is the game{{ (': ' ~ c.summary[:300]) if c.summary }}">
         <span class="ccover">{% if c.cover %}<img src="/covers/{{ c.cover }}.jpg" alt="" loading="lazy" decoding="async">{% endif %}</span>
         <span class="cname">{{ c.name }}</span>
-        <span class="cmeta">{{ c.year or 'year unknown' }}{% if c.type %} &middot; {{ c.type }}{% endif %}</span>
+        <span class="cmeta">{{ c.year or 'year unknown' }}{% if c.type %} &middot; {{ c.type }}{% endif %}
+          {%- if c.computer == false %} &middot; <span class="console">consoles only</span>{% elif c.browser_only %} &middot; browser{% endif %}</span>
       </button>
     </form>
     {% endfor %}
@@ -32,7 +36,7 @@
       <input type="search" name="q" value="{{ w.term }}" aria-label="Search IGDB for">
       <button {{ 'disabled title="IGDB is not set up"' if not configured }}>Search again</button>
     </form>
-    <form method="post" action="/review/{{ w.id }}/none">
+    <form method="post" action="/review/{{ w.id }}/none"{% if inplace %} hx-post="/review/{{ w.id }}/none" hx-target="#w{{ w.id }}" hx-swap="outerHTML"{% endif %}>
       <input type="hidden" name="back" value="{{ back }}">
       <button title="Stop asking: this game is not on IGDB">Not on IGDB</button>
     </form>
