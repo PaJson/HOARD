@@ -80,6 +80,33 @@ HOARD_NTFY_MINIMAL=1
 
 Make the topic with `python -c "import secrets; print('hoard-' + secrets.token_urlsafe(24))"`, restart HOARD (`docker compose up -d`), test with `test-notify` as above, then subscribe to the topic in the ntfy app.
 
+## An ntfy server you already use
+
+If an ntfy server already sends you other messages (for example Uptime Kuma's server alerts), HOARD can use the same server: one server carries any number of topics. Give HOARD a topic of its own, though:
+
+- The ntfy app sets sound, priority and muting per topic, so server alerts can stay loud while game news stays quiet.
+- A token can be limited to one topic, so HOARD cannot write into the alerts and the other tool cannot write into HOARD's topic.
+- The other tool's setup does not change.
+
+What to do depends on the server:
+
+- **ntfy.sh**: as in "Public" above, with its own long random topic. Messages carry game titles and version names (Scene release names too); anyone who learns the topic can read them, so `HOARD_NTFY_MINIMAL=1` is worth it.
+- **Your own server with logins**: the other tool's token may only reach its own topic, so give HOARD its own user, write access to its topic and a token, as in step 4 of "Private" (prefix the commands with `docker exec -it <ntfy container>` if ntfy runs elsewhere), then set `HOARD_NTFY_URL` to the server's address (without the topic), `HOARD_NTFY_TOPIC` and `HOARD_NTFY_TOKEN`.
+
+In both cases set `HOARD_URL` to HOARD's address as the phone reaches it. A tap on a message opens the Updates page only while the phone is on the LAN or Tailscale; the message itself arrives anywhere.
+
+### Own server or ntfy.sh: still to decide
+
+| | ntfy.sh | Own server |
+| --- | --- | --- |
+| Running it | nothing to run | a container, nginx block, users and tokens |
+| Who can read | anyone who learns the topic (minimal mode hides titles) | only users with a login |
+| Phone away from home | works anywhere | needs Tailscale, or a public address |
+| iPhone | instant | delayed by up to hours unless the ntfy.sh relay (`HOARD_NTFY_UPSTREAM`) is on |
+| Outside party | ntfy.sh sees every message | none, or ntfy.sh sees only that something happened (relay on) |
+
+Switching later only means changing `.env` and resubscribing in the app; HOARD does not care which it is.
+
 ## Settings
 
 | Setting | Meaning |

@@ -240,7 +240,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first slice of stage 2 (grouping copies of a game) is built. The IGDB lookup (below) is on the branch `igdb-enrichment`: committed, tested and deployed, no pull request yet. The update events, ntfy notifications and the Admin page (below, stage 3) are on the branch `update-events`, made on top of `igdb-enrichment`: committed, tested and deployed, no pull request yet. Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned). optiplex runs `update-events` (2026-12-03: `igdb-enrichment` deployed with a wipe, 1442 folders rescanned and every title looked up; then `update-events` on top without a wipe, its first scan recorded no events because nothing had changed).
+As of 2026-12-04, version 0.1.0 (first release). Stage 1 is done and the first slice of stage 2 (grouping copies of a game) is built. The IGDB lookup (below) is on the branch `igdb-enrichment`: committed, tested and deployed, pull request opened 2026-12-04. The update events, ntfy notifications and the Admin page (below, stage 3) are on the branch `update-events`, made on top of `igdb-enrichment`: committed, tested and deployed, pull request opened 2026-12-04 with `igdb-enrichment` as its base. Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned). optiplex runs `update-events` (2026-12-03: `igdb-enrichment` deployed with a wipe, 1442 folders rescanned and every title looked up; then `update-events` on top without a wipe, its first scan recorded no events because nothing had changed).
 
 **Built and working**
 
@@ -294,8 +294,8 @@ As of 2026-12-03, version 0.1.0 (first release). Stage 1 is done and the first s
 **Next (in the order the user wants):**
 
 1. The user's own folder cleanup, driven by `./check-folders.sh` on optiplex (report: `/opt/docker/hoard/folder_report.txt`): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
-2. Go through the review list on optiplex, then open the pull request for `igdb-enrichment`; after its merge rebase `update-events` onto `main` (`git rebase --onto main igdb-enrichment update-events`) and open its pull request.
-3. Stage 3 without store accounts: try ntfy for real (the bundled server on optiplex, the phone app), the per-source choice of events. The store agents need the maintainer's logins.
+2. Merge the two pull requests: `igdb-enrichment` first; then rebase `update-events` onto `main` (`git rebase --onto main igdb-enrichment update-events`), force-push it, check its pull request targets `main`, and merge it. The maintainer goes through the review list on optiplex later (opened without it, decided 2026-12-04).
+3. Stage 3 without store accounts: decide own ntfy server or ntfy.sh (open decision below), try ntfy for real (the bundled server on optiplex, the phone app), the per-source choice of events. The store agents need the maintainer's logins.
 4. Stage 2 continued: matching copies by store ids (with the store agents), title plus year for title groups that hold two different games, the "possible duplicate" confirmation, then the Admin page with the origins table.
 5. Maybe: filters, search and sort refreshing only the panel (htmx) instead of reloading the page; colours and a theme (the user will decide later).
 
@@ -303,6 +303,7 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 
 **Open decisions and ideas**
 
+- ntfy: run an own ntfy server or keep using ntfy.sh. The maintainer already has a public ntfy address for Uptime Kuma's server alerts; HOARD can share that server but gets its own topic (and its own token). The comparison and the steps for an existing server are in `deploy/ntfy/README.md` ("An ntfy server you already use"). Not decided yet (2026-12-04).
 - Folder naming rules (":" becomes "-", forbidden characters become "_") are decoded only for the IGDB search (`hoard/matching.py` `search_term`); pages still show the folder name.
 - Editions live inside one plain game folder (`<game>` holds `<game>`, its Special and Ultimate Editions; told 2026-12-03), so a folder's IGDB match is the base game.
 - Versions: no version column for now; wait for a bigger data sample. The GOG file name pattern is noted above.
