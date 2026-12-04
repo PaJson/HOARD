@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from modules import app_info
 
-from . import db, enrich, media_lookup
+from . import db, enrich, matching, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
 from .deps import get_conn
 from .grouping import GameKey, copy_ids, copy_key, game_keys
@@ -362,6 +362,41 @@ def show(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_
     return item_page(request, CATEGORIES["tv"], item_id, conn)
 
 
+def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dict[str, str]) -> list[dict[str, Any]]:
+    """Return the parts of the catalog row under the heading: year, genres, the catalog's links and its state.
+
+    The catalog's own title only shows when it is not the heading in other words (a Swedish folder name for a movie
+    TMDB knows in English); the year in brackets, case and punctuation do not count. A part with `url` is a link,
+    `here` marks a link inside HOARD.
+    """
+    system = cat.lookup.upper()
+    parts: list[dict[str, Any]] = []
+    if work and work["status"] == "matched":
+        if work["release_year"]:
+            parts.append({"text": str(work["release_year"])})
+        if genres := json.loads(work["genres"] or "[]"):
+            parts.append({"text": ", ".join(genres)})
+        if matching.normalize(matching.search_term(title)) != matching.normalize(work["title"]):
+            parts.append({"text": f"{system}: “{work['title']}”"})
+        if work["url"]:
+            parts.append({"text": system, "url": work["url"]})
+    elif work and cat.lookup == "tmdb" and work["status"] == "not_found":
+        parts.append({"text": "TMDB: not found under this id"})
+    elif work and cat.lookup == "igdb":
+        parts.append({"text": {"review": "IGDB: not sure which game this is",
+                               "not_found": "IGDB: not in the catalog" if work["confirmed"] else "IGDB: not found",
+                               }.get(work["status"], "IGDB: not looked up yet")})
+    # The ids' own pages; the lookup's link above already covers its catalog.
+    parts += [{"text": name, "url": url} for name, url in sorted(links.items())
+              if not (name == system and any(p.get("url") for p in parts))]
+    if work and cat.lookup == "igdb":
+        if work["status"] == "matched" and not work["confirmed"]:
+            parts.append({"text": "matched by name"})
+        parts.append({"text": "Change" if work["status"] == "matched" else "Choose", "url": f"/review/{work['id']}",
+                      "here": True})
+    return parts
+
+
 def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Connection) -> HTMLResponse:
     """Render one game, movie or show: every copy of it, with the versions of each kind in one section.
 
@@ -443,8 +478,8 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
     else:
         work = media_lookup.work_of(conn, cat.key, item) if cat.lookup else None
     return templates.TemplateResponse(request, "item.html", {
-        "cat": cat, "fields": fields, "catalog_links": catalog_links, "item": item, "origins": origins, "sections": sections, "sources": sources,
-        "work": work, "genres": json.loads(work["genres"]) if work else [],
+        "cat": cat, "fields": fields, "item": item, "origins": origins, "sections": sections, "sources": sources,
+        "work": work, "catalog": catalog_line(cat, item["title"], work, catalog_links),
         # An agent's own description wins over the catalog's.
         "description": next((c["description"] for c in copies if c["description"]), None)
         or (work["description"] if work else None),

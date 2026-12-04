@@ -338,8 +338,11 @@ def test_a_rescan_keeps_the_works_and_a_new_title_gets_one(site):
 def test_the_game_page_and_the_list_show_the_catalog_data(site):
     web, _conn, _catalog, ids, items, _put, _covers = site
     page = web.get(f"/games/{items['Halo- Reach']}").text
-    assert '<img src="/covers/co1.jpg"' in page and "About Halo: Reach" in page and "(2010)" in page
-    assert "matched by name" in page and f'href="/review/{ids["Halo- Reach"]}">Change' in page
+    assert '<img src="/covers/co1.jpg"' in page and "About Halo: Reach" in page
+    row = page.split('<p class="meta catalog">')[1].split("</p>")[0]
+    # "Halo- Reach" is IGDB's "Halo: Reach" in folder spelling, so IGDB's title is not repeated.
+    assert row.startswith("2010 · ") and "IGDB: " not in row and '>IGDB</a>' in row
+    assert row.endswith(f' · matched by name · <a href="/review/{ids["Halo- Reach"]}">Change</a>')
     assert "not sure which game" in web.get(f"/games/{items['Prey']}").text
     listing = web.get("/games?view=grid").text
     assert listing.count('src="/covers/co1.jpg"') == 1  # one entry for both Halo folders

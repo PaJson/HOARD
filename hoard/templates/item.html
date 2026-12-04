@@ -23,32 +23,14 @@
       {% if added %}&middot; Added: {{ added }}{% endif %}
       {% if updated %}&middot; Updated: {{ updated }}{% endif %}
     </p>
-    {% if work and cat.lookup == 'tmdb' %}
-    {% if work.status == 'matched' %}
+    {% if catalog %}
     <p class="meta catalog">
-      TMDB: {% if work.url %}<a href="{{ work.url }}" target="_blank" rel="noopener noreferrer">{{ work.title }}</a>{% else %}{{ work.title }}{% endif %}
-      {% if work.release_year %}({{ work.release_year }}){% endif %}
-      {% if genres %}&middot; {{ genres|join(", ") }}{% endif %}
+      {%- for p in catalog %}{{ ' · ' if not loop.first }}
+      {%- if p.here %}<a href="{{ p.url }}">{{ p.text }}</a>
+      {%- elif p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.text }}</a>
+      {%- else %}{{ p.text }}{% endif %}
+      {%- endfor -%}
     </p>
-    {% elif work.status == 'not_found' %}<p class="meta catalog">TMDB: not found under this id</p>{% endif %}
-    {% elif work %}
-    <p class="meta catalog">
-      {% if work.status == 'matched' %}
-      IGDB: {% if work.url %}<a href="{{ work.url }}" target="_blank" rel="noopener noreferrer">{{ work.title }}</a>{% else %}{{ work.title }}{% endif %}
-      {% if work.release_year %}({{ work.release_year }}){% endif %}
-      {% if genres %}&middot; {{ genres|join(", ") }}{% endif %}
-      {% if not work.confirmed %}&middot; matched by name{% endif %}
-      {% elif work.status == 'review' %}IGDB: not sure which game this is
-      {% elif work.status == 'not_found' %}IGDB: {{ 'not in the catalog' if work.confirmed else 'not found' }}
-      {% else %}IGDB: not looked up yet{% endif %}
-      &middot; <a href="/review/{{ work.id }}">{{ 'Change' if work.status == 'matched' else 'Choose' }}</a>
-    </p>
-    {% endif %}
-    {# The TMDB line above already links to TMDB once a movie or show was found there. #}
-    {% set matched = work and cat.lookup == 'tmdb' and work.status == 'matched' %}
-    {% set others = catalog_links|dictsort|rejectattr('0', 'equalto', 'TMDB' if matched else '')|list %}
-    {% if others %}
-    <p class="meta catalog">{% for name, url in others %}{{ ' · ' if not loop.first }}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ name }}</a>{% endfor %}</p>
     {% endif %}
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if description %}<p>{{ description }}</p>{% endif %}
