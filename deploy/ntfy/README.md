@@ -95,7 +95,7 @@ What to do depends on the server:
 
 In both cases set `HOARD_URL` to HOARD's address as the phone reaches it. A tap on a message opens the Updates page only while the phone is on the LAN or Tailscale; the message itself arrives anywhere.
 
-### Own server or ntfy.sh: still to decide
+### Own server or ntfy.sh
 
 | | ntfy.sh | Own server |
 | --- | --- | --- |
