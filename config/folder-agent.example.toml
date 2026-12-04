@@ -7,6 +7,8 @@
 # ---- 1. Server ------------------------------------------------------------------------------------
 server_url = "http://127.0.0.1:8000"
 source_id = 1
+# A share that stops answering fails the scan (nothing is sent) after this many seconds without progress.
+# stall_seconds = 120
 
 # ---- 2. What @ folder names mean (libraries with layout = "at-folders") ---------------------------
 # The standard names need no entry here: origins GOG, P2P, SCS, Release, GitHub, GitLab, SourceForge;

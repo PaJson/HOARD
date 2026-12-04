@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 from modules.titles import group_key
 
@@ -47,7 +47,22 @@ def first_items(conn: sqlite3.Connection) -> dict[str, int]:
     return found
 
 
-def card(work: sqlite3.Row, items: dict[str, int]) -> dict[str, Any]:
+def folder_contents(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """Return the version names of every current game title group, the game itself first.
+
+    Shown on the review cards: a release name often tells the year or the edition (Black_And_White-FLT).
+    """
+    found: dict[str, list[str]] = {}
+    for r in conn.execute("SELECT i.title, v.label FROM versions v JOIN items i ON i.id = v.item_id"
+                          " WHERE i.category = 'games' AND i.missing_since IS NULL"
+                          " ORDER BY v.role != 'main', v.label COLLATE NOCASE"):
+        labels = found.setdefault(group_key(r["title"]), [])
+        if r["label"] not in labels:
+            labels.append(r["label"])
+    return found
+
+
+def card(work: sqlite3.Row, items: dict[str, int], contents: dict[str, list[str]] | None = None) -> dict[str, Any]:
     """Describe one work for the review page: its game, what was searched, why it is unsure and the candidates."""
     candidates = json.loads(work["candidates"])
     # The reason is worked out again from the stored candidates, as the lookup decided.
@@ -60,7 +75,8 @@ def card(work: sqlite3.Row, items: dict[str, int]) -> dict[str, Any]:
     return {"id": work["id"], "folder_title": work["folder_title"], "item_id": items.get(work["group_key"]),
             "term": search_term(work["search_title"] or work["folder_title"]), "status": work["status"],
             "confirmed": bool(work["confirmed"]), "title": work["title"], "year": work["release_year"],
-            "candidates": candidates[:SHOWN], "reason": reason}
+            "candidates": candidates[:SHOWN], "reason": reason,
+            "contents": (contents or {}).get(work["group_key"], [])}
 
 
 @router.get("/review", response_class=HTMLResponse, include_in_schema=False)
@@ -68,12 +84,13 @@ def review(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HT
     """Render the lookups a person must settle: unsure matches first, then titles the catalog did not find."""
     enrich.sync_works(conn)
     items = first_items(conn)
+    contents = folder_contents(conn)
     # Only works whose game still exists; a title that left every library keeps its work but is not listed.
     rows = [w for w in conn.execute("SELECT * FROM works WHERE status IN ('review', 'not_found') AND confirmed = 0"
                                     " ORDER BY folder_title COLLATE NOCASE") if w["group_key"] in items]
     return templates.TemplateResponse(request, "review.html", {
-        "unsure": [card(w, items) for w in rows if w["status"] == "review"],
-        "missing": [card(w, items) for w in rows if w["status"] == "not_found"],
+        "unsure": [card(w, items, contents) for w in rows if w["status"] == "review"],
+        "missing": [card(w, items, contents) for w in rows if w["status"] == "not_found"],
         "counts": enrich.counts(conn), "configured": credentials() is not None,
     })
 
@@ -87,7 +104,7 @@ def review_one(request: Request, work_id: int, conn: sqlite3.Connection = Depend
     chosen = conn.execute("SELECT value FROM external_ids WHERE work_id = ? AND system = 'igdb'",
                           (work_id,)).fetchone()
     return templates.TemplateResponse(request, "review_one.html", {
-        "w": card(work, first_items(conn)), "configured": credentials() is not None,
+        "w": card(work, first_items(conn), folder_contents(conn)), "configured": credentials() is not None,
         "picked": int(chosen["value"]) if chosen else None})
 
 
@@ -97,8 +114,22 @@ def _work(conn: sqlite3.Connection, work_id: int) -> None:
         raise HTTPException(404, "Not found")
 
 
+def decided(request: Request, fields: dict[str, str], work_id: int) -> Response:
+    """Answer a pick or a "not on IGDB": the decided card in place for the list page's htmx, else a redirect.
+
+    In place, the list keeps its scroll position and the next card is right there; without scripts the form
+    still works through the redirect.
+    """
+    if request.headers.get("HX-Request") != "true":
+        return back_to(fields)
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
+        item_id = first_items(conn).get(work["group_key"])
+    return templates.TemplateResponse(request, "_review_done.html", {"w": work, "item_id": item_id})
+
+
 @router.post("/review/{work_id}/pick", include_in_schema=False)
-async def review_pick(request: Request, work_id: int) -> RedirectResponse:
+async def review_pick(request: Request, work_id: int) -> Response:
     """Confirm one candidate as the game, and save its cover."""
     fields = await form(request)
     with closing(db.connect(request.app.state.db_path)) as conn:
@@ -107,17 +138,17 @@ async def review_pick(request: Request, work_id: int) -> RedirectResponse:
             raise HTTPException(400, "Not one of this game's candidates")
         cover = conn.execute("SELECT cover FROM works WHERE id = ?", (work_id,)).fetchone()["cover"]
     enrich.save_cover(request.app.state.covers, cover)
-    return back_to(fields)
+    return decided(request, fields, work_id)
 
 
 @router.post("/review/{work_id}/none", include_in_schema=False)
-async def review_none(request: Request, work_id: int) -> RedirectResponse:
+async def review_none(request: Request, work_id: int) -> Response:
     """Record that the game is not in the catalog, so it is not asked about again."""
     fields = await form(request)
     with closing(db.connect(request.app.state.db_path)) as conn:
         _work(conn, work_id)
         enrich.reject(conn, work_id)
-    return back_to(fields)
+    return decided(request, fields, work_id)
 
 
 @router.post("/review/{work_id}/search", include_in_schema=False)

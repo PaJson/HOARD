@@ -551,3 +551,29 @@ def test_a_full_game_wins_over_its_browser_version():
     assert d.status == "matched" and d.chosen and d.chosen["igdb_id"] == 2
     assert candidate({"id": 1, "name": "x", "platforms": [82]})["browser_only"] is True
     assert candidate({"id": 1, "name": "x", "platforms": [82, 6]})["browser_only"] is False
+
+
+def test_a_review_card_shows_what_the_folder_holds_and_decides_in_place(site):
+    web, _conn, _catalog, ids, *_ = site
+    page = web.get("/review").text
+    card = page.split(f'id="w{ids["Prey"]}"')[1].split("</section>")[0]
+    assert '<p class="rv-has" title="P2P">Folder: P2P</p>' in card
+    assert f'hx-post="/review/{ids["Prey"]}/pick" hx-target="#w{ids["Prey"]}"' in card
+    # From the list page's htmx the answer is the decided card, not a redirect.
+    r = web.post(f"/review/{ids['Prey']}/pick", data={"igdb_id": "3", "back": "/review"},
+                 headers={"HX-Request": "true"}, follow_redirects=False)
+    assert r.status_code == 200
+    assert f'<section class="rv done" id="w{ids["Prey"]}">' in r.text and "&rarr; Prey (2017)" in r.text
+    r = web.post(f"/review/{ids['Unknown Thing']}/none", data={"back": "/review"}, headers={"HX-Request": "true"})
+    assert "not on IGDB" in r.text and f'href="/review/{ids["Unknown Thing"]}">Change' in r.text
+    # The single page still redirects (its forms have no htmx).
+    assert "hx-post" not in web.get(f"/review/{ids['Prey']}").text
+
+
+def test_a_candidate_only_on_consoles_is_marked(site):
+    web, conn, _catalog, ids, *_ = site
+    cands = json.loads(work(conn, ids["Prey"])["candidates"])
+    cands[0]["computer"] = False
+    conn.execute("UPDATE works SET candidates = ? WHERE id = ?", (json.dumps(cands), ids["Prey"]))
+    conn.commit()
+    assert web.get("/review").text.count('<span class="console">consoles only</span>') == 1

@@ -1,7 +1,8 @@
 """Turn game folders into snapshot items. Reads only; never changes a file.
 
 Any unreadable path raises ScanError, so the caller sends nothing and the server keeps the
-old catalog. The two folder layouts and the link-file rule are described just below.
+old catalog. A share that hangs instead of failing is caught by watched_snapshot. The folder
+layouts and the link-file rule are described just below.
 """
 # Layouts (see the config example):
 #
@@ -16,6 +17,8 @@ import ctypes
 import os
 import struct
 import sys
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NoReturn
@@ -28,6 +31,23 @@ LOOSE_SUFFIXES = (".url", ".htm", ".html")
 
 class ScanError(Exception):
     """A library could not be read: the scan is abandoned and nothing is sent."""
+
+
+class _Progress:
+    """Remember when the scan last started to read something, and what, so a hang can be noticed and named."""
+
+    def __init__(self) -> None:
+        """Start as if something had just been read."""
+        self.at = time.monotonic()
+        self.path = ""
+
+    def touch(self, path: str) -> None:
+        """Note that the scan is about to read this path."""
+        self.at = time.monotonic()
+        self.path = path
+
+
+PROGRESS = _Progress()
 
 
 @dataclass
@@ -54,6 +74,7 @@ def tree_stats(path: str) -> tuple[int, int, float | None]:
     """(total bytes, file count, newest file mtime or None) of a file or a folder tree.
     Symlinks are not followed."""
     try:
+        PROGRESS.touch(path)
         if os.path.isfile(path):
             st = os.lstat(path)
             return st.st_size, 1, st.st_mtime
@@ -61,6 +82,7 @@ def tree_stats(path: str) -> tuple[int, int, float | None]:
         newest = None
         for root, _dirs, files in os.walk(path, onerror=_raise):
             for name in files:
+                PROGRESS.touch(os.path.join(root, name))
                 st = os.lstat(os.path.join(root, name))
                 size += st.st_size
                 count += 1
@@ -112,6 +134,7 @@ def _created(path: str) -> float | None:
 
     Windows and macOS give st_birthtime; on Linux it comes from statx.
     """
+    PROGRESS.touch(path)
     try:
         birth = getattr(os.lstat(path), "st_birthtime", None)
     except OSError as e:
@@ -121,6 +144,7 @@ def _created(path: str) -> float | None:
 
 def _listdir(path: str) -> list[os.DirEntry[str]]:
     """Return the entries of a folder sorted by name, or raise ScanError."""
+    PROGRESS.touch(path)
     try:
         with os.scandir(path) as it:
             return sorted(it, key=lambda e: e.name.lower())
@@ -195,6 +219,7 @@ def _scan_children(lib: Library,
 
 def scan_library(lib: Library) -> list[dict[str, Any]]:
     """Scan one library into snapshot items; raise ScanError if it cannot be read."""
+    PROGRESS.touch(lib.path)
     if not os.path.isdir(lib.path):
         raise ScanError(f"Library folder not found: {lib.path}")
     scan = {"at-folders": _scan_at_folders, "children": _scan_children}.get(lib.layout)
@@ -229,3 +254,42 @@ def build_snapshot(libraries: list[Library], now: datetime | None = None) -> dic
         items.extend(scan_library(lib))
     stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"generated_at": stamp, "items": items}
+
+
+# The thread of a scan that hung. A read stuck in the kernel (a CIFS share with the "hard" option) cannot be
+# cancelled, so the thread stays; while it does, later rounds are refused instead of piling up more stuck threads.
+_stuck: threading.Thread | None = None
+
+
+def watched_snapshot(libraries: list[Library], stall_seconds: float) -> dict[str, Any]:
+    """Build the snapshot in a thread and raise ScanError if it reads nothing new for stall_seconds.
+
+    A big library is fine as long as it keeps moving; only a read that hangs (a share that stops answering)
+    trips it. The stuck thread is left behind (daemon) and the next call refuses to start until it ends.
+    """
+    global _stuck
+    if _stuck is not None:
+        if _stuck.is_alive():
+            raise ScanError(f"The previous scan is still stuck reading {PROGRESS.path}; nothing scanned")
+        _stuck = None
+    result: dict[str, Any] = {}
+
+    def work() -> None:
+        """Run the scan and keep its snapshot or its error for the caller."""
+        try:
+            result["snapshot"] = build_snapshot(libraries)
+        except BaseException as e:  # noqa: BLE001 - handed to the caller, which raises it again
+            result["error"] = e
+
+    PROGRESS.touch("")
+    thread = threading.Thread(target=work, name="folder-scan", daemon=True)
+    thread.start()
+    while thread.is_alive():
+        thread.join(min(1.0, stall_seconds))
+        idle = time.monotonic() - PROGRESS.at
+        if thread.is_alive() and idle > stall_seconds:
+            _stuck = thread
+            raise ScanError(f"No answer for {idle:.0f} s while reading {PROGRESS.path}; the share may hang")
+    if "error" in result:
+        raise result["error"]
+    return result["snapshot"]

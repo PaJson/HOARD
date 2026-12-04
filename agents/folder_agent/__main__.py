@@ -8,12 +8,13 @@ import os
 import sys
 import time
 import tomllib
+from collections.abc import Callable
 from typing import Any
 
 from .check import run_check
 from .kinds import merge_kinds
 from .releases import merge_words
-from .scanner import Library, ScanError, build_snapshot
+from .scanner import Library, ScanError, watched_snapshot
 
 USAGE = """
 python -m agents.folder_agent --config config/folder-agent.toml [--dry-run]
@@ -22,7 +23,9 @@ python -m agents.folder_agent --config /config/folder-agent.toml --credentials /
 
 The token comes from HOARD_AGENT_TOKEN (environment or a .env file), or from a credentials file
 (--credentials) holding {"source_id", "token"}, which the server writes on first start.
-With --every N it keeps running and scans every N minutes; a failed round is logged and retried.
+With --every N it keeps running and scans every N minutes; a failed round is logged and retried
+after at most 5 minutes. A share that stops answering fails the round once nothing new was read for
+stall_seconds (config, default 120); while that read stays stuck, later rounds fail at once.
 HOARD_SERVER_URL overrides server_url from the config.
 --check only reads folder names and prints what does not follow the folder rules (wrong @ names,
 update or DLC folders inside @P2P, release names that read as something other than the game...); it needs no token and sends nothing. Exit code 1
@@ -83,13 +86,17 @@ def read_credentials(path: str | None, cfg: dict[str, Any]) -> tuple[int, str]:
     return int(cfg["source_id"]), token
 
 
+# How long a scan may go without reading anything new before the share counts as hanging.
+DEFAULT_STALL_SECONDS = 120
+
+
 def run_once(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace) -> bool:
     """Scan once, then print (--dry-run) or send; return False if the round failed.
 
-    Nothing is sent when any library cannot be read, so the catalog keeps its old data.
+    Nothing is sent when any library cannot be read or stops answering, so the catalog keeps its old data.
     """
     try:
-        snapshot = build_snapshot(libraries)
+        snapshot = watched_snapshot(libraries, float(cfg.get("stall_seconds", DEFAULT_STALL_SECONDS)))
     except ScanError as e:
         print(f"Scan failed, nothing sent: {e}", file=sys.stderr)
         return False
@@ -134,10 +141,16 @@ def main() -> None:
         sys.exit(0 if run_check(libraries) else 1)
     if args.every is None:
         sys.exit(0 if run_once(cfg, libraries, args) else 1)
+    run_forever(cfg, libraries, args)
+
+
+def run_forever(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace,
+                sleep: Callable[[float], None] = time.sleep) -> None:
+    """Scan every args.every minutes until stopped; a failed round is tried again after at most 5 minutes."""
     while True:
         ok = run_once(cfg, libraries, args)
         # After a failed round try again sooner (but not in a tight loop) than the normal interval.
-        time.sleep(60 * (args.every if ok else min(args.every, 5)))
+        sleep(60 * (args.every if ok else min(args.every, 5)))
 
 
 if __name__ == "__main__":
