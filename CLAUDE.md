@@ -240,7 +240,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-12-04, version 0.1.0 (first release). Stage 1 is done and the first slice of stage 2 (grouping copies of a game) is built. The IGDB lookup (below) is on the branch `igdb-enrichment`: committed, tested and deployed, pull request opened 2026-12-04. The update events, ntfy notifications and the Admin page (below, stage 3) are on the branch `update-events`, made on top of `igdb-enrichment`: committed, tested and deployed, pull request opened 2026-12-04 with `igdb-enrichment` as its base. Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned). optiplex runs `update-events` (2026-12-03: `igdb-enrichment` deployed with a wipe, 1442 folders rescanned and every title looked up; then `update-events` on top without a wipe, its first scan recorded no events because nothing had changed).
+As of 2026-12-04, version 0.2.0. Stage 1 is done; from stage 2 the grouping of copies and the IGDB lookup are built; from stage 3 the update events, ntfy notifications and a read-only Admin page (all below, merged as #33 and #34). Docker/compose runs on optiplex behind nginx (Storage1 libraries scanned). optiplex runs the code of `main` (deployed from the branches before their merge, 2026-12-03: `igdb-enrichment` deployed with a wipe, 1442 folders rescanned and every title looked up; then `update-events` on top without a wipe, its first scan recorded no events because nothing had changed).
 
 **Built and working**
 
@@ -253,7 +253,7 @@ As of 2026-12-04, version 0.1.0 (first release). Stage 1 is done and the first s
 - Tooling: CI (tests on 3 OS x Python 3.11 and 3.14, ruff, Pyright), the `ANN` annotation rule, the docstring test, a release workflow (worked for v0.1.0), and a GitHub ruleset on `main` (pull request, the 8 checks, squash only). Run locally: `python -m uvicorn hoard.main:app --factory`; the agent token is `HOARD_AGENT_TOKEN` in `.env`.
 - `tools/gog_probe.py` was run: GOG's installer link works (Range 206, MD5 per 10 MiB chunk), so the GOG downloader will be our own Python. Not built yet.
 
-**IGDB lookup (stage 2, branch `igdb-enrichment`, not merged)**
+**IGDB lookup (stage 2)**
 
 - Tables `works` (one per title group: `category` + `group_key`; status `pending`, `matched`, `review`, `not_found`; `confirmed` when a person decided; title, description, genres, release year, cover image id, IGDB URL, the ranked `candidates` as JSON), `external_ids` (work, system, value) and `api_cache` (IGDB answers, 30 days). Nothing in `items` points to a work, so a rescan never touches it. No `overrides` or `images` table yet: a confirmed work is the stored correction, and covers are files named by IGDB's image id.
 - `hoard/igdb.py`: Twitch client-credentials sign-in (the secret goes in the request body, errors never include it), one request per 0.3 s, waits and retries on 429, signs in again on 401. Queries: `search "<term>"` and, when that has no exact hit, `where name ~ "<term>"` (IGDB's search missed Control (2019) for `CONTROL`). Covers come from `images.igdb.com/igdb/image/upload/t_cover_big/<id>.jpg` (264 x 374, checked: a real JPEG). Platform ids checked on the API: Linux 3, PC 6, DOS 13, Mac 14, Web browser 82 (counted as a computer: fan and Flash games).
@@ -264,7 +264,7 @@ As of 2026-12-04, version 0.1.0 (first release). Stage 1 is done and the first s
 - Tried on the real titles from optiplex (read-only copy of the database, run from this PC): of 1239 title groups 1078 matched alone, 109 to review, 52 not found (mostly tools, emulators, fan projects). Every match without an exact name was read by hand; the platform rule came from a wrong one (`Heroes of Might and Magic` -> the Game Boy Color game). A full lookup takes about 40 minutes at IGDB's pace (about 1.7 s per title).
 - Checked on optiplex 2026-12-03: the background thread looks titles up with the real IGDB and saves covers (no errors in the log). Not checked: the review page with a hundred real cards, the pages on a phone.
 
-**Update events (stage 3, branch `update-events`, deployed, not merged)**
+**Update events (stage 3)**
 
 - Tables `events` (type `new_item`, `new_version` or `missing`; source, item, category, title, version label, role, time, read flag; the item link becomes NULL when the item is purged, the title stays) and `clients` (label, token hash). New tables only, so no wipe is needed.
 - `hoard/snapshot.py` compares each snapshot with the source's earlier one: a new key is `new_item`, a version whose (role, heading, label) is new on a known item is `new_version`, an item that just went missing is `missing`. A source's first snapshot (no `last_snapshot_at`) is only the baseline. Folder releases are versions, so a new `Update` folder under `@P2P` or a new Scene release of a game is a `new_version` with its role.
@@ -294,7 +294,7 @@ As of 2026-12-04, version 0.1.0 (first release). Stage 1 is done and the first s
 **Next (in the order the user wants):**
 
 1. The user's own folder cleanup, driven by `./check-folders.sh` on optiplex (report: `/opt/docker/hoard/folder_report.txt`): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
-2. Merge the two pull requests: `igdb-enrichment` first; then rebase `update-events` onto `main` (`git rebase --onto main igdb-enrichment update-events`), force-push it, check its pull request targets `main`, and merge it. The maintainer goes through the review list on optiplex later (opened without it, decided 2026-12-04).
+2. The maintainer goes through the review list on optiplex (109 unsure matches).
 3. Stage 3 without store accounts: decide own ntfy server or ntfy.sh (open decision below), try ntfy for real (the bundled server on optiplex, the phone app), the per-source choice of events. The store agents need the maintainer's logins.
 4. Stage 2 continued: matching copies by store ids (with the store agents), title plus year for title groups that hold two different games, the "possible duplicate" confirmation, then the Admin page with the origins table.
 5. Maybe: filters, search and sort refreshing only the panel (htmx) instead of reloading the page; colours and a theme (the user will decide later).
