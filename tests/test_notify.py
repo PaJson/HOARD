@@ -73,6 +73,24 @@ def test_minimal_messages_name_no_game(conn):
     assert fake.sent == [("HOARD", "1 new game, 1 update.", None)]
 
 
+def show(seasons):
+    return {"key": "alf", "category": "tv", "title": "ALF", "fields": {"season_episodes": seasons},
+            "versions": [{"label": f"Season {n} · {c} episodes", "kind": "files"} for n, c in seasons.items()]}
+
+
+def test_a_show_counts_new_seasons_and_seasons_with_new_episodes(conn):
+    sid, _ = create_source(conn, "folder", "Local")
+    apply_snapshot(conn, sid, snap(show({"1": 2, "2": 1})))
+    apply_snapshot(conn, sid, snap(show({"1": 3, "2": 2, "3": 1})))
+    fake = FakeNotifier()
+    deliver(conn, fake)
+    title, text, _ = fake.sent[0]
+    assert title == "HOARD: 1 new season, 2 seasons with new episodes"
+    assert text.splitlines() == ["New episodes: ALF (Season 1 · 3 episodes, 1 new)",
+                                 "New episodes: ALF (Season 2 · 2 episodes, 1 new)",
+                                 "New season: ALF (Season 3 · 1 episode)"]
+
+
 def test_a_failed_send_is_tried_again(conn):
     news(conn, "balatro")
     with pytest.raises(NotifyError):

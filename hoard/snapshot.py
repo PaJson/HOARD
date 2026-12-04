@@ -2,12 +2,15 @@
 import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from . import events
 from .db import utcnow_iso
-from .schemas import SnapshotIn, SnapshotResult
+from .schemas import ItemIn, SnapshotIn, SnapshotResult
 
 MISSING_GRACE = timedelta(days=30)
+# An item's episodes per season number ("0" is Specials), sent by agents that know them (the folder agent's shows).
+SEASON_EPISODES = "season_episodes"
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -17,6 +20,38 @@ def _iso(moment: datetime | None) -> str | None:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=UTC)
     return utcnow_iso(moment.astimezone(UTC))
+
+
+def _episodes(fields: dict[str, Any]) -> dict[str, int] | None:
+    """Return an item's episodes per season, or None when it has none (or not in the expected shape)."""
+    counts = fields.get(SEASON_EPISODES)
+    if not isinstance(counts, dict):
+        return None
+    return {str(k): v for k, v in counts.items() if isinstance(v, int) and not isinstance(v, bool)}
+
+
+def _season_changes(item: ItemIn, item_id: int, before: dict[str, int] | None,
+                    after: dict[str, int]) -> list[events.Change]:
+    """Return a new season or a season's new episodes as events; nothing when the last scan had no counts.
+
+    Counts only grow news: an episode deleted or a season folder renamed is not reported.
+    """
+    if before is None:
+        return []  # the first scan that brings the counts is only their baseline
+    changes = []
+    for number, count in after.items():
+        was = before.get(number, 0)
+        if count <= was:
+            continue
+        name = "Specials" if number == "0" else f"Season {number}"
+        episodes = f"{count} episode{'' if count == 1 else 's'}"
+        if was == 0:
+            changes.append(events.Change("new_version", item_id, item.category, item.title,
+                                         f"{name} · {episodes}", "season"))
+        else:
+            changes.append(events.Change("new_version", item_id, item.category, item.title,
+                                         f"{name} · {episodes}, {count - was} new", "episode"))
+    return changes
 
 
 def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
@@ -35,7 +70,7 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
         baseline = conn.execute("SELECT last_snapshot_at FROM sources WHERE id = ?",
                                 (source_id,)).fetchone()[0] is None
         rows = {r["key"]: r for r in conn.execute(
-            "SELECT id, key, category, title, missing_since FROM items WHERE source_id = ?", (source_id,))}
+            "SELECT id, key, category, title, fields, missing_since FROM items WHERE source_id = ?", (source_id,))}
         existing = {k: r["id"] for k, r in rows.items()}
         known_categories = {r["category"] for r in rows.values()}
         changes: list[events.Change] = []
@@ -61,8 +96,14 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                 # A version is the same one when its role, heading and label are (a folder name, an installer).
                 before = {(r["role"], r["heading"], r["label"]) for r in conn.execute(
                     "SELECT role, heading, label FROM versions WHERE item_id = ?", (item_id,))}
+                # An item that counts its episodes per season reports its seasons through those counts instead.
+                after = _episodes(item.fields)
                 changes.extend(events.Change("new_version", item_id, item.category, item.title, v.label, v.role)
-                               for v in item.versions if (v.role, v.heading, v.label) not in before)
+                               for v in item.versions if (v.role, v.heading, v.label) not in before
+                               and not (after is not None and v.role == "main"))
+                if after is not None:
+                    changes.extend(_season_changes(item, item_id, _episodes(json.loads(rows[item.key]["fields"])),
+                                                   after))
                 conn.execute(
                     "UPDATE items SET category=?, subcategory=?, title=?, description=?,"
                     " external_ids=?, links=?, fields=?, last_seen=?, missing_since=NULL"
