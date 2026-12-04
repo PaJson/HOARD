@@ -1,0 +1,151 @@
+"""The review page, where a person settles the lookups that were not sure, and the cached covers.
+
+Forms post plain URL-encoded bodies, read here without a form library. HOARD is private (LAN and Tailscale) and has
+no accounts, so these actions are open to anyone who can reach it, like the downloads.
+"""
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+
+from modules.titles import group_key
+
+from . import db, enrich
+from .deps import get_conn
+from .igdb import IMAGE_ID, credentials
+from .matching import decide, search_term
+from .web import templates
+
+router = APIRouter()
+# Candidates shown per work; the rest are rarely the right one.
+SHOWN = 6
+
+
+async def form(request: Request) -> dict[str, str]:
+    """Return the fields of a posted form (the first value of each)."""
+    return {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8", "replace")).items()}
+
+
+def back_to(fields: dict[str, str], default: str = "/review") -> RedirectResponse:
+    """Redirect to the page the form came from (only an address on this site), else the default."""
+    target = fields.get("back", "")
+    ok = target.startswith("/") and not target.startswith("//") and "\\" not in target
+    return RedirectResponse(target if ok else default, status_code=303)
+
+
+def first_items(conn: sqlite3.Connection) -> dict[str, int]:
+    """Return the first current game item of every title group, to link a work to its game page."""
+    found: dict[str, int] = {}
+    for r in conn.execute("SELECT id, title FROM items WHERE category = 'games' AND missing_since IS NULL"
+                          " ORDER BY id"):
+        found.setdefault(group_key(r["title"]), r["id"])
+    return found
+
+
+def card(work: sqlite3.Row, items: dict[str, int]) -> dict[str, Any]:
+    """Describe one work for the review page: its game, what was searched, why it is unsure and the candidates."""
+    candidates = json.loads(work["candidates"])
+    # The reason is worked out again from the stored candidates, as the lookup decided.
+    if work["status"] != "review":
+        reason = ""
+    elif work["search_title"]:
+        reason = "Searched under another name: pick the right one."
+    else:
+        reason = decide(work["folder_title"], candidates).reason
+    return {"id": work["id"], "folder_title": work["folder_title"], "item_id": items.get(work["group_key"]),
+            "term": search_term(work["search_title"] or work["folder_title"]), "status": work["status"],
+            "confirmed": bool(work["confirmed"]), "title": work["title"], "year": work["release_year"],
+            "candidates": candidates[:SHOWN], "reason": reason}
+
+
+@router.get("/review", response_class=HTMLResponse, include_in_schema=False)
+def review(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the lookups a person must settle: unsure matches first, then titles the catalog did not find."""
+    enrich.sync_works(conn)
+    items = first_items(conn)
+    # Only works whose game still exists; a title that left every library keeps its work but is not listed.
+    rows = [w for w in conn.execute("SELECT * FROM works WHERE status IN ('review', 'not_found') AND confirmed = 0"
+                                    " ORDER BY folder_title COLLATE NOCASE") if w["group_key"] in items]
+    return templates.TemplateResponse(request, "review.html", {
+        "unsure": [card(w, items) for w in rows if w["status"] == "review"],
+        "missing": [card(w, items) for w in rows if w["status"] == "not_found"],
+        "counts": enrich.counts(conn), "configured": credentials() is not None,
+    })
+
+
+@router.get("/review/{work_id}", response_class=HTMLResponse, include_in_schema=False)
+def review_one(request: Request, work_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render one work's lookup, to change a match from the game's page."""
+    work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
+    if work is None:
+        raise HTTPException(404, "Not found")
+    chosen = conn.execute("SELECT value FROM external_ids WHERE work_id = ? AND system = 'igdb'",
+                          (work_id,)).fetchone()
+    return templates.TemplateResponse(request, "review_one.html", {
+        "w": card(work, first_items(conn)), "configured": credentials() is not None,
+        "picked": int(chosen["value"]) if chosen else None})
+
+
+def _work(conn: sqlite3.Connection, work_id: int) -> None:
+    """Fail with 404 unless the work exists."""
+    if conn.execute("SELECT 1 FROM works WHERE id = ?", (work_id,)).fetchone() is None:
+        raise HTTPException(404, "Not found")
+
+
+@router.post("/review/{work_id}/pick", include_in_schema=False)
+async def review_pick(request: Request, work_id: int) -> RedirectResponse:
+    """Confirm one candidate as the game, and save its cover."""
+    fields = await form(request)
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        _work(conn, work_id)
+        if not fields.get("igdb_id", "").isdigit() or not enrich.pick(conn, work_id, int(fields["igdb_id"])):
+            raise HTTPException(400, "Not one of this game's candidates")
+        cover = conn.execute("SELECT cover FROM works WHERE id = ?", (work_id,)).fetchone()["cover"]
+    enrich.save_cover(request.app.state.covers, cover)
+    return back_to(fields)
+
+
+@router.post("/review/{work_id}/none", include_in_schema=False)
+async def review_none(request: Request, work_id: int) -> RedirectResponse:
+    """Record that the game is not in the catalog, so it is not asked about again."""
+    fields = await form(request)
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        _work(conn, work_id)
+        enrich.reject(conn, work_id)
+    return back_to(fields)
+
+
+@router.post("/review/{work_id}/search", include_in_schema=False)
+async def review_search(request: Request, work_id: int) -> RedirectResponse:
+    """Look the game up again under another name; the new candidates come back to the review list."""
+    fields = await form(request)
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        _work(conn, work_id)
+        enrich.search_again(conn, work_id, fields.get("q", "")[:200])
+    if request.app.state.worker is not None:
+        request.app.state.worker.poke()
+    return back_to(fields)
+
+
+@router.get("/covers/{image_id}.jpg", include_in_schema=False)
+def cover(request: Request, image_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> FileResponse:
+    """Serve a cover from disk; a candidate's cover is downloaded the first time it is shown.
+
+    Only covers named by a work (its own or a candidate's) are fetched, so this is no open proxy.
+    """
+    if not IMAGE_ID.match(image_id):
+        raise HTTPException(404, "Not found")
+    covers: Path = request.app.state.covers
+    path = covers / f"{image_id}.jpg"
+    if not path.exists():
+        named = conn.execute("SELECT 1 FROM works WHERE cover = ? OR instr(candidates, ?) > 0 LIMIT 1",
+                             (image_id, json.dumps({"cover": image_id})[1:-1])).fetchone()
+        if named is None or enrich.save_cover(covers, image_id) is None:
+            raise HTTPException(404, "Not found")
+    # A cover never changes under its id, so the browser may keep it.
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})

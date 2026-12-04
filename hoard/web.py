@@ -4,6 +4,7 @@ import json
 import sqlite3
 import unicodedata
 import zlib
+from contextlib import closing
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -14,10 +15,10 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from modules import app_info
-from modules.titles import group_key
 
+from . import db, enrich
 from .deps import get_conn
-from .grouping import copy_ids
+from .grouping import GameKey, copy_ids, game_keys, game_of
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -75,9 +76,17 @@ def plural(count: int, noun: str) -> str:
     return f"{count} {noun}" + ("" if count == 1 else "s")
 
 
+def review_count(request: Request) -> int:
+    """Return how many lookups wait for a person (shown next to Review in the top bar)."""
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        return conn.execute("SELECT COUNT(*) FROM works WHERE status IN ('review', 'not_found')"
+                            " AND confirmed = 0").fetchone()[0]
+
+
 templates.env.filters["filesize"] = filesize
 templates.env.filters["plural"] = plural
-templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url)
+templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url,
+                             review_count=review_count)
 
 # Categories that have a page: category -> (name on the start page, address).
 CATEGORY_PAGES = {"games": ("Games", "/games")}
@@ -87,10 +96,11 @@ CATEGORY_PAGES = {"games": ("Games", "/games")}
 def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the start page: one tile per category that has a page, with how much it holds."""
     folders: dict[str, int] = {}
-    games: dict[str, set[str]] = {}
+    games: dict[str, set[GameKey]] = {}
+    keys = game_keys(conn)
     for r in conn.execute("SELECT category, title FROM items WHERE missing_since IS NULL"):
         folders[r["category"]] = folders.get(r["category"], 0) + 1
-        games.setdefault(r["category"], set()).add(group_key(r["title"]))
+        games.setdefault(r["category"], set()).add(game_of(keys, r["title"]))
     categories = [{"name": name, "url": url, "folders": folders.get(key, 0), "games": len(games.get(key, ()))}
                   for key, (name, url) in CATEGORY_PAGES.items()]
     return templates.TemplateResponse(request, "home.html", {"categories": categories})
@@ -113,10 +123,10 @@ UPDATED_SQL = (f"COALESCE((SELECT MAX({VERSION_DATE}) FROM versions v WHERE v.it
 
 # Sort orders for the games list: key -> label. The sorting itself is done in games(), on the merged entries.
 SORTS = {"title": "Title", "origin": "Origin", "downloads": "Downloads", "size": "Size",
-         "added": "Newly added", "updated": "Recently updated"}
+         "added": "Newly added", "updated": "Recently updated", "year": "Release year"}
 # The order a column starts in when it is chosen: text from A to Z, numbers and dates biggest first.
 DEFAULT_ORDER = {"title": "asc", "origin": "asc", "downloads": "desc", "size": "desc", "added": "desc",
-                 "updated": "desc"}
+                 "updated": "desc", "year": "desc"}
 SORT_KEYS = {
     "title": lambda e: e["title"].casefold(),
     "origin": lambda e: e["badges"][0].casefold() if e["badges"] else "",
@@ -124,6 +134,7 @@ SORT_KEYS = {
     "size": lambda e: e["total_size"] or 0,
     "added": lambda e: e["added"],
     "updated": lambda e: e["updated"],
+    "year": lambda e: e["year"] or 0,
 }
 
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
@@ -164,7 +175,7 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
 
 @router.get("/games", response_class=HTMLResponse, include_in_schema=False)
 def games(request: Request, source: int | None = None, sub: str | None = None,
-          has: str | None = None, sort: str = "title", order: str = Query("", alias="dir"), q: str = "",
+          has: str | None = None, genre: str | None = None, sort: str = "title", order: str = Query("", alias="dir"), q: str = "",
           view: str | None = None, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the games grid or list: one entry per game, with source tabs, filters, search and sorting."""
     sort = sort if sort in SORTS else "title"
@@ -183,10 +194,11 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
         " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
         f" {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {base} ORDER BY i.id").fetchall()
-    copies: dict[str, list[sqlite3.Row]] = {}
-    in_source: dict[int, set[str]] = {}
+    copies: dict[GameKey, list[sqlite3.Row]] = {}
+    in_source: dict[int, set[GameKey]] = {}
+    keys = game_keys(conn)
     for r in rows:
-        key = group_key(r["title"])
+        key = game_of(keys, r["title"])
         copies.setdefault(key, []).append(r)
         in_source.setdefault(r["source_id"], set()).add(key)
     tabs = [{"id": s["id"], "label": s["label"], "n": len(in_source.get(s["id"], ()))}
@@ -223,10 +235,29 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
 
     # A game is listed when any of its folders passes the filters; the entry then describes all of them.
     matched = {r[0] for r in conn.execute(f"SELECT i.id FROM items i WHERE {' AND '.join(where)}", params)}
-    entries = [entry_of(group) for group in copies.values() if any(r["id"] in matched for r in group)]
+    entries = []
+    for key, group in copies.items():
+        if any(r["id"] in matched for r in group):
+            entries.append(entry_of(group))
+            entries[-1]["key"] = key
+    # What the catalog lookup knows: cover, release year and genres (only for matched works).
+    works: dict[GameKey, sqlite3.Row] = {}
+    for r in conn.execute("SELECT group_key, cover, release_year, genres FROM works"
+                          " WHERE category = 'games' AND status = 'matched'"):
+        works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
+    for entry in entries:
+        w = works.get(entry["key"])
+        entry["cover"], entry["year"] = (w["cover"], w["release_year"]) if w else (None, None)
+        entry["genres"] = json.loads(w["genres"]) if w else []
+    genres = sorted({g for e in entries for g in e["genres"]}, key=str.casefold)
+    if genre:
+        entries = [e for e in entries if genre in e["genres"]]
     # Sort by title first, then by the chosen column: the stable sort keeps the title order among equal values.
     entries.sort(key=SORT_KEYS["title"])
     entries.sort(key=SORT_KEYS[sort], reverse=order == "desc")
+    if sort == "year":
+        # Unknown years last, also when the newest come first.
+        entries.sort(key=lambda e: e["year"] is None)
 
     seen_letters: set[str] = set()
     for entry in entries:
@@ -239,7 +270,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
 
     def link(**changes: str | int | None) -> str:
         """URL of this page with some filters changed; empty ones are left out."""
-        params = {"source": source, "sub": sub, "has": has, "q": q.strip() or None,
+        params = {"source": source, "sub": sub, "has": has, "genre": genre, "q": q.strip() or None,
                   "sort": None if sort == "title" else sort,
                   "dir": None if order == DEFAULT_ORDER[sort] else order, **changes}
         query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
@@ -255,6 +286,7 @@ def games(request: Request, source: int | None = None, sub: str | None = None,
     response = templates.TemplateResponse(request, "games.html", {
         "items": entries, "tabs": tabs, "total": total, "subs": subs,
         "source": source, "sub": sub, "has": has, "has_options": has_options, "q": q,
+        "genre": genre, "genres": genres,
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "view": view, "views": VIEWS, "letters": letters,
         "n_games": len(entries), "n_folders": sum(e["folders"] for e in entries),
@@ -340,9 +372,13 @@ def game(request: Request, item_id: int,
     added = min((d["added"] for d in dates if d["added"]), default="")[:10]
     updated = max((d["updated"] for d in dates if d["updated"]), default="")[:10]
 
+    work = enrich.work_for(conn, "games", item["title"])
     return templates.TemplateResponse(request, "item.html", {
         "item": item, "origins": origins, "sections": sections, "sources": sources,
-        "description": next((c["description"] for c in copies if c["description"]), None),
+        "work": work, "genres": json.loads(work["genres"]) if work else [],
+        # An agent's own description wins over the catalog's.
+        "description": next((c["description"] for c in copies if c["description"]), None)
+        or (work["description"] if work else None),
         "folders": len(copies), "added": added,
         # Only worth showing when something arrived after the game itself.
         "updated": updated if updated != added else "",

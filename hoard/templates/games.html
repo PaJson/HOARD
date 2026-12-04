@@ -39,6 +39,15 @@
       </select>
     </label>
     {% endif %}
+    {% if genres or genre %}
+    <label>Genre
+      <select name="genre">
+        <option value="">Any</option>
+        {% for g in genres %}<option value="{{ g }}" {{ 'selected' if genre == g }}>{{ g }}</option>{% endfor %}
+        {% if genre and genre not in genres %}<option value="{{ genre }}" selected>{{ genre }}</option>{% endif %}
+      </select>
+    </label>
+    {% endif %}
     <label>Sort
       <select name="sort">
         {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ label }}</option>{% endfor %}
@@ -71,7 +80,8 @@
   <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="/games/{{ it.id }}">
     <div class="cover{{ ' no-game' if it.no_game }}"
          {% if it.no_game %}title="No copy of the game itself, only the files listed"{% endif %}>
-      <span class="initial">{{ it.title[:1]|upper }}</span>
+      {% if it.cover %}<img src="/covers/{{ it.cover }}.jpg" alt="" loading="lazy" decoding="async">{% else %}
+      <span class="initial">{{ it.title[:1]|upper }}</span>{% endif %}
       {% if it.badges %}
       <span class="badges">{{ badge_list(it, 2) }}</span>
       {% endif %}
@@ -80,7 +90,7 @@
       {% endif %}
     </div>
     <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
-    <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}{% if sort == 'size' and it.total_size is not none %} &middot; {{ it.total_size|filesize }}{% elif sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
+    <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}{% if sort == 'size' and it.total_size is not none %} &middot; {{ it.total_size|filesize }}{% elif sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif sort == 'year' %} &middot; {{ it.year or 'year unknown' }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
     <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>
     <span class="num c-dl">{{ it.version_count }}</span>
     <span class="num c-size">{{ it.total_size|filesize }}</span>

@@ -6,7 +6,8 @@
 
 <div class="item-head">
   <div class="cover large">
-    <span class="initial">{{ item.title[:1]|upper }}</span>
+    {% if work and work.cover %}<img src="/covers/{{ work.cover }}.jpg" alt="Cover of {{ work.title }}">{% else %}
+    <span class="initial">{{ item.title[:1]|upper }}</span>{% endif %}
     {% if origins %}
     <span class="badges">{% for b in origins %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
     {% endif %}
@@ -20,6 +21,19 @@
       {% if added %}&middot; Added: {{ added }}{% endif %}
       {% if updated %}&middot; Updated: {{ updated }}{% endif %}
     </p>
+    {% if work %}
+    <p class="meta catalog">
+      {% if work.status == 'matched' %}
+      IGDB: {% if work.url %}<a href="{{ work.url }}" target="_blank" rel="noopener noreferrer">{{ work.title }}</a>{% else %}{{ work.title }}{% endif %}
+      {% if work.release_year %}({{ work.release_year }}){% endif %}
+      {% if genres %}&middot; {{ genres|join(", ") }}{% endif %}
+      {% if not work.confirmed %}&middot; matched by name{% endif %}
+      {% elif work.status == 'review' %}IGDB: not sure which game this is
+      {% elif work.status == 'not_found' %}IGDB: {{ 'not in the catalog' if work.confirmed else 'not found' }}
+      {% else %}IGDB: not looked up yet{% endif %}
+      &middot; <a href="/review/{{ work.id }}">{{ 'Change' if work.status == 'matched' else 'Choose' }}</a>
+    </p>
+    {% endif %}
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if description %}<p>{{ description }}</p>{% endif %}
     {% if links %}

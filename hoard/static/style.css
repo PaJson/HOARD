@@ -31,7 +31,12 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--bg); }
 .top { display: flex; align-items: center; gap: 24px; height: 56px; }
 .brand { font-weight: 700; letter-spacing: .08em; color: var(--text); font-size: 18px; }
+.top nav { display: flex; gap: 18px; }
 .top nav a { color: var(--muted); }
+.top nav .count {
+  display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 18px;
+}
 .top nav a.active { color: var(--text); font-weight: 600; }
 h1 { margin: 16px 0 12px; font-size: 24px; }
 h2 { font-size: 16px; margin: 24px 0 8px; }
@@ -108,6 +113,9 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
   border: 1px solid var(--line);
   display: flex; align-items: center; justify-content: center;
 }
+/* A cover from the catalog fills the poster; the first letter is the stand-in without one. */
+.cover { overflow: hidden; }
+.cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cover .initial { font-size: 56px; font-weight: 700; color: var(--muted); opacity: .5; }
 .badges {
   position: absolute; top: 8px; right: 8px;
@@ -234,6 +242,33 @@ button, .btn {
 .btn:hover { text-decoration: none; border-color: var(--accent); color: var(--accent); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .empty { color: var(--muted); padding: 24px 0; }
+h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
+.catalog { margin-top: 4px; }
+
+/* Review: one card per game with the catalog's candidates as small posters to click. */
+.rv { margin: 12px 0; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.rv-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-weight: 600; }
+.rv-why { margin: 4px 0 0; font-size: 13px; color: var(--warn); }
+.rv-head .meta { font-weight: 400; font-size: 13px; }
+.cands { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); margin: 10px 0; }
+.cand {
+  width: 100%; height: 100%; display: flex; flex-direction: column; gap: 4px; padding: 6px; text-align: left;
+}
+.cand:hover, .cand.on { border-color: var(--accent); }
+.cand.on { outline: 2px solid var(--accent); }
+.ccover {
+  display: block; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 6px;
+  background: linear-gradient(160deg, var(--panel), var(--line));
+}
+.ccover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cname { font-weight: 600; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
+.cmeta { color: var(--muted); font-size: 12px; }
+.rv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.rv-search { display: flex; flex: 1; gap: 6px; min-width: 260px; }
+.rv-search input {
+  flex: 1; padding: 4px 10px; font: inherit; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px;
+}
 
 @media (max-width: 700px) {
   /* Small screens: an ordinary page (a fixed header and toolbar would fill the screen); no letter bar. */
