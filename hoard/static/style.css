@@ -83,6 +83,15 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .rule-import textarea { display: block; width: 100%; max-width: 760px; margin: 6px 0; font: 12px/1.4 ui-monospace, monospace; }
 .rule-btn { display: inline; margin: 0 0 0 4px; }
 .rule-btn button { font-size: 12px; padding: 1px 8px; white-space: nowrap; }
+.pick:not(:empty) { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: 8px 0;
+  background: var(--panel); max-width: 720px; }
+.pick-path { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.pick-close { margin-left: auto; }
+.pick-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
+.pick-list li { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
+.pick-use { font-size: 12px; padding: 0 8px; }
+.pick button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.pick button.link:hover { text-decoration: underline; }
 .rule-acts { white-space: nowrap; text-align: right; }
 .rule-add { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 12px 0 4px; }
 .rule-add input, .rule-add select { font: inherit; padding: 3px 6px; }

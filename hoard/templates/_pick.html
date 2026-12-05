@@ -1,0 +1,25 @@
+{# The folder picker under the place form: htmx swaps the whole box for the next folder's. #}
+{% macro go(target, text) %}<button type="button" class="link" hx-get="/admin/pick?path={{ target|urlencode }}" hx-target="#pick" hx-swap="outerHTML" hx-indicator="#pick-wait">{{ text }}</button>{% endmacro %}
+<div id="pick" class="pick">
+  {% if outside %}<p class="warn-text">{{ outside }}</p>{% endif %}
+  {% if current is none %}
+  <p class="meta">Start from:</p>
+  <ul class="pick-list">{% for r in roots %}<li>{{ go(r, r) }}</li>{% endfor %}</ul>
+  {% else %}
+  <p class="pick-path">{% for name, full in crumbs %}{% if loop.last %}<strong>{{ name }}</strong>{% else %}{{ go(full, name) }}{% endif %}{% if not loop.last %}<span class="meta"> / </span>{% endif %}{% endfor %}
+    {% if found.state == 'ok' %}{% if current in taken %} <span class="meta">already a place of {{ taken[current] }}</span>{% else %} <button type="button" data-pick="{{ current }}">Use this folder</button>{% endif %}{% endif %}
+    <button type="button" class="link pick-close" data-pick-close>Close</button></p>
+  {% if trouble %}<p class="warn-text">{{ trouble }}{% if found.state == 'slow' %} {{ go(current, 'Try again') }}{% endif %}</p>{% endif %}
+  {% if found.state == 'ok' %}
+  {% if folders %}
+  <ul class="pick-list">
+    {% for name, full in folders %}
+    <li>{{ go(full, name) }}{% if full in taken %} <span class="meta">already a place of {{ taken[full] }}</span>{% else %} <button type="button" class="pick-use" data-pick="{{ full }}">Use</button>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="meta">No folders in here.</p>
+  {% endif %}
+  {% endif %}
+  {% endif %}
+</div>

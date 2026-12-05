@@ -186,3 +186,19 @@ document.addEventListener("click", (event) => {
   // Let the letter column catch up with the new position.
   scroller.dispatchEvent(new Event("scroll"));
 });
+
+// The folder picker on the Admin page: "Use" puts the folder in the place form's path field and closes the picker.
+document.addEventListener("click", (event) => {
+  const use = event.target.closest("[data-pick]");
+  const close = event.target.closest("[data-pick-close]");
+  const box = document.getElementById("pick");
+  if ((!use && !close) || !box) {
+    return;
+  }
+  const field = document.getElementById("place-path");
+  if (use && field) {
+    field.value = use.dataset.pick;
+    field.focus();
+  }
+  box.replaceChildren();
+});

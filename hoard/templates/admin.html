@@ -55,15 +55,20 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   {% if form.id %}<input type="hidden" name="id" value="{{ form.id }}">{% endif %}
   {% if agents|length > 1 and not form.id %}<label>read by <select name="agent">{% for a in agents %}<option value="{{ a.id }}"{{ ' selected' if form.agent == a.id|string }}>{{ a.label }} (agent {{ a.id }})</option>{% endfor %}</select></label>{% endif %}
   <label>library <input name="library" required maxlength="100" size="18" list="library-names" placeholder="Games (GOG)" value="{{ form.library }}"></label>
-  <label>folder <input name="path" required maxlength="1000" size="34" placeholder="/srv/Storage1/Games (GOG)" value="{{ form.path }}"></label>
+  <label>folder <input id="place-path" name="path" required maxlength="1000" size="34" placeholder="/srv/Storage1/Games (GOG)" value="{{ form.path }}"></label>
+  <button type="button" hx-get="/admin/pick" hx-include="#place-path" hx-target="#pick" hx-swap="outerHTML" hx-indicator="#pick-wait">Browse&hellip;</button>
+  <span id="pick-wait" class="htmx-indicator meta">looking&hellip;</span>
   <label>layout <select name="layout">{% for key, (category, text) in layouts.items() %}<option value="{{ key }}" title="{{ text }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ category }})</option>{% endfor %}</select></label>
   <label>origin <input name="origin" maxlength="100" size="10" placeholder="GOG" value="{{ form.origin }}"></label>
   <label title="@ folders whose files are one release (GOG's installer and its .bin parts)">read whole <input name="bundle" maxlength="200" size="10" placeholder="GOG" value="{{ form.bundle }}"></label>
   <button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <a href="/admin#libraries">Cancel</a>{% endif %}
 </form>
+<div id="pick"></div>
 <datalist id="library-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
 <p class="meta"><em>Library</em>: the tab's name; a second place with the same name joins that tab. <em>Folder</em>:
-the path as the folder agent sees it. <em>Layout</em>:
+the path as the folder agent sees it; <em>Browse</em> picks it from the folders the server sees (the same ones in
+Docker), and a new folder is checked when it is saved. A share that does not answer within a few seconds (a sleeping
+PC) is saved unchecked. <em>Layout</em>:
 {% for key, (category, text) in layouts.items() %}<code>{{ key }}</code> {{ text }}{{ '; ' if not loop.last else '.' }}{% endfor %}
 <em>Origin</em>: where the releases came from (Scene), shown as a badge; empty: the library's name. In game libraries
 the game itself in an @ folder takes the folder's name instead (@GOG, @P2P). <em>Read whole</em>: @ folder names,

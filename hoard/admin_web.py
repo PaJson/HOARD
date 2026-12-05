@@ -6,6 +6,7 @@ It edits the folder agent's places, shows, tests and asks for rescans; tokens ar
 import asyncio
 import hmac
 import json
+import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -14,7 +15,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import admin_auth, db, enrich, events, notify, places, tmdb
+from . import admin_auth, db, enrich, events, folder_pick, notify, places, tmdb
 from .admin import delete_source
 from .admin_auth import ADMIN
 from .categories import CATEGORIES
@@ -123,6 +124,10 @@ DONE = {
               "place now looks different to the comparison.",
     "deleted": "Place deleted with its items.",
 }
+# Added to what the page says when the folder could not be looked at in time (saved anyway).
+UNCHECKED = ("added", "rescan")
+SLOW_NOTE = (" The folder did not answer in time, so it was not checked: if the share was only asleep the scan "
+             "finds it, else the place keeps no scan time and the folder agent's log says why.")
 
 
 def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, str] | None) -> dict[str, str]:
@@ -150,7 +155,7 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
         "layouts": places.LAYOUTS,
         "form": _place_form(conn, edit, fields),
         "errors": errors or [],
-        "done": DONE.get(done, ""),
+        "done": DONE.get(done.removesuffix("-slow"), "") + (SLOW_NOTE if done.endswith("-slow") else ""),
         "doomed": doomed,
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
         "catalogs": catalogs(conn),
@@ -201,6 +206,14 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
                       "(python -m hoard.admin ensure-agent).")
     elif place.path and places.path_taken(conn, agent, place.path, source_id if action == "edit" else None):
         errors.append(f"{place.path} is already a place.")
+    slow = False
+    before = places.read(conn, source_id) if action == "edit" and source_id is not None else None
+    if not errors and (before is None or before.path != place.path):
+        # Only a new folder is looked at: saving a place on a sleeping share must not wait for it.
+        found = await asyncio.to_thread(folder_pick.look, place.path)
+        slow = found.state == "slow"
+        if found.state not in ("ok", "slow"):
+            errors.append(folder_pick.trouble(found, place.path))
     if errors:
         return render(request, conn, fields=fields, errors=errors)
     assert agent is not None  # an error above otherwise
@@ -210,7 +223,38 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
     else:
         assert source_id is not None  # checked above
         done = "rescan" if places.update(conn, source_id, place) else "saved"
+    if slow and done in UNCHECKED:
+        done += "-slow"
     return RedirectResponse(f"/admin?done={done}#libraries", status_code=303)
+
+
+@router.get("/admin/pick", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
+def pick(request: Request, path: str = "", conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the folder picker at a folder (htmx swaps it in below the place form): its sub-folders to go down to.
+
+    Without a path it starts at the only root, or lists the roots; it never shows a folder outside them.
+    """
+    roots = folder_pick.roots()
+    root = folder_pick.root_of(path)
+    outside = f"{path} is outside the folders HOARD can show here." if path.strip() and root is None else ""
+    if root is None and len(roots) == 1:
+        root = roots[0]
+        path = root
+    taken = {r["root_path"]: r["label"] for r in conn.execute(
+        "SELECT root_path, label FROM sources WHERE kind = 'folder' AND root_path IS NOT NULL")}
+    context: dict[str, Any] = {"roots": roots, "outside": outside, "current": None, "taken": taken}
+    if root is not None:
+        current = os.path.normpath(path)
+        found = folder_pick.look(current)
+        # The way down from the root, each step a folder to go back up to.
+        crumbs, walked = [(root, root)], root
+        for part in os.path.relpath(current, root).split(os.sep):
+            if part not in ("", "."):
+                walked = os.path.join(walked, part)
+                crumbs.append((part, walked))
+        context.update(current=current, found=found, crumbs=crumbs, trouble=folder_pick.trouble(found, current),
+                       folders=[(name, os.path.join(current, name)) for name in found.folders])
+    return templates.TemplateResponse(request, "_pick.html", context)
 
 
 @router.post("/admin/test-notify", include_in_schema=False, dependencies=ADMIN)

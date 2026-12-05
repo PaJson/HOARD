@@ -79,3 +79,11 @@ def folder_check(tmp_path):
         return found
 
     return run
+
+
+@pytest.fixture
+def folders_exist(monkeypatch):
+    """Let every typed folder pass the check on save (the paths in these tests are made up)."""
+    from hoard import folder_pick
+
+    monkeypatch.setattr(folder_pick, "look", lambda path, wait=None: folder_pick.Look("ok"))

@@ -284,6 +284,7 @@ def test_the_agent_says_so_when_there_is_nothing_to_scan(server, capsys):
     assert "No places to scan yet" in capsys.readouterr().out
 
 
+@pytest.mark.usefixtures("folders_exist")
 def test_another_agent_s_token_gets_no_places_and_cannot_send(server):
     from hoard.admin import create_source
 
@@ -470,6 +471,7 @@ def test_the_loop_scans_a_place_the_admin_asked_for_at_once(monkeypatch):
     assert scanned == [("all", 0), ("/b", 60), ("/a", 150), ("/b", 150)]
 
 
+@pytest.mark.usefixtures("folders_exist")
 def test_asked_places_reads_each_heartbeat_and_stays_quiet_on_errors(server, monkeypatch, capsys):
     import requests
 

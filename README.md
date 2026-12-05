@@ -34,7 +34,7 @@ A library is a name, and a tab on the category pages (Games, Games (GOG), Movies
 
 Places are added, changed and deleted on the Admin page (`/admin`, Libraries). A place has:
 
-- a library name (its tab) and a folder, the path as the folder agent sees it (`/srv/Storage1/Games (GOG)`);
+- a library name (its tab) and a folder, the path as the folder agent sees it (`/srv/Storage1/Games (GOG)`): Browse picks it from the folders under `/srv` (`HOARD_PICK_ROOTS` for others), or type it; a new folder is checked when it is saved, and one on a share that does not answer within 5 seconds (a sleeping PC) is saved unchecked;
 - a layout: `at-folders` (`<game>/@Folder/<entry>`: the game in an `@` folder named after where it came from, `@Update`, `@DLC`, `@Xtra/<Name>`), `children` (`<game>/<release>`: Scene release folders), `movies` (`<Title (Year) {tmdb-123}>`) or `shows` (`<Show {tvdb-456}>/Season 01`);
 - an origin (where its releases came from, shown as a badge; empty: the library's name);
 - for games, the `@` folders whose whole content is one release (`GOG`: an installer and its `.bin` parts).

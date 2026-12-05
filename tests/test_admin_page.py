@@ -162,6 +162,7 @@ def change(client, **fields):
     return client.post("/admin/places", data=fields, follow_redirects=False)
 
 
+@pytest.mark.usefixtures("folders_exist")
 def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
     client, conn = places_env(env, tmp_path), env["conn"]
     page = client.get("/admin").text
@@ -207,6 +208,7 @@ def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
     ({"library": "Movies", "path": "/srv/m", "layout": "movies", "bundle": "GOG"}, "Only game libraries"),
     ({"library": "Games", "path": "/srv/Taken", "layout": "at-folders"}, "/srv/Taken is already a place."),
 ])
+@pytest.mark.usefixtures("folders_exist")
 def test_a_bad_place_is_refused_with_a_reason(env, tmp_path, fields, reason):
     client = places_env(env, tmp_path)
     assert change(client, action="add", library="Games", path="/srv/Taken", layout="at-folders").status_code == 303
@@ -215,6 +217,7 @@ def test_a_bad_place_is_refused_with_a_reason(env, tmp_path, fields, reason):
     assert env["conn"].execute("SELECT COUNT(*) FROM sources WHERE kind = 'folder' AND agent_id = 2").fetchone()[0] == 1
 
 
+@pytest.mark.usefixtures("folders_exist")
 def test_a_library_may_have_two_places_and_the_agent_lists_them(env, tmp_path):
     client = places_env(env, tmp_path)
     for disk in ("Storage1", "Storage2"):
@@ -233,3 +236,100 @@ def test_places_are_changed_by_the_admin_only(env, tmp_path, visitor):
     client = places_env(env, tmp_path)
     assert change(client, action="add", library="Games", path="/srv/x", layout="at-folders").status_code == 403
     assert env["conn"].execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 1
+
+
+def srv(tmp_path, monkeypatch):
+    """Make a small /srv to pick from: two disks, a hidden folder and a file; the picker's only root."""
+    root = tmp_path / "srv"
+    for folder in ("Storage1/Games", "Storage1/Games (GOG)", "Storage1/.snapshots", "Storage1/$RECYCLE.BIN",
+                   "Storage1/System Volume Information", "Media/Movies"):
+        (root / folder).mkdir(parents=True)
+    (root / "Storage1" / "notes.txt").write_text("x")
+    monkeypatch.setenv("HOARD_PICK_ROOTS", str(root))
+    return root
+
+
+def test_the_picker_walks_down_from_its_root_and_marks_the_places(env, tmp_path, monkeypatch):
+    import os
+    import re
+
+    root = srv(tmp_path, monkeypatch)
+    client = places_env(env, tmp_path)
+    games = str(root / "Storage1" / "Games")
+    assert change(client, action="add", library="Games", path=games, layout="at-folders").status_code == 303
+    page = client.get("/admin").text
+    assert 'hx-get="/admin/pick"' in page and 'id="pick"' in page
+
+    # No path: the only root, with its folders.
+    top = client.get("/admin/pick").text
+    assert "<strong>" + str(root) + "</strong>" in top and ">Media</button>" in top and ">Storage1</button>" in top
+    # Down one level: folders only, no hidden ones, sorted; a place is marked and cannot be picked twice.
+    disk = client.get("/admin/pick", params={"path": str(root / "Storage1")}).text
+    names = re.findall(r'outerHTML" hx-indicator="#pick-wait">([^<]+)</button>', disk)
+    assert names == [str(root), "Games", "Games (GOG)"]  # the way back up, then the folders
+    assert "already a place of Games" in disk and f'data-pick="{games}"' not in disk
+    assert f'data-pick="{os.path.join(root, "Storage1", "Games (GOG)")}"' in disk
+    assert ".snapshots" not in disk and "notes.txt" not in disk and "RECYCLE" not in disk and "Volume" not in disk
+    # A typed path that is gone says so; one outside the root (also through ..) shows the root instead.
+    gone = client.get("/admin/pick", params={"path": str(root / "Storage2")}).text
+    assert "There is no folder" in gone and "Use this folder" not in gone
+    for outside in (str(tmp_path), str(root / ".." / "elsewhere"), "relative/path"):
+        r = client.get("/admin/pick", params={"path": outside}).text
+        assert "outside the folders HOARD can show" in r and "<strong>" + str(root) + "</strong>" in r
+
+
+def test_a_new_folder_is_checked_when_the_place_is_saved(env, tmp_path, monkeypatch):
+    from hoard import folder_pick
+
+    root = srv(tmp_path, monkeypatch)
+    client = places_env(env, tmp_path)
+    r = change(client, action="add", library="Games", path=str(root / "Storage9"), layout="at-folders")
+    assert r.status_code == 400 and "There is no folder" in r.text
+    r = change(client, action="add", library="Games", path=str(root / "Storage1" / "notes.txt"), layout="at-folders")
+    assert r.status_code == 400 and "is a file, not a folder" in r.text
+    # A folder outside the picker's root may still be typed: it only has to be there.
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    assert change(client, action="add", library="Other", path=str(other), layout="at-folders").status_code == 303
+
+    # A share that does not answer in time is saved, with a note.
+    monkeypatch.setattr(folder_pick, "look", lambda path, wait=None: folder_pick.Look("slow"))
+    r = change(client, action="add", library="Games", path="/srv/Storage2/Games", layout="at-folders")
+    assert r.headers["location"] == "/admin?done=added-slow#libraries"
+    assert "did not answer in time" in client.get("/admin?done=added-slow").text
+
+    # Editing a place without changing its folder does not look at it (its share may be asleep).
+    def never(path, wait=None):
+        raise AssertionError(path)
+
+    monkeypatch.setattr(folder_pick, "look", never)
+    sid = env["conn"].execute("SELECT id FROM sources WHERE root_path = ?", (str(other),)).fetchone()[0]
+    r = change(client, action="edit", id=str(sid), library="Others", path=str(other), layout="at-folders")
+    assert r.headers["location"] == "/admin?done=saved#libraries"
+
+
+def test_a_look_gives_up_after_its_wait_and_the_next_one_joins_it(tmp_path, monkeypatch):
+    import threading
+
+    from hoard import folder_pick
+
+    release, calls = threading.Event(), []
+    real = folder_pick._read
+
+    def stuck(path):
+        calls.append(path)
+        release.wait(5)
+        return real(path)
+
+    monkeypatch.setattr(folder_pick, "_read", stuck)
+    assert folder_pick.look(str(tmp_path), wait=0.05).state == "slow"
+    assert folder_pick.look(str(tmp_path), wait=0.05).state == "slow"
+    assert len(calls) == 1  # the second look waited on the first, it did not start another read
+    release.set()
+    assert folder_pick.look(str(tmp_path), wait=5).state == "ok"
+
+
+def test_the_picker_is_for_the_admin_only(env, tmp_path, monkeypatch, visitor):
+    srv(tmp_path, monkeypatch)
+    r = env["client"].get("/admin/pick", follow_redirects=False)
+    assert r.status_code in (303, 307) and "Storage1" not in r.text
