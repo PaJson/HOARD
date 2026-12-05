@@ -35,7 +35,7 @@ Agents push snapshots to the server's API. The server stores them, enriches them
 
 ## Names, roles and rules (decided 2026-12-05)
 
-Use these words in code, pages and docs. Step 1 is built on branch `release-model`, step 2 on `rules-step2`, step 3 on `rules-step3`, step 4 on `rules-step4` (see "Step 1 of the rules" to "Step 4" under Current status): the code says `release`, `origin`, `delivery`.
+Use these words in code, pages and docs. Steps 1 to 4 are built and merged (#49-#52, released in 0.5.0; see "Step 1 of the rules" to "Step 4" under Current status): the code says `release`, `origin`, `delivery`.
 
 | Word | Meaning |
 | --- | --- |
@@ -286,7 +286,7 @@ Each stage must leave the earlier ones working.
 
 ## Current status (keep this section current with each change)
 
-As of 2026-12-05, version 0.4.0. Stage 1 is done; from stage 2 the grouping of copies and the IGDB lookup are built; from stage 3 the update events, ntfy notifications and a read-only Admin page (merged as #33 and #34); then the scan watchdog and the quicker review page (#36) and Movies and TV Shows with the TMDB lookup (#37); 0.3.1 adds TMDB's logo (#39), "New season" / "New episodes" events and `HOARD_NTFY_SKIP` (#40); 0.4.0 adds the catalog row (#42), libraries spread over several places with a source per place (#43) and the admin password with items keyed by folder name (#44). Docker/compose runs on optiplex behind nginx (Storage1 game libraries and the `/srv/Media` movie and show libraries scanned, `TMDB_TOKEN` set). optiplex runs `rules-step4` since 2026-12-05 (the rules stack, PRs #46-#51 plus step 4; each branch is deployed before its merge; no full wipe since 2026-12-03; sources renumbered 1-8 on 2026-12-05).
+As of 2026-12-05, version 0.5.0. Stage 1 is done; from stage 2 the grouping of copies and the IGDB lookup are built; from stage 3 the update events, ntfy notifications and a read-only Admin page (merged as #33 and #34); then the scan watchdog and the quicker review page (#36) and Movies and TV Shows with the TMDB lookup (#37); 0.3.1 adds TMDB's logo (#39), "New season" / "New episodes" events and `HOARD_NTFY_SKIP` (#40); 0.4.0 adds the catalog row (#42), libraries spread over several places with a source per place (#43) and the admin password with items keyed by folder name (#44); 0.5.0 adds the steadier games toolbar with "Several copies" (#46), releases with role, tag and origin decided by the server's rules (#49, #50), the admin's Rules and Folder check pages (#51) and editable rules (#52). Docker/compose runs on optiplex behind nginx (Storage1 game libraries and the `/srv/Media` movie and show libraries scanned, `TMDB_TOKEN` set). optiplex runs the code of 0.5.0 since 2026-12-05 (deployed as `rules-step4` before the merge; only #47's `update.sh` differs; no full wipe since 2026-12-03; sources renumbered 1-8 on 2026-12-05).
 
 ### Built and working
 
@@ -382,12 +382,11 @@ As of 2026-12-05, version 0.4.0. Stage 1 is done; from stage 2 the grouping of c
 
 **Next (in the order the user wants):**
 
-1. Build "Names, roles and rules" (above): step 1 is on branch `release-model` and runs on optiplex (waiting for the maintainer's look; then PR, together with `show-rules` it sits on); then step 2 (one games layout, `@Xtra/<Name>` tags; built on `rules-step2`), 3 (read-only Rules and Folder check pages; built on `rules-step3`), 4 (editable rules on the Rules page, previewed; built on `rules-step4`). PRs #46-#51 are open for the stack up to step 3 (2026-12-05). Until then the folder cleanup waits, because its renames change (`@Patches` goes to `@Xtra/Patches`, not `@Patch`). After step 1: check the git history before making the repo public (free Actions minutes).
-2. The user's own folder cleanup, driven by `./check-folders.sh` on optiplex (report: `folder_report.txt` in the project folder): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
-3. The maintainer goes through the review list on optiplex (109 unsure matches).
-4. Stage 3 needs the store accounts now: ntfy is decided and works, the kinds sent are chosen with `HOARD_NTFY_SKIP`; the choice per source waits for the store agents. The store agents need the maintainer's logins.
-5. Stage 2 continued: matching copies by store ids (with the store agents), title plus year for title groups that hold two different games, the "possible duplicate" confirmation, then the Admin page with the origins table.
-6. Maybe: filters, search and sort refreshing only the panel (htmx) instead of reloading the page; colours and a theme (the user will decide later).
+1. The user's own folder cleanup, driven by the Folder check page (`/admin/folders`) or `./check-folders.sh` on optiplex (report: `folder_report.txt` in the project folder): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
+2. The maintainer goes through the review list on optiplex (109 unsure matches).
+3. Stage 3 needs the store accounts now: ntfy is decided and works, the kinds sent are chosen with `HOARD_NTFY_SKIP`; the choice per source waits for the store agents. The store agents need the maintainer's logins.
+4. Stage 2 continued: matching copies by store ids (with the store agents), title plus year for title groups that hold two different games, the "possible duplicate" confirmation, then the Admin page with the origins table.
+5. Maybe: filters, search and sort refreshing only the panel (htmx) instead of reloading the page; colours and a theme (the user will decide later).
 
 Not verified with a real pointer or real navigation: the letter column's hover effect and the Back button / scroll restore (checked only in a headless browser and by reading the code).
 
