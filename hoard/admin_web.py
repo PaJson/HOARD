@@ -124,6 +124,8 @@ DONE = {
               "place now looks different to the comparison.",
     "deleted": "Place deleted with its items.",
     "reread": "Saved and applied at once to the place's last scan; that reports no news.",
+    "renamed": "Library renamed: its tab has the new name; nothing was scanned again and nothing is news.",
+    "joined": "Library renamed to the name of another one: its places joined that library's tab.",
 }
 # Added to what the page says when the folder could not be looked at in time (saved anyway).
 UNCHECKED = ("added", "rescan")
@@ -143,8 +145,12 @@ def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, st
 
 
 def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, delete: int | None = None,
-           done: str = "", fields: dict[str, str] | None = None, errors: list[str] | None = None) -> HTMLResponse:
-    """Render the Admin page, with the place form filled in for an edit or after a refused change."""
+           done: str = "", fields: dict[str, str] | None = None, errors: list[str] | None = None,
+           rename: str = "") -> HTMLResponse:
+    """Render the Admin page, with the place form filled in for an edit or after a refused change.
+
+    `rename` names a library whose rename form is shown (with `errors` after a refused rename).
+    """
     covers = request.app.state.covers
     doomed = conn.execute("SELECT s.id, s.label, s.root_path, COUNT(i.id) AS items FROM sources s"
                           " LEFT JOIN items i ON i.source_id = s.id WHERE s.id = ? GROUP BY s.id",
@@ -158,6 +164,7 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
         "errors": errors or [],
         "done": DONE.get(done.removesuffix("-slow"), "") + (SLOW_NOTE if done.endswith("-slow") else ""),
         "doomed": doomed,
+        "rename": rename if conn.execute("SELECT 1 FROM sources WHERE label = ?", (rename,)).fetchone() else "",
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
         "catalogs": catalogs(conn),
         "cached": conn.execute("SELECT COUNT(*) FROM api_cache").fetchone()[0],
@@ -171,10 +178,35 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
 
 
 @router.get("/admin", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
-def admin(request: Request, edit: int | None = None, delete: int | None = None, done: str = "",
+def admin(request: Request, edit: int | None = None, delete: int | None = None, done: str = "", rename: str = "",
           conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the Admin page (?edit=ID fills the place form, ?delete=ID asks before deleting a place)."""
-    return render(request, conn, edit, delete, done)
+    """Render the Admin page (?edit=ID fills the place form, ?delete=ID asks first, ?rename=NAME renames a library)."""
+    return render(request, conn, edit, delete, done, rename=rename)
+
+
+@router.post("/admin/libraries/rename", include_in_schema=False, dependencies=ADMIN)
+async def rename_library(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Give a library (every source with its name) a new name: one change instead of one per place.
+
+    Items are keyed by folder name, so only the tab changes. A name another library has joins the two.
+    """
+    from .review import form
+
+    fields = await form(request)
+    old, new = fields.get("old", ""), " ".join(fields.get("new", "").split())
+    errors = []
+    if not conn.execute("SELECT 1 FROM sources WHERE label = ?", (old,)).fetchone():
+        errors.append(f"There is no library {old!r}.")
+    if not new:
+        errors.append("Give the library a name.")
+    elif len(new) > places.NAME_MAX:
+        errors.append(f"A name may be at most {places.NAME_MAX} characters.")
+    if errors:
+        return render(request, conn, errors=errors, rename=old)
+    joined = new != old and conn.execute("SELECT 1 FROM sources WHERE label = ?", (new,)).fetchone() is not None
+    with conn:
+        conn.execute("UPDATE sources SET label = ? WHERE label = ?", (new, old))
+    return RedirectResponse(f"/admin?done={'joined' if joined else 'renamed'}#libraries", status_code=303)
 
 
 @router.post("/admin/places", include_in_schema=False, dependencies=ADMIN)

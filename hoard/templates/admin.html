@@ -9,6 +9,15 @@ disks, shares, later store accounts); each place is a source, scanned on its own
 cannot be read. The folder agent asks for its places before every scan, so a change here needs no restart. The grey
 text says what reads a place (<em>folder</em>: the folder agent) and its source id.</p>
 {% if done %}<p class="ok">{{ done }}</p>{% endif %}
+{% if rename %}
+<form method="post" action="/admin/libraries/rename" class="adm-test warn-box">
+  <input type="hidden" name="old" value="{{ rename }}">
+  <label>Rename the library {{ rename }} to <input name="new" required maxlength="100" size="24" value="{{ rename }}" autofocus></label>
+  <button type="submit">Rename</button> <a href="/admin#libraries">Cancel</a>
+  {% for e in errors %}<span class="warn-text">{{ e }}</span>{% endfor %}
+  <span class="meta">Every place of it gets the new name; only the tab changes. The name of another library joins the two.</span>
+</form>
+{% endif %}
 {% if doomed %}
 <form method="post" action="/admin/places" class="adm-test warn-box">
   <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ doomed.id }}">
@@ -29,7 +38,8 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   {% for lib in libraries %}
   {% for p in lib.places %}
   <tr{% if not loop.first %} class="more"{% endif %}>
-    <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>{% endif %}</td>
+    <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>
+      <a class="rule-link" href="/admin?rename={{ lib.name|urlencode }}#libraries" title="Rename this library: every place of it at once">Rename</a>{% endif %}</td>
     <td>{{ p.where }} <span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
     <td>{% if p.layout %}{{ p.layout }}{% if p.origin %} <span class="meta">origin {{ p.origin }}</span>{% endif %}{% if p.bundle %} <span class="meta">whole: {% for b in p.bundle %}@{{ b }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}{% endif %}</td>
     <td class="num">{{ p.current }}</td>
@@ -48,7 +58,7 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
 </table>
 
 <h3 id="place">{% if form.id %}Change the place {{ form.path }}{% else %}Add a place{% endif %}</h3>
-{% if errors %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if errors and not rename %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
 {% if agents %}
 <form method="post" action="/admin/places" class="rule-add">
   <input type="hidden" name="action" value="{{ 'edit' if form.id else 'add' }}">
