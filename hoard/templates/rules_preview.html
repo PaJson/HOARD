@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Preview a rule change &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block content %}
+<h1>Preview a rule change</h1>
+{% if error %}
+<p class="warn">{{ error }}</p>
+<p><a href="/admin/rules#yours">Back to the rules</a></p>
+{% else %}
+<p>{{ text }}</p>
+<p>{% if total %}{{ total|plural('release') }} would move{% if total > moves|length %} (the first {{ moves|length }} are listed){% endif %}.{% else %}No release would move: every release stays as it is.{% endif %}</p>
+<form method="post" action="/admin/rules/apply" class="adm-test">
+  {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <button type="submit">Apply</button> <a href="/admin/rules#yours">Cancel</a>
+</form>
+{% if moves %}
+<table class="adm rules">
+  <thead><tr><th>Game</th><th>Release</th><th>Now</th><th>After</th></tr></thead>
+  <tbody>
+  {% for m in moves %}
+  <tr><td>{% if m.category == 'games' %}<a href="/games/{{ m.item }}">{{ m.title }}</a>{% else %}{{ m.title }}{% endif %}</td>
+    <td class="name">{{ m.label }}</td>
+    <td>{{ m.before }}{% if m.origin[0] != m.origin[1] %} <span class="meta">from {{ m.origin[0] or '?' }}</span>{% endif %}</td>
+    <td>{{ m.after }}{% if m.origin[0] != m.origin[1] %} <span class="meta">from {{ m.origin[1] or '?' }}</span>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}

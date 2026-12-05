@@ -41,14 +41,6 @@ def default_kinds() -> dict[str, str]:
     return {**DEFAULT_KINDS, **{old: DEFAULT_KINDS[std] for old, std in ALIASES.items()}}
 
 
-def merge_kinds(configured: dict[str, str]) -> dict[str, str]:
-    """Return the known names with the config's [folders] entries on top; ValueError on a bad kind."""
-    for name, kind in configured.items():
-        if kind not in KIND_ROLE:
-            raise ValueError(f"[folders] {name} = \"{kind}\": the kind must be one of {', '.join(KIND_ROLE)}")
-    return {**default_kinds(), **configured}
-
-
 # @Xtra/<Name>: the name (any case) -> the extra's tag. Singular and plural both count; inside @Xtra nothing asks
 # for one spelling. A name that is not here is an extra without a tag, and the folder check lists it.
 XTRA_TAGS: dict[str, str] = {
@@ -73,9 +65,17 @@ XTRA_TAGS: dict[str, str] = {
 XTRA_NAMES = ("Xtra", "Xtras")
 
 
-def xtra_tag(name: str) -> str | None:
-    """Return the tag that the name of a folder in @Xtra (or an extra's own @ name, such as @MOD) gives, or None."""
-    return XTRA_TAGS.get(" ".join(name.lower().split()))
+def xtra_key(name: str) -> str:
+    """Return how a name in @Xtra is looked up: lower case, runs of spaces as one ('Community  Maps' is 'community maps')."""
+    return " ".join(name.lower().split())
+
+
+def xtra_tag(name: str, tags: dict[str, str] = XTRA_TAGS) -> str | None:
+    """Return the tag that the name of a folder in @Xtra (or an extra's own @ name, such as @MOD) gives, or None.
+
+    `tags` is the table in use (the server's leaves out the names the admin switched off).
+    """
+    return tags.get(xtra_key(name))
 
 
 def standard_name(name: str) -> str:
@@ -86,7 +86,7 @@ def standard_name(name: str) -> str:
 def belongs_in_xtra(name: str, kinds: dict[str, str]) -> bool:
     """Say whether an @ folder holds extras that now go to @Xtra/<Name> (@Patch, @Dox, @MOD...).
 
-    Origins, updates and DLC stay at the top, and so do names the config added (they are the user's choice).
+    Origins, updates and DLC stay at the top, and so do names the admin's own rules decide.
     """
     if name in XTRA_NAMES or standard_name(name) not in DEFAULT_KINDS:
         return False

@@ -118,10 +118,10 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                 conn.execute("DELETE FROM releases WHERE item_id = ?", (item_id,))
                 updated += 1
             conn.executemany(
-                "INSERT INTO releases (item_id, label, delivery, role, tag, origin, folder, decided_by, rule, location,"
-                " size_bytes, file_count, created_at, modified_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO releases (item_id, label, delivery, role, tag, origin, sent_origin, folder, decided_by, rule,"
+                " location, size_bytes, file_count, created_at, modified_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [
-                    (item_id, r.label, r.delivery, d.role, d.tag, d.origin, r.folder, d.decided_by, d.rule,
+                    (item_id, r.label, r.delivery, d.role, d.tag, d.origin, r.origin, r.folder, d.decided_by, d.rule,
                      json.dumps(r.location) if r.location is not None else None,
                      r.size_bytes, r.file_count, _iso(r.created_at), _iso(r.modified_at))
                     for r, d in zip(item.releases, decided, strict=True)

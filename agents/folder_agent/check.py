@@ -1,8 +1,8 @@
 """Check library folders against HOARD's folder rules. Reads folder names only; never changes a file.
 
 It lists the @ folder names in use (with the kind each one has), then the folders that do not follow the rules
-(judged by modules/folder_check.py, which the server's Folder check page uses too). It goes no deeper than the
-entries inside an @ folder, so it is cheap on a share.
+(judged by modules/folder_check.py, which the server's Folder check page uses too). It knows the built-in rules
+only: the admin's own rules live on the server. It goes no deeper than the entries inside an @ folder.
 """
 import os
 from dataclasses import dataclass, field
@@ -18,9 +18,13 @@ from modules.folder_check import (
     judge_xtra_entry,
     spelling_findings,
 )
-from modules.folder_names import ALIASES, XTRA_NAMES, xtra_tag
+from modules.folder_names import ALIASES, XTRA_NAMES, default_kinds, xtra_tag
 
 from .scanner import GAME_LAYOUTS, MEDIA_LAYOUTS, Library, ScanError, _listdir, _loose_file
+
+# The built-in @ names (name -> kind) and no changes to the release words.
+KINDS = default_kinds()
+WORDS: dict[str, str] = {}
 
 
 @dataclass
@@ -58,7 +62,7 @@ def check_at_folder(chk: LibraryCheck, game: str, at: os.DirEntry[str]) -> None:
     name = at.name[1:]
     path = f"{game}/{at.name}"
     chk.names.setdefault(name, []).append(game)
-    chk.keep(judge_at_name(path, name, lib.kinds))
+    chk.keep(judge_at_name(path, name, KINDS))
     children = _listdir(at.path)
     if not children:
         chk.add("empty", path, "empty @ folder")
@@ -67,9 +71,9 @@ def check_at_folder(chk: LibraryCheck, game: str, at: os.DirEntry[str]) -> None:
             chk.xtra.setdefault(child.name, []).append(game)
             chk.keep(judge_xtra_entry(f"{path}/{child.name}", child.name))
     # Only folders that hold the game itself are searched; a bundled one (GOG) is one release.
-    elif lib.kinds.get(name, "origin") == "origin" and name not in lib.bundle:
+    elif KINDS.get(name, "origin") == "origin" and name not in lib.bundle:
         for child in filter(_wanted, children):
-            chk.keep(judge_entry(f"{path}/{child.name}", child.name, name, game, lib.kinds, lib.words))
+            chk.keep(judge_entry(f"{path}/{child.name}", child.name, name, game, WORDS))
 
 
 def check_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
@@ -92,7 +96,7 @@ def check_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
         if not releases and not ats:
             chk.add("empty", game.name, "no release folder inside")
         for entry in releases:
-            read_as, finding = judge_release(f"{game.name}/{entry.name}", entry.name, game.name, lib.words)
+            read_as, finding = judge_release(f"{game.name}/{entry.name}", entry.name, game.name, WORDS)
             chk.release_kinds[read_as] = chk.release_kinds.get(read_as, 0) + 1
             chk.keep(finding)
         for entry in rest:
@@ -102,7 +106,7 @@ def check_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
     if not ats and rest:
         chk.add("no-at-folder", game.name, "no @ folder; it holds: " + ", ".join(e.name for e in rest[:4]))
     for entry in (rest if ats else []):
-        chk.keep(judge_outside(f"{game.name}/{entry.name}", entry.name, lib.kinds))
+        chk.keep(judge_outside(f"{game.name}/{entry.name}", entry.name))
 
 
 def check_library(lib: Library) -> LibraryCheck:
@@ -129,7 +133,7 @@ def print_library(chk: LibraryCheck) -> None:
     if chk.names:
         print("\n@ folder names in use:")
         for name, games in sorted(chk.names.items(), key=lambda kv: (-len(kv[1]), kv[0].lower())):
-            kind = chk.lib.kinds.get(name, "UNKNOWN")
+            kind = KINDS.get(name, "UNKNOWN")
             note = f"   rename to @{ALIASES[name]}" if name in ALIASES else ""
             print(f"  @{name:<14} {kind:<12} {len(games):>5} game{'' if len(games) == 1 else 's'}{note}")
     if chk.xtra:

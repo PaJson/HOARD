@@ -1,12 +1,12 @@
 # HOARD folder agent. Copy this file to folder-agent.toml (same folder) and adjust it.
 # The real *.toml files in this folder stay out of git. No tokens here: in Docker the server makes one per
-# source on start (see "source" under 4). Run by hand without --credentials, every library goes to source_id
+# source on start (see part 2). Run by hand without --credentials, every library goes to source_id
 # below with HOARD_AGENT_TOKEN from the environment or a .env file.
 #
-# Parts: 1 server, 2 what @ folder names mean, 3 what words in release names mean, 4 the libraries.
-# The built-in meanings stay in the code (updates improve them); 2 and 3 only add or change entries. The server
-# reads 2 and 3 too (it decides what each release is): restart it after changing them.
-# ./check-folders.sh --rules (or --show-rules) prints the full list and where each rule comes from.
+# Parts: 1 server, 2 the libraries.
+# What @ folder names and words in release names mean is not set here: the built-in rules live in the code
+# (updates improve them) and your own rules are made on the server's Rules page (/admin/rules).
+# ./check-folders.sh --rules (or --show-rules) prints the built-in rules.
 
 # ---- 1. Server ------------------------------------------------------------------------------------
 server_url = "http://127.0.0.1:8000"
@@ -14,29 +14,7 @@ source_id = 1
 # A share that stops answering fails the scan (nothing is sent) after this many seconds without progress.
 # stall_seconds = 120
 
-# ---- 2. What @ folder names mean (any game library) -----------------------------------------------
-# The standard names need no entry here: origins GOG, P2P, SCS, Release, GitHub, GitLab, SourceForge;
-# Update, DLC, and Xtra for everything else. Extras go in @Xtra/<Name>, where the name gives the tag
-# (@Xtra/Dox is a doc, @Xtra/Patches a patch, @Xtra/Maps maps; --show-rules lists the names). Extras at the
-# top (@Patch, @Crack, @Dox, @MOD, @Requirement, @Installer) and old spellings (@Updates) still work,
-# but `--check` asks you to move or rename them.
-# Add your own: the kind is origin, patch, update, dlc, crack, extra, doc, requirement or installer.
-# origin is the game itself; update and dlc are their own sections on a game page; the rest are Extras, with
-# the kind as their tag (extra: no tag).
-# A name that is nowhere stays "the game itself" until you add it; `--check` lists such names.
-# [folders]
-# Tools = "extra"
-
-# ---- 3. What words in release names mean (folders without @: Scene releases) -----------------------
-# Scene release names are read for words: Game.Update.v1.2-GRP is an update, ...Trainer-GRP an extra,
-# ...NoCD.Crack-GRP a crack. Add or change single words here (kind: update, patch, crack, dlc, extra,
-# doc, requirement, installer; "ignore" switches a word off). `--check` lists the weak guesses and the
-# DOX releases it could not place.
-# [words]
-# savefile = "extra"
-# fix = "ignore"
-
-# ---- 4. Libraries ---------------------------------------------------------------------------------
+# ---- 2. Libraries ---------------------------------------------------------------------------------
 # Each library is a tab on the category pages. A library spread over several places (two disks, two shares) is
 # written as one block per place with the same name; the blocks may differ in their other settings (origin).
 # Each block is scanned and sent on its own, so a share that is down only freezes its own block. The server makes
@@ -60,8 +38,8 @@ origin = "GOG"
 bundle = ["GOG"]
 
 # children: <game>/<release name and version>: every sub-folder is one release; the words in its name say what
-# it is (part 3). origin says where the releases came from (without it: the library's name). An @Xtra next to
-# the releases is read as above.
+# it is (see the Rules page). origin says where the releases came from (without it: the library's name). An
+# @Xtra next to the releases is read as above.
 [[library]]
 name = "Games (Scene)"
 path = "/srv/Storage1/Games (Scene)"

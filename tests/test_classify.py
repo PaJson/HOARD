@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from hoard import db
 from hoard.admin import create_source
-from hoard.classify import Rules, classify, load_rules
+from hoard.classify import OwnRule, Rules, classify, load_layouts
 from hoard.main import create_app
 from hoard.schemas import ReleaseIn
 
@@ -49,40 +49,61 @@ def test_the_agent_s_own_role_wins():
     assert decide(folder="Update", role="extra", tag="trainer") == ("extra", "trainer", None, "agent", None)
 
 
-def test_rules_come_from_the_config_tables(tmp_path):
-    cfg = tmp_path / "folder-agent.toml"
-    cfg.write_text('[folders]\nMaps = "extra"\nZzz = "dlc"\n\n[words]\nfix = "ignore"\nsavefile = "extra"\n',
-                   encoding="utf-8")
-    rules = load_rules(str(cfg))
-    assert decide(rules, folder="Zzz")[0] == "dlc"
-    assert decide(rules, label="Game.Final.Fix-GRP")[0] == "main"
-    assert decide(rules, label="Game.Savefile-GRP")[:2] == ("extra", None)
-    # The defaults are still there.
+def test_own_rules_come_first_in_their_order():
+    rules = Rules(own=(OwnRule(1, "release", "*.dlc.unlocker-*", "extra", "crack"),
+                       OwnRule(2, "release", "*Unlocker*", "dlc", None),
+                       OwnRule(3, "at", "Zzz", "update", None),
+                       OwnRule(4, "at", "Tools", "main", None),
+                       OwnRule(5, "xtra", "Silkroad*", "extra", "server"),
+                       OwnRule(6, "release", "*Trainer*", "dlc", "ignored")))
+    assert decide(rules, label="SimCity.DLC.Unlocker-RazorDOX")[:2] == ("extra", "crack")
+    assert decide(rules, label="Game.Unlocker-GRP") == ("dlc", None, None, "rule", "yours #2: *Unlocker*")
+    assert decide(rules, folder="Zzz")[:3] == ("update", None, None)
+    # An @ name that becomes the game itself names its origin, as a built-in one does.
+    assert decide(rules, folder="Tools", origin="P2P")[:3] == ("main", None, "Tools")
+    assert decide(rules, folder="Xtra", label="Silkroad packs.pdf")[:2] == ("extra", "server")
+    # Only an extra carries a tag; a rule's scope is kept apart (an @ name rule never reads release names).
+    assert decide(rules, label="Game.Trainer-GRP")[:2] == ("dlc", None)
+    assert decide(rules, label="Zzz")[0] == "main"
+    # Everything else still follows the built-in rules.
     assert decide(rules, folder="Update")[0] == "update"
 
 
-def test_a_missing_config_means_the_defaults_and_a_bad_one_is_refused(tmp_path):
-    assert load_rules(None) == load_rules(str(tmp_path / "nope.toml")) == Rules()
-    cfg = tmp_path / "bad.toml"
-    cfg.write_text('[folders]\nMaps = "map"\n', encoding="utf-8")
-    with pytest.raises(ValueError, match="kind must be one of"):
-        load_rules(str(cfg))
+def test_built_in_rules_can_be_switched_off():
+    rules = Rules(off=frozenset({"at:Patches", "xtra:hacks", "word:fix"}))
+    assert decide(rules, folder="Patches") == ("main", None, "Patches", "rule", "@Patches (unknown)")
+    assert decide(rules, folder="Xtra", label="Hacks")[:2] == ("extra", None)
+    assert decide(rules, label="Game.Final.Fix-GRP")[0] == "main"
+    assert decide(rules, folder="Patch")[:2] == ("extra", "patch")
 
 
-def test_the_server_reads_the_rules_named_in_the_environment(tmp_path, monkeypatch):
-    cfg = tmp_path / "folder-agent.toml"
-    cfg.write_text('[folders]\nZzz = "update"\n', encoding="utf-8")
-    monkeypatch.setenv("HOARD_RULES_CONFIG", str(cfg))
+def test_layouts_come_from_the_config_and_the_old_tables_are_refused(tmp_path):
+    assert load_layouts(None) == load_layouts(str(tmp_path / "nope.toml")) == {}
+    cfg = tmp_path / "a.toml"
+    cfg.write_text('[folders]\n\n[[library]]\nname = "S"\npath = "/s"\nlayout = "children"\n\n'
+                   '[[library]]\nname = "G"\npath = "/g"\n', encoding="utf-8")
+    assert load_layouts(str(cfg)) == {"/s": "children", "/g": "at-folders"}
+    cfg.write_text('[words]\nfix = "ignore"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="Rules page"):
+        load_layouts(str(cfg))
+
+
+def test_the_server_starts_with_the_rules_in_its_database(tmp_path):
     path = str(tmp_path / "t.sqlite3")
-    client = TestClient(create_app(path))
+    db.init_db(path)
     conn = db.connect(path)
     try:
+        with conn:
+            conn.execute("INSERT INTO rules (position, scope, pattern, role, tag, created_at)"
+                         " VALUES (1, 'at', 'Zzz', 'update', NULL, 'x')")
+        client = TestClient(create_app(path))
         sid, token = create_source(conn, "folder", "Local")
         body = {"generated_at": "2026-12-05T00:00:00Z", "items": [
             {"key": "g", "category": "games", "title": "G", "releases": [
-                {"label": "z.exe", "delivery": "files", "folder": "Zzz"}]}]}
+                {"label": "z.exe", "delivery": "files", "folder": "Zzz", "origin": "P2P"}]}]}
         r = client.put(f"/api/v1/sources/{sid}/snapshot", json=body, headers={"Authorization": f"Bearer {token}"})
         assert r.status_code == 200
-        assert conn.execute("SELECT role, rule FROM releases").fetchone()[:] == ("update", "@Zzz")
+        row = conn.execute("SELECT role, rule, origin, sent_origin FROM releases").fetchone()
+        assert row[:] == ("update", "yours #1: Zzz", "P2P", "P2P")
     finally:
         conn.close()

@@ -1,31 +1,62 @@
 {% extends "base.html" %}
 {% block title %}Rules &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% macro examples(t) %}{% for id, title, label in t.examples %}<a href="/games/{{ id }}" title="{{ label }}">{{ title }}</a>{{ ', ' if not loop.last }}{% endfor %}{% if t.count > t.examples|length %} <span class="meta">&hellip;</span>{% endif %}{% endmacro %}
+{% macro change(action, label, id='', key='') %}<form method="post" action="/admin/rules/preview" class="rule-btn"><input type="hidden" name="action" value="{{ action }}">{% if id %}<input type="hidden" name="id" value="{{ id }}">{% endif %}{% if key %}<input type="hidden" name="key" value="{{ key }}">{% endif %}<button type="submit">{{ label }}</button></form>{% endmacro %}
+{% macro switch(r) %}{% if r.key %}{{ change('on' if r.off else 'off', 'Switch on' if r.off else 'Switch off', key=r.key) }}{% endif %}{% endmacro %}
 {% block content %}
 <h1>Rules</h1>
 <p class="meta">How HOARD decides what a game's releases are: the game itself, DLC, an update or an extra (with a tag).
-The defaults are built in; the <code>[folders]</code> and <code>[words]</code> tables of the folder agent's config add
-or change single entries (restart the server after changing them). The counts are the current games' releases.
-Editing rules here is not built yet. <a href="/admin/folders">Folder check</a> lists the folders that do not follow
-the rules.</p>
-<p class="meta"><a href="#at">@ folder names</a> &middot; <a href="#xtra">Names in @Xtra</a> &middot;
+Your own rules are tried first, in their order, and the first that matches decides; then the built-in ones, which you
+can switch off. Every change shows the releases it would move before you apply it, and applies to every release at
+once, without a rescan. The counts are the current games' releases. <a href="/admin/folders">Folder check</a> lists
+the folders that do not follow the rules.</p>
+<p class="meta"><a href="#yours">Your rules</a> &middot; <a href="#at">@ folder names</a> &middot; <a href="#xtra">Names in @Xtra</a> &middot;
   <a href="#words">Release words</a> &middot; <a href="#weak">Weak guesses</a> &middot; <a href="#conflicts">Conflicts</a></p>
 
-<h2 id="at">@ folder names</h2>
-<p class="meta">A folder in a game folder whose name starts with @. Exact names: case matters. An unknown name is read
-as the game itself, so nothing disappears.</p>
+<h2 id="yours">Your rules <span class="sum">{{ own|length }}</span></h2>
+{% if done is not none %}<p class="ok">Applied: {{ done|plural('release') }} moved.</p>{% endif %}
+{% if own %}
 <table class="adm rules">
-  <thead><tr><th>Name</th><th>Becomes</th><th>From</th><th class="num">Releases</th><th>For example</th></tr></thead>
+  <thead><tr><th>#</th><th>Looks at</th><th>Pattern</th><th>Becomes</th><th class="num">Releases</th><th>For example</th><th></th></tr></thead>
+  <tbody>
+  {% for r in own %}
+  <tr><td>{{ r.rule.id }}</td><td>{{ r.scope }}</td><td class="name"><code>{{ r.rule.pattern }}</code></td><td>{{ r.becomes }}</td>
+    <td class="num">{{ r.tally.count or '' }}</td><td>{{ examples(r.tally) }}</td>
+    <td class="rule-acts">{% if not r.first %}{{ change('up', 'Up', id=r.rule.id) }}{% endif %}{% if not r.last %}{{ change('down', 'Down', id=r.rule.id) }}{% endif %}{{ change('delete', 'Delete', id=r.rule.id) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="meta">None yet: the built-in rules below decide everything.</p>
+{% endif %}
+<form method="post" action="/admin/rules/preview" class="rule-add">
+  <input type="hidden" name="action" value="add">
+  <label>A <select name="scope">{% for key, name in scopes.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
+  <label>matching <input name="pattern" required maxlength="200" placeholder="*Unlocker*"></label>
+  <label>becomes <select name="role">{% for key, name in roles.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
+  <label>tag <input name="tag" maxlength="24" placeholder="for an extra: trainer" size="14"></label>
+  <button type="submit">Preview</button>
+</form>
+<p class="meta">A pattern is matched against the whole name, any case: <code>*</code> is any text, <code>?</code> one
+character, <code>[abc]</code> one of these. <code>*.DLC.Unlocker-*</code> matches Scene names with those words;
+<code>Patches</code> matches only that name. An @ name that becomes the game itself also gives the release its
+origin.</p>
+
+<h2 id="at">@ folder names</h2>
+<p class="meta">A folder in a game folder whose name starts with @. Exact names: case matters. An unknown name (or one
+switched off) is read as the game itself, so nothing disappears.</p>
+<table class="adm rules">
+  <thead><tr><th>Name</th><th>Becomes</th><th>Note</th><th class="num">Releases</th><th>For example</th><th></th></tr></thead>
   <tbody>
   {% for r in at %}
-  <tr{% if not r.tally.count %} class="zero"{% endif %}><td>@{{ r.name }}</td><td>{{ r.becomes }}</td>
-    <td class="meta">{{ r.source }}</td><td class="num">{{ r.tally.count or '' }}</td><td>{{ examples(r.tally) }}</td></tr>
+  <tr class="{{ 'zero' if not r.tally.count }}{{ ' off' if r.off }}"><td>@{{ r.name }}</td><td>{{ 'off' if r.off else r.becomes }}</td>
+    <td class="meta">{{ r.note }}</td><td class="num">{{ r.tally.count or '' }}</td><td>{{ examples(r.tally) }}</td><td>{{ switch(r) }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 {% if unknown_at %}
 <h3>Unknown @ names <span class="sum">{{ unknown_at|length }}</span></h3>
-<p class="meta">Read as the game itself until they are renamed or added under <code>[folders]</code>.</p>
+<p class="meta">Read as the game itself until they are renamed or a rule of yours decides them.</p>
 <table class="adm rules">
   <thead><tr><th>Name</th><th>What to do</th><th class="num">Releases</th><th>For example</th></tr></thead>
   <tbody>
@@ -42,17 +73,18 @@ as the game itself, so nothing disappears.</p>
 <p class="meta"><code>@Xtra/&lt;Name&gt;</code> is an extra; the name gives its tag. Any case; singular and plural
 alike. Each entry of @Xtra is one release (a Patches folder with three patches is one row).</p>
 <table class="adm rules">
-  <thead><tr><th>Name</th><th>Tag</th><th class="num">Releases</th><th>For example</th></tr></thead>
+  <thead><tr><th>Name</th><th>Tag</th><th class="num">Releases</th><th>For example</th><th></th></tr></thead>
   <tbody>
   {% for r in xtra %}
-  <tr{% if not r.tally.count %} class="zero"{% endif %}><td>{{ r.name }}</td><td>{{ r.tag }}</td>
-    <td class="num">{{ r.tally.count or '' }}</td><td>{{ examples(r.tally) }}</td></tr>
+  <tr class="{{ 'zero' if not r.tally.count }}{{ ' off' if r.off }}"><td>{{ r.name }}</td><td>{{ 'off' if r.off else r.tag }}</td>
+    <td class="num">{{ r.tally.count or '' }}</td><td>{{ examples(r.tally) }}</td><td>{{ switch(r) }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 {% if unknown_xtra %}
 <h3>Names in @Xtra that give no tag <span class="sum">{{ unknown_xtra|length }}</span></h3>
-<p class="meta">Extras without a tag. Put them in a folder named for what they are (Dox, Maps, Patches, Trainer...).</p>
+<p class="meta">Extras without a tag. Put them in a folder named for what they are (Dox, Maps, Patches, Trainer...),
+or tag them with a rule of yours.</p>
 <table class="adm rules">
   <thead><tr><th>Name</th><th class="num">Releases</th><th>For example</th></tr></thead>
   <tbody>
@@ -71,11 +103,11 @@ Any case. When words of several kinds match, the first of these wins: {{ priorit
 nothing about the release, and a .RIP release is the game itself unless it is an update. A weak word often belongs to
 the game itself, so its guesses are listed below to confirm.</p>
 <table class="adm rules">
-  <thead><tr><th>Word</th><th>Becomes</th><th>From</th><th class="num">Releases</th><th>For example</th></tr></thead>
+  <thead><tr><th>Word</th><th>Becomes</th><th>Note</th><th class="num">Releases</th><th>For example</th><th></th></tr></thead>
   <tbody>
   {% for r in words %}
-  <tr{% if not r.tally.count %} class="zero"{% endif %}><td>{{ r.name }}</td><td>{{ r.becomes }}</td>
-    <td class="meta">{{ r.source }}</td><td class="num">{{ r.tally.count or '' }}</td><td>{{ examples(r.tally) }}</td></tr>
+  <tr class="{{ 'zero' if not r.tally.count }}{{ ' off' if r.off }}"><td>{{ r.name }}</td><td>{{ 'off' if r.off else r.becomes }}</td>
+    <td class="meta">{{ r.note }}</td><td class="num">{{ r.tally.count or '' }}</td><td>{{ examples(r.tally) }}</td><td>{{ switch(r) }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
@@ -83,8 +115,8 @@ the game itself, so its guesses are listed below to confirm.</p>
 
 <h3 id="weak">Weak guesses <span class="sum">{{ weak|length }}</span></h3>
 {% if weak %}
-<p class="meta">Decided by a weak word only. If one is wrong, switch the word off with
-<code>word = "ignore"</code> under <code>[words]</code>.</p>
+<p class="meta">Decided by a weak word only. If one is wrong, switch the word off above or add a rule of yours for
+that release.</p>
 <table class="adm rules">
   <thead><tr><th>Game</th><th>Release</th><th>Read as</th><th>Because of</th></tr></thead>
   <tbody>
@@ -100,7 +132,8 @@ the game itself, so its guesses are listed below to confirm.</p>
 
 <h3 id="conflicts">Conflicts <span class="sum">{{ conflicts|length }}</span></h3>
 {% if conflicts %}
-<p class="meta">Release names with words of more than one kind; the first kind in the order above decided.</p>
+<p class="meta">Release names with words of more than one kind; the first kind in the order above decided. A rule of
+yours can decide one differently.</p>
 <table class="adm rules">
   <thead><tr><th>Game</th><th>Release</th><th>Words</th><th>Read as</th></tr></thead>
   <tbody>
