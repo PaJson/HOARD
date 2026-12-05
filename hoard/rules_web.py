@@ -39,7 +39,7 @@ EXAMPLES = 3
 # What a role is called on the game page (its section).
 ROLE_LABEL = {"main": "Game", "dlc": "DLC", "update": "Update", "extra": "Extra"}
 # What the agent's notes say when they carry no message of their own.
-NOTE_TEXT = {"empty": "empty folder", "loose-file": "a file where only folders are expected (not scanned)"}
+NOTE_TEXT = {"empty": "empty folder (no files inside)", "loose-file": "a file where only folders are expected (not scanned)"}
 
 
 def kind_label(kind: str, name: str = "") -> str:

@@ -205,7 +205,7 @@ def _scan_game(lib: Library, game: os.DirEntry[str], notes: list[dict[str, str]]
 
     Both game layouts are read alike; the layout only tells the folder check which of the two to expect. A folder
     without @ takes the library's origin (Scene in a Scene library) and the server reads the words in its name.
-    Empty folders and stray files go to `notes`, for the Folder check page.
+    Empty folders (or with no files: no release) and stray files go to `notes`, for the Folder check page.
     """
     releases = []
     entries = _listdir(game.path)
@@ -222,6 +222,8 @@ def _scan_game(lib: Library, game: os.DirEntry[str], notes: list[dict[str, str]]
             release = _release(entry.name, entry.path, lib.origin or lib.name)
             if release["file_count"]:
                 releases.append(release)
+            else:
+                notes.append({"path": f"{game.name}/{entry.name}", "kind": "empty"})
     return releases
 
 
@@ -243,6 +245,9 @@ def _scan_at_folder(lib: Library, at: os.DirEntry[str], notes: list[dict[str, st
         release = _release(entry.name if entry is not at else folder, entry.path, lib.origin, folder)
         if release["file_count"]:
             releases.append(release)
+        elif children:
+            # Holds no files (only empty folders): no release, but worth a note. An empty @ folder is noted above.
+            notes.append({"path": f"{game}/{at.name}" + ("" if entry is at else f"/{entry.name}"), "kind": "empty"})
     return releases
 
 
