@@ -74,7 +74,7 @@ def test_list_shows_a_game_once_with_all_its_origins_and_summed_numbers(site):
     entry = entry[:entry.index("</a>")]
     assert f'href="/games/{ids["gog"]}"' in entry  # links to the first copy
     assert ">GOG<" in entry and ">Scene<" in entry and ">Steam<" in entry
-    assert "2 games" in html and "4 folders" in html
+    assert "2 games" in html and "1 with more than one copy" in html  # ZERO PARADES
     # Downloads and size add up: 1 + 2 + 1 versions, 1000 + 500 + 50 bytes.
     cells = re.findall(r'<span class="num c-(?:dl|size)">([^<]*)</span>', entry)
     assert cells == ["4", "1.51 KiB"]

@@ -45,10 +45,33 @@ def badge_color(text: str | None, source_color: str | None = None) -> str:
     return f"hsl({zlib.crc32((text or '').encode()) % 360} 55% 38%)"
 
 
+# The letter bar: '#' for titles that start with anything else and A to Z are always there (dimmed when no title
+# starts with them); the Swedish letters Å, Ä and Ö follow Z only when some title starts with them.
+BASE_LETTERS = ["#", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+ALPHABET = [*BASE_LETTERS, *"ÅÄÖ"]
+
+# Letters of their own that do not come apart into a base letter and an accent, or that must not: Danish and
+# Norwegian Æ and Ø go with Ä and Ö, as Swedish sorting has it.
+OWN_LETTERS = {"Å": "Å", "Ä": "Ä", "Ö": "Ö", "Æ": "Ä", "Ø": "Ö"}
+
+
 def letter_of(title: str) -> str:
-    """Return the alphabet-bar group of a title: its first letter without accents, else '#'."""
-    first = unicodedata.normalize("NFD", title.strip()[:1])[:1].upper()
+    """Return the alphabet-bar group of a title: Å, Ä or Ö, else its first letter without accents (Ü is U), else '#'."""
+    first = title.strip()[:1].upper()
+    if first in OWN_LETTERS:
+        return OWN_LETTERS[first]
+    first = unicodedata.normalize("NFD", first)[:1]
     return first if "A" <= first <= "Z" else "#"
+
+
+def title_order(title: str) -> tuple[int, str]:
+    """Return a title's sort key: its letter-bar group first, then the title without case or accents.
+
+    Sorting by the group keeps the list in the bar's order (Å, Ä and Ö after Z, '#' first), so every title sits
+    under the letter the bar shows for it.
+    """
+    plain = "".join(c for c in unicodedata.normalize("NFKD", title) if not unicodedata.combining(c)).casefold()
+    return ALPHABET.index(letter_of(title)), plain
 
 
 @cache
@@ -100,16 +123,27 @@ templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the start page: one tile per category that has a page, with how much it holds."""
-    folders: dict[str, int] = {}
-    entries: dict[str, set[GameKey]] = {}
+    # Copies per title: folders that hold the game itself (not only its extras), in any library or on any disk.
+    copies: dict[str, dict[GameKey, int]] = {}
     keys = game_keys(conn)
-    for r in conn.execute("SELECT category, title, external_ids FROM items WHERE missing_since IS NULL"):
-        folders[r["category"]] = folders.get(r["category"], 0) + 1
-        entries.setdefault(r["category"], set()).add(copy_key(keys, r["category"], r["title"], r["external_ids"]))
-    categories = [{"cat": c, "folders": folders.get(c.key, 0), "entries": len(entries.get(c.key, ()))}
+    for r in conn.execute("SELECT category, title, external_ids, EXISTS (SELECT 1 FROM versions v"
+                          " WHERE v.item_id = i.id AND v.role = 'main') AS has_game"
+                          " FROM items i WHERE missing_since IS NULL"):
+        per_title = copies.setdefault(r["category"], {})
+        key = copy_key(keys, r["category"], r["title"], r["external_ids"])
+        per_title[key] = per_title.get(key, 0) + r["has_game"]
+    categories = [{"cat": c, "entries": len(copies.get(c.key, {})),
+                   "copies": sum(1 for n in copies.get(c.key, {}).values() if n > 1)}
                   for c in shown_categories(conn)]
     return templates.TemplateResponse(request, "home.html", {"categories": categories})
 
+
+# The "Has" filter's own choices, worked out on the merged entries: titles whose game itself is in more than one
+# folder (several libraries, or two disks of one library: possible duplicates), and titles with folders in more
+# than one place whatever they hold (an @Xtra next to the GOG copy counts too). The game page shows them all.
+COPIES = "copies"
+PLACES = "places"
+PLACE_FILTERS = {COPIES: ("Several copies", "game_copies"), PLACES: ("Several places", "folders")}
 
 # Roles shown as tags and filters (the game itself is not a tag): role -> (tag, filter label)
 EXTRA_ROLES = {"patch": ("PATCH", "Patches"), "update": ("UPD", "Updates"),
@@ -133,7 +167,7 @@ SORTS = {"title": "Title", "origin": "Origin", "downloads": "Downloads", "size":
 DEFAULT_ORDER = {"title": "asc", "origin": "asc", "downloads": "desc", "size": "desc", "added": "desc",
                  "updated": "desc", "year": "desc"}
 SORT_KEYS = {
-    "title": lambda e: e["title"].casefold(),
+    "title": lambda e: title_order(e["title"]),
     "origin": lambda e: e["badges"][0].casefold() if e["badges"] else "",
     "downloads": lambda e: e["version_count"],
     "size": lambda e: e["total_size"] or 0,
@@ -145,7 +179,6 @@ SORT_KEYS = {
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
 VIEWS = ("grid", "list")
 VIEW_COOKIE = "hoard_layout"
-ALPHABET = ["#", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
 
 # Sections with more rows than this start collapsed on the item page.
 COLLAPSE_OVER = 6
@@ -175,6 +208,8 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
             "year": next((y for y in years if isinstance(y, int)), None),
             "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
             "no_game": "main" not in roles, "folders": len(copies),
+            # A copy is a folder that holds the game itself, not only its extras, updates or DLC.
+            "game_copies": sum(1 for r in copies if "main" in (r["roles"] or "").split(",")),
             "version_count": sum(r["version_count"] for r in copies),
             "total_size": sum(sizes) if sizes else None,
             "added": added, "updated": updated, "day": added[:10], "updated_day": updated[:10]}
@@ -262,8 +297,9 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
     present = {r[0] for r in conn.execute(
         "SELECT DISTINCT v.role FROM versions v JOIN items i ON i.id = v.item_id"
         f" WHERE {' AND '.join(where)}", params)}
+    # The chosen one stays listed even when a search leaves none of it, so the next change does not drop it.
     has_options = [(role, label) for role, (_tag, label) in EXTRA_ROLES.items()
-                   if role in present]
+                   if role in present or role == has]
 
     if sub:
         where.append(f"(i.subcategory = ? OR ? IN ({ORIGIN_SQL}))")
@@ -271,7 +307,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
     if has in EXTRA_ROLES:
         where.append("EXISTS (SELECT 1 FROM versions v WHERE v.item_id = i.id AND v.role = ?)")
         params.append(has)
-    else:
+    elif has not in PLACE_FILTERS:
         has = None
 
     # A game is listed when any of its folders passes the filters; the entry then describes all of them.
@@ -281,6 +317,13 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         if any(r["id"] in matched for r in group):
             entries.append(entry_of(group))
             entries[-1]["key"] = key
+    # Offered when some title here qualifies (or it is the one chosen); listed before the roles.
+    for value, (label, field) in reversed(PLACE_FILTERS.items()):
+        if has == value or any(e[field] > 1 for e in entries):
+            has_options.insert(0, (value, label))
+    if has in PLACE_FILTERS:
+        field = PLACE_FILTERS[has][1]
+        entries = [e for e in entries if e[field] > 1]
     # What the catalog lookup knows: cover, release year and genres (only for matched works).
     works: dict[GameKey, sqlite3.Row] = {}
     for r in conn.execute("SELECT group_key, cover, release_year, genres FROM works"
@@ -313,7 +356,8 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         entry["anchor"] = letter if letter not in seen_letters else None
         seen_letters.add(letter)
     # The bar only makes sense in title order, from A to Z.
-    letters = [(c, c in seen_letters) for c in ALPHABET] if sort == "title" and order == "asc" and entries else []
+    letters = ([(c, c in seen_letters) for c in ALPHABET if c in BASE_LETTERS or c in seen_letters]
+               if sort == "title" and order == "asc" and entries else [])
 
     def link(**changes: str | int | None) -> str:
         """URL of this page with some filters changed; empty ones are left out."""
@@ -336,7 +380,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         "genre": genre, "genres": genres,
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "view": view, "views": VIEWS, "letters": letters,
-        "n_games": len(entries), "n_folders": sum(e["folders"] for e in entries),
+        "n_games": len(entries), "n_copies": sum(1 for e in entries if e["game_copies"] > 1),
     })
     if chosen:
         # Not HttpOnly on purpose: the page script writes the same cookie when it switches the layout.

@@ -6,7 +6,7 @@
   {% for c in categories %}
   <a class="tile" href="{{ c.cat.url }}">
     <span class="tile-name">{{ c.cat.name }}</span>
-    <span class="tile-count">{{ c.entries|plural(c.cat.noun) }} &middot; {{ c.folders|plural('folder') }}</span>
+    <span class="tile-count">{{ c.entries|plural(c.cat.noun) }}{% if c.copies %} &middot; {{ c.copies }} with more than one copy{% endif %}</span>
   </a>
   {% endfor %}
 </div>
