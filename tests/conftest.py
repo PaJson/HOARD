@@ -42,8 +42,8 @@ def folder_check(tmp_path):
     {rule: {path: Finding}}, over every place; each place's layout is stored with its source, as the Admin page does.
     """
     from fastapi.testclient import TestClient
+    from helpers import build_snapshot
 
-    from agents.folder_agent.scanner import build_snapshot
     from hoard import db
     from hoard.admin import create_source
     from hoard.main import create_app
@@ -59,7 +59,7 @@ def folder_check(tmp_path):
         conn = db.connect(path)
         try:
             for lib in libraries:
-                sid, token = create_source(conn, "folder", lib.name, root_path=slash(lib.path))
+                sid, token = create_source(conn, "folder", lib.library, root_path=slash(lib.path))
                 with conn:
                     conn.execute("UPDATE sources SET layout = ? WHERE id = ?", (lib.layout, sid))
                 body = build_snapshot(lib)

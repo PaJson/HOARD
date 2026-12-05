@@ -9,7 +9,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import db
+from . import db, layouts
 
 # Each layout: the category its library holds, and what a folder in it should look like (for the Admin page).
 LAYOUTS = {
@@ -114,6 +114,9 @@ def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
         conn.execute("UPDATE sources SET label = ?, root_path = ?, layout = ?, origin = ?, bundle = ? WHERE id = ?",
                      (place.library, place.path, place.layout, place.origin or None, json.dumps(place.bundle),
                       source_id))
+        if before.path != place.path:
+            # The last tree is of the old folder.
+            conn.execute("DELETE FROM trees WHERE source_id = ?", (source_id,))
         if rescan:
             conn.execute("UPDATE sources SET last_snapshot_at = NULL WHERE id = ?", (source_id,))
             _ask_scan(conn, source_id)
@@ -121,12 +124,16 @@ def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
 
 
 def for_agent(conn: sqlite3.Connection, agent_id: int) -> list[dict[str, Any]]:
-    """Return what the agent needs to scan each of its places, in the Admin page's order."""
+    """Return what the agent needs to scan each of its places, in the Admin page's order.
+
+    The agent only uses the source, path and depth (how many folder levels to list); the rest is for others to read.
+    """
     found = []
     for row in conn.execute("SELECT * FROM sources WHERE agent_id = ? AND kind = 'folder'"
                             " ORDER BY label COLLATE NOCASE, id", (agent_id,)):
         layout = row["layout"] or "at-folders"
         found.append({"source_id": row["id"], "library": row["label"], "path": row["root_path"] or "",
-                      "layout": layout, "category": LAYOUTS.get(layout, LAYOUTS["at-folders"])[0],
+                      "layout": layout, "depth": layouts.DEPTH.get(layout, 3),
+                      "category": LAYOUTS.get(layout, LAYOUTS["at-folders"])[0],
                       "origin": row["origin"], "bundle": json.loads(row["bundle"])})
     return found

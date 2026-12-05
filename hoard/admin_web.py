@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import admin_auth, db, enrich, events, folder_pick, notify, places, tmdb
+from . import admin_auth, db, enrich, events, folder_pick, notify, places, tmdb, trees
 from .admin import delete_source
 from .admin_auth import ADMIN
 from .categories import CATEGORIES
@@ -123,6 +123,7 @@ DONE = {
     "rescan": "Saved. The agent scans the place again within half a minute; that scan reports no news, as the "
               "place now looks different to the comparison.",
     "deleted": "Place deleted with its items.",
+    "reread": "Saved and applied at once to the place's last scan; that reports no news.",
 }
 # Added to what the page says when the folder could not be looked at in time (saved anyway).
 UNCHECKED = ("added", "rescan")
@@ -223,6 +224,11 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
     else:
         assert source_id is not None  # checked above
         done = "rescan" if places.update(conn, source_id, place) else "saved"
+        if done == "rescan" and trees.reread(conn, source_id, request.app.state.rules):
+            # The kept tree already shows the folder with the new settings: no need to walk it again.
+            with conn:
+                conn.execute("DELETE FROM rescans WHERE source_id = ?", (source_id,))
+            done = "reread"
     if slow and done in UNCHECKED:
         done += "-slow"
     return RedirectResponse(f"/admin?done={done}#libraries", status_code=303)

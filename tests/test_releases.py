@@ -1,4 +1,4 @@
-from agents.folder_agent.scanner import Library, scan_library
+from helpers import Library, scan_library
 
 # Scene release names are tested against the template in test_classify.py; here they come from a scanned tree.
 

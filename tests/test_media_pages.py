@@ -4,8 +4,8 @@ import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import Library, build_snapshot
 
-from agents.folder_agent.scanner import Library, build_snapshot
 from hoard import db
 from hoard.admin import create_source
 from hoard.main import create_app
@@ -39,7 +39,7 @@ def site(tmp_path, monkeypatch):
     with TestClient(app) as web:
         conn = db.connect(path)
         # One source per place, as the Admin page makes them.
-        sources = [(lib, *create_source(conn, "folder", lib.name, root_path=lib.path)) for lib in libs]
+        sources = [(lib, *create_source(conn, "folder", lib.library, root_path=lib.path)) for lib in libs]
 
         def scan():
             for lib, sid, tok in sources:

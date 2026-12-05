@@ -207,6 +207,15 @@ CREATE TABLE IF NOT EXISTS rescans (
     requested_at TEXT NOT NULL
 );
 
+-- Each folder place's last tree from the folder agent (gzipped JSON as hoard/layouts.py reads it), so a changed
+-- layout, origin or bundle applies to it at once, without a rescan. depth: how deep it was listed (NULL: all).
+CREATE TABLE IF NOT EXISTS trees (
+    source_id    INTEGER PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+    generated_at TEXT NOT NULL,
+    depth        INTEGER,
+    body         BLOB NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
 CREATE INDEX IF NOT EXISTS idx_sources_agent ON sources(agent_id);
 CREATE INDEX IF NOT EXISTS idx_events_read ON events(read);

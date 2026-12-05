@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
@@ -23,6 +23,7 @@ from . import (
     places,
     review,
     rules_web,
+    trees,
     web,
 )
 from .auth import hash_token
@@ -109,6 +110,25 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
                      conn: sqlite3.Connection = Depends(get_conn)) -> SnapshotResult:
         """Replace the calling source's items with the posted snapshot, then wake the lookup and the sender."""
         result = apply_snapshot(conn, source_id, snap, rules=app.state.rules)
+        for thread in (app.state.worker, app.state.media_worker, app.state.sender):
+            if thread is not None:
+                thread.poke()
+        return result
+
+    @app.put("/api/v1/sources/{source_id}/tree", response_model=SnapshotResult)
+    async def put_tree(request: Request, source_id: int = Depends(source_from_token),
+                       conn: sqlite3.Connection = Depends(get_conn)) -> SnapshotResult:
+        """Take a folder place's tree (gzipped JSON or plain), make its items with the place's layout and store them.
+
+        422 when the body is not a tree, the tree is not listed as deep as the layout needs (the agent asks the
+        places again on its next round) or it holds nothing; the place then keeps its last items.
+        """
+        raw = await request.body()
+        try:
+            doc = trees.parse(raw, request.headers.get("content-encoding", "").lower() == "gzip")
+            result = trees.apply_tree(conn, source_id, doc, app.state.rules)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
         for thread in (app.state.worker, app.state.media_worker, app.state.sender):
             if thread is not None:
                 thread.poke()

@@ -1,7 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
+from helpers import Library, build_snapshot, scan_library
 
-from agents.folder_agent.scanner import Library, ScanError, build_snapshot, scan_library
+from agents.folder_agent.scanner import ScanError
 from hoard import db
 from hoard.admin import create_source
 from hoard.main import create_app
@@ -213,9 +214,9 @@ class Served:
     def _call(self, verb):
         import requests
 
-        def call(url, headers=None, json=None, timeout=None):
+        def call(url, headers=None, json=None, data=None, timeout=None):
             self.calls.append((verb, url.removeprefix("http://hoard")))
-            kwargs = {"json": json} if json is not None else {}
+            kwargs = {"json": json} if json is not None else {"content": data} if data is not None else {}
             answer = getattr(self.client, verb)(url.removeprefix("http://hoard"), headers=headers, **kwargs)
             answer.ok = answer.is_success
 
@@ -267,7 +268,7 @@ def test_the_agent_scans_the_places_set_on_the_admin_page(tmp_path, server):
 
     assert run_once(server["agent"]) is True
     puts = [url for verb, url in server["served"].calls if verb == "put"]
-    assert puts == ["/api/v1/sources/1/snapshot", "/api/v1/sources/2/snapshot"]
+    assert puts == ["/api/v1/sources/1/tree", "/api/v1/sources/2/tree"]
     rows = conn.execute("SELECT s.label, i.title, r.label AS release, r.origin FROM releases r"
                         " JOIN items i ON i.id = r.item_id JOIN sources s ON s.id = i.source_id").fetchall()
     # @GOG is read whole (its name is the release); in disk2 a release folder is a release, a loose file a note.
@@ -314,35 +315,38 @@ def test_run_once_reports_a_failed_round_when_the_server_is_unreachable(monkeypa
     assert "Could not ask the server for the places: down" in capsys.readouterr().err
 
 
-def test_created_uses_statx_when_the_platform_has_no_birthtime(tmp_path, monkeypatch):
+def test_stat_uses_statx_where_it_answers_and_lstat_otherwise(tmp_path, monkeypatch):
     import os
 
     from agents.folder_agent import scanner
 
     folder = tmp_path / "Game"
     folder.mkdir()
-    # Fake an os.lstat result without st_birthtime, as on Linux.
+    monkeypatch.setattr(scanner, "_statx", lambda p: (5, 1700000000.0, 1700000000.5))
+    assert scanner._stat(str(folder)) == (5, 1700000000.0, 1700000000.5)
+
+    # Without statx (other platforms) os.lstat answers; an st_birthtime is used when the platform has one.
     real = os.lstat(folder)
+    monkeypatch.setattr(scanner, "_statx", lambda p: None)
     monkeypatch.setattr(scanner.os, "lstat", lambda p: os.stat_result(tuple(real)))
-    monkeypatch.setattr(scanner, "_statx_birthtime", lambda p: 1700000000.5)
-    assert scanner._created(str(folder)) == 1700000000.5
-
-    # Without any answer the date stays unknown.
-    monkeypatch.setattr(scanner, "_statx_birthtime", lambda p: None)
-    assert scanner._created(str(folder)) is None
+    assert scanner._stat(str(folder))[2] is None
 
 
-def test_statx_birthtime_is_none_or_plausible(tmp_path):
+def test_statx_is_none_or_plausible(tmp_path):
+    import os
     import sys
     import time
 
     from agents.folder_agent import scanner
 
-    (tmp_path / "f").write_text("x")
-    born = scanner._statx_birthtime(str(tmp_path / "f"))
+    (tmp_path / "f").write_text("xyz")
+    found = scanner._statx(str(tmp_path / "f"))
     if not sys.platform.startswith("linux"):
-        assert born is None
+        assert found is None
     else:
+        assert found is not None
+        size, modified, born = found
+        assert size == 3 and abs(modified - os.lstat(tmp_path / "f").st_mtime) < 0.01
         # Not every filesystem stores a birth time (tmpfs often does not).
         assert born is None or abs(time.time() - born) < 3600
 
@@ -369,22 +373,22 @@ def test_a_hanging_share_fails_the_scan_and_later_rounds_wait_for_it(tmp_path, m
     from agents.folder_agent import scanner
 
     make(tmp_path, "Slow/Game B/@P2P/setup.exe")
-    lib = Library("Slow", str(tmp_path / "Slow"))
+    place = scanner.Place(1, "Slow", str(tmp_path / "Slow"), 3)
     release = _hang_on(monkeypatch, "Slow")
     try:
         with pytest.raises(ScanError, match="No answer .* while reading .*Slow"):
-            scanner.watched_snapshot(lib, stall_seconds=0.3)
+            scanner.watched_tree(place, stall_seconds=0.3)
         # The stuck read cannot be cancelled: the next round refuses to start another one.
         with pytest.raises(ScanError, match="still stuck"):
-            scanner.watched_snapshot(lib, stall_seconds=0.3)
+            scanner.watched_tree(place, stall_seconds=0.3)
     finally:
         release.set()
-    stuck, path = scanner._stuck[lib.path]
+    stuck, path = scanner._stuck[place.path]
     assert "Slow" in path
     stuck.join(5)
     # Once the share answers again, scanning works as before.
-    snapshot = scanner.watched_snapshot(lib, stall_seconds=5)
-    assert [i["title"] for i in snapshot["items"]] == ["Game B"]
+    body = scanner.watched_tree(place, stall_seconds=5)
+    assert [f["name"] for f in body["tree"]["folders"]] == ["Game B"]
 
 
 def test_a_slow_but_moving_scan_is_not_a_hang(tmp_path, monkeypatch):
@@ -401,15 +405,15 @@ def test_a_slow_but_moving_scan_is_not_a_hang(tmp_path, monkeypatch):
 
     monkeypatch.setattr(scanner.os, "scandir", slow)
     # Each read takes a third of the limit, the whole scan much longer than it.
-    snapshot = scanner.watched_snapshot(Library("Games", str(tmp_path)), stall_seconds=0.3)
-    assert len(snapshot["items"]) == 6
+    body = scanner.watched_tree(scanner.Place(1, "Games", str(tmp_path), 3), stall_seconds=0.3)
+    assert len(body["tree"]["folders"]) == 6
 
 
 def test_scan_errors_come_through_the_watchdog(tmp_path):
     from agents.folder_agent import scanner
 
     with pytest.raises(ScanError, match="not found"):
-        scanner.watched_snapshot(Library("Gone", str(tmp_path / "gone")), stall_seconds=5)
+        scanner.watched_tree(scanner.Place(1, "Gone", str(tmp_path / "gone")), stall_seconds=5)
 
 
 class FakeClock:
@@ -511,11 +515,11 @@ def test_a_hanging_library_fails_only_its_own_source(tmp_path, server, monkeypat
     release = _hang_on(monkeypatch, "Slow")
     try:
         assert run_once(agent) is False
-        assert [url for verb, url in puts if verb == "put"] == ["/api/v1/sources/2/snapshot"]
+        assert [url for verb, url in puts if verb == "put"] == ["/api/v1/sources/2/tree"]
         assert "Slow] Scan failed, nothing sent: No answer" in capsys.readouterr().err
         # While Slow's read is stuck, its next round fails at once and Games still goes out.
         assert run_once(agent) is False
-        assert [url for verb, url in puts if verb == "put"] == ["/api/v1/sources/2/snapshot"] * 2
+        assert [url for verb, url in puts if verb == "put"] == ["/api/v1/sources/2/tree"] * 2
         assert "Slow] Scan failed, nothing sent: The previous scan is still stuck" in capsys.readouterr().err
     finally:
         release.set()

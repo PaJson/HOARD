@@ -1,4 +1,5 @@
-from agents.folder_agent.scanner import Library, scan_library
+from helpers import Library, scan_library
+
 from hoard.classify import Rule, Rules
 from hoard.folder_check import folder_for, judge_entry, kind_of, squash
 from hoard.rule_set import template_rules

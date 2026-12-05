@@ -1,5 +1,6 @@
-from agents.folder_agent import media
-from agents.folder_agent.scanner import Library, scan_library
+from helpers import Library, scan_library
+
+from hoard import layouts as media
 
 
 def make(root, rel, size=10):
@@ -80,8 +81,7 @@ def test_a_show_has_a_release_per_season_and_extras(tmp_path):
                    "Specials · 1 episode": ("main", 1), "Subs": ("extra", 1)}
 
 
-def test_the_config_category_wins_over_the_layout():
+def test_the_category_comes_from_the_layout():
     assert Library("x", "/x", layout="movies").category == "movies"
     assert Library("x", "/x", layout="shows").category == "tv"
     assert Library("x", "/x").category == "games"
-    assert Library("x", "/x", layout="movies", category="films").category == "films"
