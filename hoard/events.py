@@ -30,8 +30,9 @@ PAGE = 200
 ROLE_NAMES = {"main": "New release", "dlc": "DLC", "update": "Update", "extra": "Extra",
               # A show's seasons, told apart by the episode counts (snapshot.SEASON_EPISODES), not by a role.
               "season": "New season", "episode": "New episodes"}
-TAG_NAMES = {"patch": "Patch", "crack": "Crack", "doc": "Document", "requirement": "Requirement",
-             "installer": "Online installer", "ost": "Soundtrack", "art": "Artwork"}
+# Tag names come from the database (table `tags`, edited on the Rules page); the app fills this at start and
+# whenever the admin names a tag.
+TAG_NAMES: dict[str, str] = {}
 
 
 def kind_name(role: str | None, tag: str | None) -> str:

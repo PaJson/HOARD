@@ -180,9 +180,11 @@ def test_without_a_role_the_server_decides(env):
     assert put(env, snap(item("k", releases=releases))).status_code == 200
     rows = {r["label"]: (r["role"], r["tag"], r["origin"], r["decided_by"], r["rule"])
             for r in env["conn"].execute("SELECT * FROM releases")}
-    assert rows == {"GOG": ("main", None, "GOG", "rule", "@GOG"),
-                    "u.exe": ("update", None, None, "rule", "@Update"),
-                    "Game.NoCD.Crack-GRP": ("extra", "crack", "Scene", "rule", "word nocd")}
+    # The rule text names the rule's number and what it matched.
+    assert {k: v[:4] for k, v in rows.items()} == {"GOG": ("main", None, "GOG", "rule"),
+                                                   "u.exe": ("update", None, None, "rule"),
+                                                   "Game.NoCD.Crack-GRP": ("extra", "crack", "Scene", "rule")}
+    assert rows["GOG"][4].endswith(" @GOG") and rows["Game.NoCD.Crack-GRP"][4].endswith(" word nocd")
 
 
 def test_notes_are_replaced_with_each_snapshot_of_their_source(env):

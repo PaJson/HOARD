@@ -54,9 +54,11 @@ CREATE TABLE IF NOT EXISTS releases (
     sent_origin TEXT,
     -- the @ folder the release sits in, without the @ (as the agent saw it; the rules read it)
     folder     TEXT,
-    -- who decided role and tag: "agent" (it said so) or "rule" (the server, from folder and name), and which rule
+    -- who decided role and tag: "agent" (it said so) or "rule" (the server, from folder and name), which rule in
+    -- words (for the admin) and its id (NULL when no rule matched)
     decided_by TEXT NOT NULL,
     rule       TEXT,
+    rule_id    INTEGER,
     location   TEXT,
     size_bytes INTEGER,
     file_count INTEGER,
@@ -140,16 +142,43 @@ CREATE TABLE IF NOT EXISTS notes (
     message    TEXT
 );
 
--- The admin's own rules (Rules page): tried in `position` order before the built-in ones; the first match decides.
--- scope: at (an @ folder's name), xtra (a name in @Xtra) or release (a release name without @); pattern: a glob.
+-- The rules (Rules page): one list, tried in `position` order; the first enabled rule that matches decides. A new
+-- database starts from hoard/rules_template.toml. scope: at (an @ folder's name), xtra (a name in @Xtra) or release
+-- (a release name without @); match: name (the whole name) or word (a word of a release name); pattern: globs
+-- split by |. confirm: list its decisions to confirm; advice: what the Folder check says about a folder it decided.
+-- template_key: the template rule it came from (a newer template offers its changes), NULL for the admin's own.
 CREATE TABLE IF NOT EXISTS rules (
-    id         INTEGER PRIMARY KEY,
-    position   INTEGER NOT NULL,
-    scope      TEXT NOT NULL,
-    pattern    TEXT NOT NULL,
-    role       TEXT NOT NULL,
-    tag        TEXT,
-    created_at TEXT NOT NULL
+    id           INTEGER PRIMARY KEY,
+    position     INTEGER NOT NULL,
+    scope        TEXT NOT NULL,
+    match        TEXT NOT NULL,
+    pattern      TEXT NOT NULL,
+    role         TEXT NOT NULL,
+    tag          TEXT,
+    confirm      INTEGER NOT NULL DEFAULT 0,
+    advice       TEXT,
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    template_key TEXT,
+    created_at   TEXT NOT NULL
+);
+
+-- The template's rules as the admin last saw them (when the list was started, a suggestion taken or ignored):
+-- a template rule whose content differs from this is offered on the Rules page.
+CREATE TABLE IF NOT EXISTS template_seen (
+    key     TEXT PRIMARY KEY,
+    content TEXT NOT NULL
+);
+
+-- What an extra's tag is called on the pages (patch: Patch, art: Artwork); a tag not listed shows capitalized.
+CREATE TABLE IF NOT EXISTS tags (
+    tag   TEXT PRIMARY KEY,
+    label TEXT NOT NULL
+);
+
+-- Small settings by name: rules_template = the template version the rule list was started from.
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 -- Rescans the admin asked for on the Admin page and the source's agent has not taken yet. An agent learns of one
@@ -157,11 +186,6 @@ CREATE TABLE IF NOT EXISTS rules (
 CREATE TABLE IF NOT EXISTS rescans (
     source_id    INTEGER PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
     requested_at TEXT NOT NULL
-);
-
--- Built-in rules the admin switched off: at:<name>, xtra:<name> or word:<word>.
-CREATE TABLE IF NOT EXISTS rules_off (
-    key TEXT PRIMARY KEY
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);

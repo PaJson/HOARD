@@ -1,10 +1,8 @@
 import pytest
 
 from agents.folder_agent import __main__ as cli
-from agents.folder_agent.check import check_library, print_library, run_check
-from agents.folder_agent.scanner import Library, ScanError, scan_library
-from hoard.classify import OwnRule, Rules
-from modules.folder_check import squash
+from agents.folder_agent.scanner import Library, scan_library
+from hoard.folder_check import squash
 
 
 def make(root, rel, size=10):
@@ -25,193 +23,118 @@ def sims_tree(root):
         make(root, rel)
 
 
-def findings(chk, rule):
-    return {f.path: f.message for f in chk.findings if f.rule == rule}
+def messages(found, rule):
+    return {path: f.message for path, f in found.get(rule, {}).items()}
 
 
-def test_role_named_folders_inside_an_origin_are_reported_with_where_to_move_them(tmp_path):
-    sims_tree(tmp_path)
-    chk = check_library(Library("Games", str(tmp_path)))
+def test_role_named_folders_inside_an_origin_are_reported_with_where_to_move_them(tmp_path, folder_check):
+    sims_tree(tmp_path / "lib")
+    found = folder_check(Library("Games", str(tmp_path / "lib")))
 
-    moved = findings(chk, "role-in-origin")
+    moved = messages(found, "role-in-origin")
     base = "The Sims 3/@P2P/"
     assert set(moved) == {base + n for n in ("Crack", "Keygens", "Updates", "DLC", "Dox")}
     assert "@Xtra/Crack/" in moved[base + "Keygens"] and "@Update/" in moved[base + "Updates"]
     assert "@Xtra/Dox/" in moved[base + "Dox"] and "@DLC/" in moved[base + "DLC"]
-    assert not any(f.hint is False and f.rule == "unknown-folder" for f in chk.findings)
+    assert "unknown-folder" not in found
 
-
-def test_release_style_names_get_a_hint_only(tmp_path):
-    sims_tree(tmp_path)
-    chk = check_library(Library("Games", str(tmp_path)))
-
-    hints = {f.path: f for f in chk.findings if f.rule == "name-hint"}
+    hints = found["name-hint"]
     update = hints["The Sims 3/@P2P/The.Sims.3.Update.1.67.2.0240xx.iNTERNAL-Zio"]
     assert update.hint and "@Update/" in update.message
-    assert "@Xtra/" in hints["The Sims 3/@P2P/The.Sims.3.Create-a-World.Tool.iNTERNAL-Zio"].message
-    assert not any("Sims3-Base-Game" in p for p in hints)
+    assert "@Xtra/Tools/" in hints["The Sims 3/@P2P/The.Sims.3.Create-a-World.Tool.iNTERNAL-Zio"].message
+    assert not any("Sims3-Base-Game" in p or "Store.Items" in p for p in hints)
 
 
-def test_unknown_at_names_get_a_suggestion(tmp_path):
+def test_unknown_at_names_get_a_suggestion(tmp_path, folder_check):
     for rel in ("A/@Updatez/u.exe", "B/@p2p/g.exe", "C/@Docs/d.txt", "D/@Zzz/z.bin", "E/@P2P/g.exe"):
-        make(tmp_path, rel)
-    chk = check_library(Library("Games", str(tmp_path)))
+        make(tmp_path / "lib", rel)
+    unknown = messages(folder_check(Library("Games", str(tmp_path / "lib"))), "unknown-folder")
 
-    unknown = findings(chk, "unknown-folder")
     assert set(unknown) == {"A/@Updatez", "B/@p2p", "C/@Docs", "D/@Zzz"}
     assert "did you mean @Update?" in unknown["A/@Updatez"]
     assert "case-sensitive" in unknown["B/@p2p"]
     assert "rename it to @Xtra/Dox" in unknown["C/@Docs"]
     assert "add a rule for @Zzz on the Rules page" in unknown["D/@Zzz"]
-    assert sorted(chk.names) == ["Docs", "P2P", "Updatez", "Zzz", "p2p"]
 
 
-def test_old_and_plural_spellings_work_but_are_reported(tmp_path, decide):
+def test_old_spellings_and_extras_at_the_top_work_but_a_rule_advises_a_move(tmp_path, folder_check, decide):
+    lib = Library("Games", str(tmp_path / "lib"))
     for rel in ("F/@Patches/p.exe", "F/@MODs/m.zip", "F/@Installers/i.exe", "F/@Requirements/r.exe",
-                "F/@Updates/u.exe", "F/@P2P/Game-GRP/g.exe", "G/@Patch/p.exe", "G/@MOD/m.zip"):
-        make(tmp_path, rel)
-    lib = Library("Games", str(tmp_path))
-    chk = check_library(lib)
+                "F/@Updates/u.exe", "F/@P2P/Game-GRP/g.exe", "G/@Patch/p.exe", "G/@MOD/m.zip", "G/@Xtras/Dox/d.txt"):
+        make(tmp_path / "lib", rel)
+    advice = messages(folder_check(lib), "advice")
 
-    assert findings(chk, "non-standard-name") == {"F/@Updates": "rename it to @Update"}
-    # Extras at the top go into @Xtra, keeping their name (it gives the tag there).
-    moves = findings(chk, "move-to-xtra")
-    assert set(moves) == {"F/@Patches", "F/@MODs", "F/@Installers", "F/@Requirements", "G/@Patch", "G/@MOD"}
-    assert moves["F/@Patches"] == "move it to @Xtra/Patches (or @Xtra/Patch)" and moves["G/@MOD"] == "move it to @Xtra/MOD"
-    assert findings(chk, "unknown-folder") == {}
-
+    assert advice == {"F/@Updates": "rename it to @Update", "F/@Patches": "move it to @Xtra/Patches",
+                      "F/@MODs": "move it to @Xtra/MODs", "F/@Installers": "move it to @Xtra/Installers",
+                      "F/@Requirements": "move it to @Xtra/Requirements", "G/@Patch": "move it to @Xtra/Patch",
+                      "G/@MOD": "move it to @Xtra/MOD", "G/@Xtras": "rename it to @Xtra"}
     # The old spellings are still read as what they mean, so nothing turns into "the game itself".
     roles = {r["folder"]: decided[:2] for item in scan_library(lib) for r in item["releases"]
              for decided in [decide({**item, "releases": [r]})[r["label"]]]}
     assert roles == {"Patches": ("extra", "patch"), "MODs": ("extra", "mod"), "Installers": ("extra", "installer"),
                      "Requirements": ("extra", "requirement"), "Updates": ("update", None), "P2P": ("main", None),
-                     "Patch": ("extra", "patch"), "MOD": ("extra", "mod")}
+                     "Patch": ("extra", "patch"), "MOD": ("extra", "mod"), "Xtras": ("extra", "doc")}
 
 
-def test_new_kinds_installer_and_requirement(tmp_path, decide):
-    make(tmp_path, "Game/@Installer/setup.exe")
-    make(tmp_path, "Game/@Requirement/vcredist.exe")
-    make(tmp_path, "Game/@P2P/Game-GRP/g.exe")
-    make(tmp_path, "Other/@P2P/Requirements/r.exe")
-    chk = check_library(Library("Games", str(tmp_path)))
-    assert {f.rule for f in chk.findings} == {"role-in-origin", "move-to-xtra"}
-    assert set(findings(chk, "move-to-xtra")) == {"Game/@Installer", "Game/@Requirement"}
-    assert "@Xtra/Requirements/" in findings(chk, "role-in-origin")["Other/@P2P/Requirements"]
-    game = next(i for i in scan_library(Library("Games", str(tmp_path))) if i["title"] == "Game")
-    got = decide(game)
-    assert got["setup.exe"][:2] == ("extra", "installer") and got["vcredist.exe"][:2] == ("extra", "requirement")
+def test_structure_problems_and_the_agent_s_notes(tmp_path, folder_check):
+    root = tmp_path / "lib"
+    make(root, "NoAt/setup.exe")
+    make(root, "NoAt2/Setup/setup.exe")
+    make(root, "Mixed/@P2P/g.exe")
+    make(root, "Mixed/Crack/c.exe")
+    make(root, "Mixed/desktop.ini")
+    make(root, "Mixed/Link.url")
+    (root / "EmptyGame").mkdir()
+    (root / "EmptyAt" / "@P2P").mkdir(parents=True)
+    make(root, "stray.zip")
+    found = folder_check(Library("Games", str(root)))
 
-
-def test_structure_problems(tmp_path):
-    make(tmp_path, "NoAt/setup.exe")
-    make(tmp_path, "Mixed/@P2P/g.exe")
-    make(tmp_path, "Mixed/Crack/c.exe")
-    make(tmp_path, "Mixed/desktop.ini")
-    make(tmp_path, "Mixed/Link.url")
-    (tmp_path / "EmptyGame").mkdir()
-    (tmp_path / "EmptyAt" / "@P2P").mkdir(parents=True)
-    make(tmp_path, "stray.zip")
-    chk = check_library(Library("Games", str(tmp_path)))
-
-    assert set(findings(chk, "no-at-folder")) == {"NoAt"}
-    outside = findings(chk, "outside-at-folder")
+    assert set(found["no-at-folder"]) == {"NoAt2"}
+    outside = messages(found, "outside-at-folder")
     assert set(outside) == {"Mixed/Crack"} and "@Xtra/Crack/" in outside["Mixed/Crack"]
-    assert set(findings(chk, "empty")) == {"EmptyGame", "EmptyAt/@P2P"}
-    assert set(findings(chk, "loose-file")) == {"stray.zip"}
+    assert set(found["empty"]) == {"EmptyGame", "EmptyAt/@P2P"}
+    assert set(found["loose-file"]) == {"stray.zip", "NoAt/setup.exe"}
 
 
-def test_xtra_names_are_listed_and_the_unknown_ones_hinted(tmp_path, capsys):
-    make(tmp_path, "A/@P2P/g.exe")
-    make(tmp_path, "A/@Xtra/Dox/m.pdf")
-    make(tmp_path, "A/@Xtra/Maps/m.png")
-    make(tmp_path, "B/@P2P/g.exe")
-    make(tmp_path, "B/@Xtra/Dox/m.pdf")
-    make(tmp_path, "B/@Xtra/Karma/k.exe")
-    make(tmp_path, "B/@Xtra/Server packs.pdf")
-    make(tmp_path, "B/@Xtra/Wiki.url")
-    chk = check_library(Library("Games", str(tmp_path)))
-
-    assert {name: len(games) for name, games in chk.xtra.items()} == {"Dox": 2, "Maps": 1, "Karma": 1,
-                                                                      "Server packs.pdf": 1}
-    unknown = [f for f in chk.findings if f.rule == "unknown-xtra"]
-    assert {f.path for f in unknown} == {"B/@Xtra/Karma", "B/@Xtra/Server packs.pdf"} and all(f.hint for f in unknown)
-
-    print_library(chk)
-    out = capsys.readouterr().out
-    assert "Names in @Xtra" in out and "NO TAG" in out
+def test_xtra_names_no_rule_knows_are_hinted(tmp_path, folder_check):
+    root = tmp_path / "lib"
+    for rel in ("A/@P2P/g.exe", "A/@Xtra/Dox/m.pdf", "A/@Xtra/Maps/m.png", "B/@P2P/g.exe", "B/@Xtra/Karma/k.exe",
+                "B/@Xtra/Server packs.pdf", "B/@Xtra/Wiki.url"):
+        make(root, rel)
+    unknown = folder_check(Library("Games", str(root)))["unknown-xtra"]
+    assert set(unknown) == {"B/@Xtra/Karma", "B/@Xtra/Server packs.pdf"}
+    assert all(f.hint for f in unknown.values())
 
 
-def test_scene_games_may_hold_xtra_but_other_at_names_are_checked(tmp_path):
-    make(tmp_path, "Game/Game-CODEX/g.bin")
-    make(tmp_path, "Game/@Xtra/Trainer/t.exe")
-    make(tmp_path, "Other/@Patches/p.exe")
-    make(tmp_path, "Odd/@Zzz/z.bin")
-    chk = check_library(Library("Scene", str(tmp_path), layout="children"))
+def test_scene_games_may_hold_xtra_and_unsure_names_are_hints(tmp_path, folder_check):
+    root = tmp_path / "scene"
+    for rel in ("Game/Game-CODEX/g.bin", "Game/Game.Update.v2-CODEX/u.bin", "Game/Game.Final.FIX-GRPDOX/f.bin",
+                "Game/Mystery.Pack-ABCDOX/m.bin", "Game/@Xtra/Trainer/t.exe", "Other/@Patches/p.exe",
+                "Odd/@Zzz/z.bin", "Game/notes.nfo"):
+        make(root, rel)
+    (root / "Hollow").mkdir()
+    found = folder_check(Library("Scene", str(root), layout="children"))
 
-    assert {f.rule: f.path for f in chk.findings} == {"move-to-xtra": "Other/@Patches", "unknown-folder": "Odd/@Zzz"}
-    assert chk.release_kinds == {"main": 1}  # @ folders are not release names
-
-
-def test_bundled_gog_folder_is_not_searched(tmp_path):
-    make(tmp_path, "G/@GOG/setup_g_1.0_(1).exe")
-    make(tmp_path, "G/@GOG/setup_g_1.0_(1)-1.bin")
-    chk = check_library(Library("Games (GOG)", str(tmp_path), origin="GOG", bundle=["GOG"]))
-    assert chk.findings == []
-
-
-def test_scene_layout_checks_empty_and_loose(tmp_path):
-    make(tmp_path, "Game/Game.v1-GRP/a.bin")
-    make(tmp_path, "Game/notes.nfo")
-    (tmp_path / "Hollow").mkdir()
-    chk = check_library(Library("Scene", str(tmp_path), layout="children"))
-    assert set(findings(chk, "empty")) == {"Hollow"}
-    assert set(findings(chk, "loose-file")) == {"Game/notes.nfo"}
+    assert set(found) == {"advice", "unknown-folder", "name-hint", "empty", "loose-file"}
+    assert set(found["advice"]) == {"Other/@Patches"} and set(found["unknown-folder"]) == {"Odd/@Zzz"}
+    hints = messages(found, "name-hint")
+    assert set(hints) == {"Game/Game.Final.FIX-GRPDOX", "Game/Mystery.Pack-ABCDOX"}
+    assert "the word 'fix'" in hints["Game/Game.Final.FIX-GRPDOX"] and "DOX" in hints["Game/Mystery.Pack-ABCDOX"]
+    assert set(found["empty"]) == {"Hollow"} and set(found["loose-file"]) == {"Game/notes.nfo"}
 
 
-def test_unreadable_library_raises(tmp_path):
-    with pytest.raises(ScanError):
-        check_library(Library("Gone", str(tmp_path / "missing")))
-
-
-def test_run_check_prints_names_and_findings_and_reports_the_result(tmp_path, capsys):
-    sims_tree(tmp_path)
-    assert run_check([Library("Games", str(tmp_path))]) is False
-    out = capsys.readouterr().out
-    assert "@P2P" in out and "origin" in out and "Folder inside an origin folder" in out
-    assert "hints only" not in out and "hint" in out
-
-    clean = tmp_path / "clean"
-    make(clean, "Game/@P2P/Game-GRP/g.exe")
-    assert run_check([Library("Clean", str(clean))]) is True
-    assert "all good" in capsys.readouterr().out
-    # A missing library fails the check instead of crashing.
-    assert run_check([Library("Gone", str(tmp_path / "missing"))]) is False
-
-
-def test_hints_alone_do_not_fail_the_check(tmp_path):
-    make(tmp_path, "Game/@P2P/Game.Update.v2-GRP/u.exe")
-    assert run_check([Library("Games", str(tmp_path))]) is True
-
-
-def test_crack_and_doc_roles_and_configured_names(tmp_path, decide):
-    make(tmp_path, "Game/@P2P/Game-GRP/g.exe")
-    make(tmp_path, "Game/@Crack/c.exe")
-    make(tmp_path, "Game/@Dox/readme.txt")
-    make(tmp_path, "Game/@Zzz/z.bin")
-    (game,) = scan_library(Library("Games", str(tmp_path)))
-    roles = decide(game)
-    assert roles["c.exe"][:2] == ("extra", "crack") and roles["readme.txt"][:2] == ("extra", "doc")
-    # A name nobody has classified is the game itself until the config says otherwise.
-    assert roles["z.bin"] == ("main", None, "Zzz")
-
-    own = Rules(own=(OwnRule(1, "at", "Zzz", "extra", "doc"),))
-    assert decide(game, own)["z.bin"] == ("extra", "doc", None)
+def test_a_bundled_gog_folder_is_not_searched_and_spellings_are_compared(tmp_path, folder_check):
+    make(tmp_path / "gog", "Gee/@GOG/setup_g_1.0_(1).exe")
+    make(tmp_path / "gog", "Gee/@GOG/setup_g_1.0_(1)-1.bin")
+    make(tmp_path / "p2p", "GEE/@P2P/g.exe")
+    found = folder_check(Library("Games (GOG)", str(tmp_path / "gog"), origin="GOG", bundle=["GOG"]),
+                         Library("Games", str(tmp_path / "p2p")))
+    assert set(found) == {"spelling"}
+    assert "'GEE' in Games; 'Gee' in Games (GOG)" in next(iter(found["spelling"].values())).message
 
 
 def test_squash():
     assert squash("Key-Gens") == "keygens" and squash("How To") == "howto"
-
-
 
 
 TWO_DISKS = """

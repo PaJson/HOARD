@@ -76,7 +76,10 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .ok { color: #1d7a3a; }
 @media (max-width: 700px) { .adm { display: block; overflow-x: auto; } }
 .adm.rules tr.zero td { color: var(--muted); }
-.adm.rules tr.off td:first-child { text-decoration: line-through; }
+.adm.rules tr.off td.name { text-decoration: line-through; }
+.rule-link { font-size: 12px; margin-left: 6px; white-space: nowrap; }
+.rule-import { margin: 12px 0; }
+.rule-import textarea { display: block; width: 100%; max-width: 760px; margin: 6px 0; font: 12px/1.4 ui-monospace, monospace; }
 .rule-btn { display: inline; margin: 0 0 0 4px; }
 .rule-btn button { font-size: 12px; padding: 1px 8px; white-space: nowrap; }
 .rule-acts { white-space: nowrap; text-align: right; }

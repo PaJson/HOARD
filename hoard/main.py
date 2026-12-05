@@ -36,15 +36,21 @@ DEFAULT_RULES_CONFIG = "config/folder-agent.toml"
 def create_app(db_path: str | None = None, rules: classify.Rules | None = None) -> FastAPI:
     """Build the app: database, static files, web pages, file downloads and the agent API.
 
-    Without `rules` they come from the database (the Rules page), with the layouts from HOARD_RULES_CONFIG
-    (default config/folder-agent.toml; none if it is missing).
+    Without `rules` they come from the database (the Rules page; a new database starts from the template), with
+    the layouts from HOARD_RULES_CONFIG (default config/folder-agent.toml; none if it is missing).
     """
     db_path = db_path or os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH)
     db.init_db(db_path)
-    if rules is None:
-        layouts = classify.load_layouts(os.environ.get("HOARD_RULES_CONFIG", DEFAULT_RULES_CONFIG))
-        with closing(db.connect(db_path)) as conn:
+    with closing(db.connect(db_path)) as conn:
+        seeded = own_rules.seed(conn)
+        if rules is None:
+            layouts = classify.load_layouts(os.environ.get("HOARD_RULES_CONFIG", DEFAULT_RULES_CONFIG))
             rules = own_rules.read_rules(conn, layouts)
+            if seeded:
+                # Releases stored before the list existed (a database from before rules lived in it).
+                own_rules.reclassify(conn, rules)
+        events.TAG_NAMES.clear()
+        events.TAG_NAMES.update(own_rules.tag_names(conn))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

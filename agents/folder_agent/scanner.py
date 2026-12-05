@@ -25,9 +25,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NoReturn
 
-from modules.folder_check import IGNORED_FILES
-
 LOOSE_SUFFIXES = (".url", ".htm", ".html")
+# Files that are neither a game nor worth a remark.
+IGNORED_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
 
 
 class ScanError(Exception):

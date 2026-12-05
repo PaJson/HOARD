@@ -12,14 +12,10 @@ import tomllib
 from collections.abc import Callable
 from typing import Any
 
-from .check import run_check
-from .rules import format_rules
 from .scanner import Library, ScanError, watched_snapshot
 
 USAGE = """
 python -m agents.folder_agent --config config/folder-agent.toml [--dry-run]
-python -m agents.folder_agent --config config/folder-agent.toml --check
-python -m agents.folder_agent --config config/folder-agent.toml --show-rules
 python -m agents.folder_agent --config /config/folder-agent.toml --credentials /data/folder-agent.json --every 360
 
 Blocks with the same name are one library (one tab), spread over several folders, disks or shares. Each block is
@@ -31,13 +27,8 @@ after at most 5 minutes. Meanwhile it sends a heartbeat every 30 seconds, and sc
 answer says the Admin page asked for it (the Rescan buttons). A share that stops answering fails the round once nothing new was read for
 stall_seconds (config, default 120); while that read stays stuck, later rounds fail at once.
 HOARD_SERVER_URL overrides server_url from the config.
---check only reads folder names and prints what does not follow the folder rules (wrong @ names,
-update or DLC folders inside @P2P, release names that read as something other than the game...); it needs no token and sends nothing. Exit code 1
-means problems were found. In Docker: docker compose run --rm --no-deps folder-agent python -m
-agents.folder_agent --config /config/folder-agent.toml --check
---show-rules prints what each @ folder name and each word in a release name means: the built-in rules. Your own
-rules and the built-in ones you switched off live on the server's Rules page (/admin/rules), which --check and
---show-rules do not see. They read no folders (--show-rules) and send nothing.
+The agent reports what it sees and decides nothing: the server's rules (Rules page, /admin/rules) say what each
+folder is, and its Folder check page (/admin/folders) lists the folders that do not follow them.
 """
 
 
@@ -160,20 +151,12 @@ def main() -> None:
     ap.add_argument("--config", required=True)
     ap.add_argument("--dry-run", action="store_true", help="scan and print, do not send")
     ap.add_argument("--json", action="store_true", help="with --dry-run: print the raw JSON")
-    ap.add_argument("--check", action="store_true", help="check the folder names, print a report, send nothing")
-    ap.add_argument("--show-rules", action="store_true",
-                    help="print what @ names and release words mean (the built-in rules), send nothing")
     ap.add_argument("--credentials", help="JSON file with source_id and token")
     ap.add_argument("--every", type=float, metavar="MINUTES", help="repeat the scan until stopped")
     args = ap.parse_args()
 
     load_dotenv()
     cfg, libraries = load_config(args.config)
-    if args.show_rules:
-        print(format_rules())
-        return
-    if args.check:
-        sys.exit(0 if run_check(libraries) else 1)
     if args.every is None:
         sys.exit(0 if run_once(cfg, libraries, args) else 1)
     run_forever(cfg, libraries, args)

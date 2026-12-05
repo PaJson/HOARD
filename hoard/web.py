@@ -15,7 +15,6 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from modules import app_info
-from modules.folder_names import KIND_ROLE
 
 from . import admin_auth, db, enrich, events, matching, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
@@ -470,7 +469,6 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
         f"SELECT i.*, s.label AS source_label, {ORIGINS_SQL} FROM items i JOIN sources s ON s.id = i.source_id"
         f" WHERE i.id IN ({marks}) ORDER BY i.id", ids).fetchall()
     rows = conn.execute(f"SELECT * FROM releases WHERE item_id IN ({marks})", ids).fetchall()
-    kinds = request.app.state.rules.kinds
     sections = []
     for role, title in cat.sections:
         group = []
@@ -481,8 +479,9 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
             # Only a files release with a server path can be opened or downloaded.
             browsable = r["delivery"] == "files" and location.get("type") == "server_path"
             heading = r["origin"] or r["folder"] or ""
-            if not r["origin"] and r["folder"] and KIND_ROLE[kinds.get(r["folder"]) or "origin"][0] == role:
-                # @DLC in the DLC section (no origin from the library) would only repeat the section's name.
+            if not r["origin"] and r["folder"] and r["decided_by"] == "rule":
+                # @DLC in the DLC section (no origin from the library) would only repeat the section's name: a rule
+                # put the release here because of that folder.
                 heading = ""
             group.append({"id": r["id"], "label": r["label"], "delivery": r["delivery"],
                           "tag": events.kind_name(r["role"], r["tag"]) if r["tag"] else "",
