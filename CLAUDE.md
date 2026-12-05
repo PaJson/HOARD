@@ -333,7 +333,6 @@ As of 2026-12-05, version 0.6.0. Stage 1 is done; from stage 2 the grouping of c
 
 Steps 1 to 4 below record what was built then; step 5 replaced the built-in tables (`modules/folder_names.py`, `modules/release_words.py`), `rules_off` and the agent's `--check`.
 
-
 - `versions` became `releases` everywhere (table, snapshot field `releases`, events `new_release` with `release`, `role` and `tag`, URLs `/r/{id}/list`). A release has `delivery` (was `kind`), `role` (main, dlc, update, extra), `tag` (extras only), `origin`, `folder` (the `@` name as the agent saw it), `decided_by` (`agent` or `rule`) and `rule` (`@Update`, `@Zzz (unknown)`, `word nocd`, `word fix (weak)`, `no word`). `items.subcategory`, `fields.origins` and `heading` are gone: an item's origins are those of its main releases, else of any release.
 - The server decides role and tag (`hoard/classify.py`) with the old tables, moved unchanged to `modules/folder_names.py` and `modules/release_words.py` (shared with the agent's `--check` and `--show-rules`). Old kinds map to a role and tag (`KIND_ROLE`): origin -> main, update, dlc, extra, and patch / crack / doc / requirement / installer -> extra with that tag. The `[folders]` and `[words]` tables of the folder agent's config still apply: the server reads them at start from `HOARD_RULES_CONFIG` (compose: `/config/folder-agent.toml`; default `config/folder-agent.toml`). Crack before patch (`NoCD_Patch`) is not changed yet.
 - The folder agent sends no roles for games: `folder` and `label` (`at-folders`; labels lost their "GOG: " prefix) or `origin` = the library's `origin` or name (`children`, movies, shows). The config key `subcategory` became `origin` (optiplex's `config/folder-agent.toml` must be edited at deploy, or ensure-sources fails).
@@ -377,16 +376,14 @@ Steps 1 to 4 below record what was built then; step 5 replaced the built-in tabl
 - Folder check (`hoard/folder_check.py`, moved from `modules/`): an `@` name no rule knows is `unknown-folder` (suggestions from the rules' plain names and `WORD_KIND`); a rule's `advice` (`{name}` = the folder's name) is an `advice` finding, which replaces `move-to-xtra` and `non-standard-name`; a release decided by a `confirm` rule is a hint. `WORD_KIND` and `XTRA_FOLDER` (where a misplaced folder belongs) stay in code: they only advise.
 - Checked on a copy of optiplex's database (2026-12-05): the template decides all 2623 rule-decided releases as the old code did except 3 NoCD patches, now cracks (intended). Seeding and deciding again took 0.1 s. Pages looked at in headless Edge on that copy: 15 to confirm, 29 conflicts, 14 unknown words (crackfix 12 games, client, swedish, internal, repack, proper...).
 - Deploy (schema change, no wipe needed): stop the containers, `ALTER TABLE releases ADD COLUMN rule_id INTEGER; DROP TABLE rules; DROP TABLE rules_off;` in a one-off container, start: the server makes the new tables, seeds the template and decides every release again (no events).
-- Decided by Claude on 2026-12-05, to confirm:
-  - A new rule goes first in its scope's list by default (it is usually an exception); the form can put it last.
-  - Alternatives with `|` in one pattern, so the template is 43 rules instead of about 135; one rule per tag in `@Xtra`.
-  - NoCD is its own word rule before Patch (`NoCD_Patch` is a crack); RIP is a rule (the game itself) right after Update.
-  - `--check`, `--show-rules` and `check-folders.sh` removed now, as the plan said (the pages replace them; `folder_report.txt` is no longer made).
-  - `move-to-xtra` and `non-standard-name` merged into one finding, `advice`, written by the rule.
-  - Folder-check advice tables (`WORD_KIND`, `XTRA_FOLDER`) stay in code; `@Xtra` stays fixed until step 6.
-  - Rules apply to everything the agent did not decide; only games have rule-decided releases today.
-  - Tag names: the template's are added on every start when missing; names the admin changed are kept. Import and Reset replace names they bring.
-  - Import replaces the whole list; there is no merge.
+- Decided by Claude on 2026-12-05; the maintainer's answers the same day:
+  - A new rule goes first in its scope's list by default (it is usually an exception); the form can put it last. Accepted for now; the maintainer will judge it after using the page.
+  - Alternatives with `|` in one pattern, so the template is 43 rules instead of about 135; one rule per tag in `@Xtra`. Accepted; to be judged in use too.
+  - NoCD is its own word rule before Patch (`NoCD_Patch` is a crack); RIP is a rule (the game itself) right after Update. Confirmed.
+  - `move-to-xtra` and `non-standard-name` merged into one finding, `advice`, written by the rule. Confirmed.
+  - Import replaces the whole list; there is no merge. Confirmed.
+  - Open: the Folder check's advice tables `WORD_KIND` and `XTRA_FOLDER` (in `hoard/folder_check.py`) are still in code. The maintainer asked whether they are needed; they could be derived from the rules (see "Next").
+  - Not asked, Claude's choices: `--check`, `--show-rules` and `check-folders.sh` removed now, as the plan said (the pages replace them; `folder_report.txt` is no longer made); `@Xtra` stays fixed until step 6; rules apply to everything the agent did not decide (only games have rule-decided releases today); the template's tag names are added on every start when missing, names the admin changed are kept, Import and Reset replace names they bring.
 - Not built: an override per release (a rule with the exact name works), a rule for entries inside origin folders (`@P2P/<entry>`).
 
 ### IGDB lookup (stage 2)
@@ -437,7 +434,7 @@ Steps 1 to 4 below record what was built then; step 5 replaced the built-in tabl
 
 **Next (in the order the user wants):**
 
-0. Confirm the step 5 choices listed under "Step 5 of the rules"; then step 6 (libraries and layouts in the database) when the user wants it.
+0. Decide whether the Folder check's `WORD_KIND` and `XTRA_FOLDER` should come from the rules (open under "Step 5 of the rules"); then step 6 (libraries and layouts in the database) when the user wants it.
 1. The user's own folder cleanup, driven by the Folder check page (`/admin/folders`): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
 2. The maintainer goes through the review list on optiplex (109 unsure matches).
 3. Stage 3 needs the store accounts now: ntfy is decided and works, the kinds sent are chosen with `HOARD_NTFY_SKIP`; the choice per source waits for the store agents. The store agents need the maintainer's logins.
