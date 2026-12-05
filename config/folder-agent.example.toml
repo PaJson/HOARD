@@ -14,19 +14,20 @@ source_id = 1
 # A share that stops answering fails the scan (nothing is sent) after this many seconds without progress.
 # stall_seconds = 120
 
-# ---- 2. What @ folder names mean (libraries with layout = "at-folders") ---------------------------
+# ---- 2. What @ folder names mean (any game library) -----------------------------------------------
 # The standard names need no entry here: origins GOG, P2P, SCS, Release, GitHub, GitLab, SourceForge;
-# Patch, Update, DLC, Crack, Xtra, MOD (extra), Dox, HowTo, Manual, Tutorial (doc), Requirement
-# (software the game needs), Installer (an online installer). Plural and old spellings (Updates, MODs,
-# Patches...) still work, but `--check` asks you to rename them.
+# Update, DLC, and Xtra for everything else. Extras go in @Xtra/<Name>, where the name gives the tag
+# (@Xtra/Dox is a doc, @Xtra/Patches a patch, @Xtra/Maps maps; --show-rules lists the names). Extras at the
+# top (@Patch, @Crack, @Dox, @MOD, @Requirement, @Installer) and old spellings (@Updates) still work,
+# but `--check` asks you to move or rename them.
 # Add your own: the kind is origin, patch, update, dlc, crack, extra, doc, requirement or installer.
 # origin is the game itself; update and dlc are their own sections on a game page; the rest are Extras, with
 # the kind as their tag (extra: no tag).
 # A name that is nowhere stays "the game itself" until you add it; `--check` lists such names.
 # [folders]
-# Maps = "extra"
+# Tools = "extra"
 
-# ---- 3. What words in release names mean (libraries with layout = "children") ---------------------
+# ---- 3. What words in release names mean (folders without @: Scene releases) -----------------------
 # Scene release names are read for words: Game.Update.v1.2-GRP is an update, ...Trainer-GRP an extra,
 # ...NoCD.Crack-GRP a crack. Add or change single words here (kind: update, patch, crack, dlc, extra,
 # doc, requirement, installer; "ignore" switches a word off). `--check` lists the weak guesses and the
@@ -40,8 +41,11 @@ source_id = 1
 # written as one block per place with the same name; the blocks may differ in their other settings (origin).
 # Each block is scanned and sent on its own, so a share that is down only freezes its own block. The server makes
 # a token per block on start (found by its path): after adding a block, run docker compose restart hoard.
-# <game>/@Folder/<entry>: every entry is one release. The game itself sits in an @ folder named after where it
-# came from (P2P, GitHub, ...), which becomes its origin; @Update holds updates, @DLC DLC, @Xtra extras and so on.
+# The layout says what a game folder should hold (the folder check reports the rest); both are read alike.
+# at-folders: <game>/@Folder/<entry>: every entry is one release. The game itself sits in an @ folder named after
+# where it came from (P2P, GitHub, ...), which becomes its origin; @Update holds updates, @DLC DLC, and
+# @Xtra/<Name> extras (Dox, Maps, Patches...). A folder without @ here is misplaced: it is scanned with the
+# library's origin and reported.
 [[library]]
 name = "Games"
 path = "/srv/Storage1/Games"
@@ -55,8 +59,9 @@ layout = "at-folders"
 origin = "GOG"
 bundle = ["GOG"]
 
-# <game>/<release name and version>: every sub-folder is one release; the words in its name say what it is
-# (part 3). origin says where the releases came from (without it: the library's name).
+# children: <game>/<release name and version>: every sub-folder is one release; the words in its name say what
+# it is (part 3). origin says where the releases came from (without it: the library's name). An @Xtra next to
+# the releases is read as above.
 [[library]]
 name = "Games (Scene)"
 path = "/srv/Storage1/Games (Scene)"

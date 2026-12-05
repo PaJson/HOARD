@@ -4,7 +4,7 @@ The defaults live in modules/folder_names.py and modules/release_words.py and th
 entries, so an update that improves the defaults still reaches every install. This prints the merged result and
 where each rule comes from (the server sorts releases with the same tables).
 """
-from modules.folder_names import ALIASES, DEFAULT_KINDS, KIND_ROLE
+from modules.folder_names import ALIASES, DEFAULT_KINDS, KIND_ROLE, XTRA_TAGS
 from modules.release_words import PRIORITY, STRONG_WORDS, WEAK_WORDS
 
 # (name, kind, where it comes from)
@@ -47,10 +47,15 @@ def word_rules(configured: dict[str, str]) -> list[Rule]:
     return _merge(defaults, {word.lower(): kind for word, kind in configured.items()})
 
 
+def xtra_rules() -> list[Rule]:
+    """Return the names that give a tag inside @Xtra, grouped by tag (they are built in; no config entry yet)."""
+    return sorted(((name, tag, "default") for name, tag in XTRA_TAGS.items()), key=lambda r: (r[1], r[0]))
+
+
 def _table(header: str, rules: list[Rule]) -> list[str]:
     """Format rules as aligned columns under a header row."""
     width = max(len(header), *(len(name) for name, _, _ in rules))
-    lines = [f"  {header:<{width}}  {'KIND':<12} FROM"]
+    lines = [f"  {header:<{width}}  {'KIND' if header != 'NAME' else 'TAG':<12} FROM"]
     lines += [f"  {name:<{width}}  {kind:<12} {source}" for name, kind, source in rules]
     return lines
 
@@ -60,12 +65,17 @@ def format_rules(folders: dict[str, str], words: dict[str, str]) -> str:
     lines = [
         "Rules the folder agent uses: built-in defaults, changed or added by config/folder-agent.toml.",
         "",
-        "@ folder names (layout at-folders). Exact names: case matters.",
+        "@ folder names (any game library). Exact names: case matters.",
         "origin is the game itself; the server turns the other kinds into the release's role and tag.",
         *_table("@ NAME", folder_rules(folders)),
         "  Any other @ name: the game itself (origin); --check lists it.",
+        "  Extras go in @Xtra/<Name> (an extra's own @ name at the top still works; --check asks to move it).",
         "",
-        "Words in release names (layout children). Any case.",
+        "Names inside @Xtra: the name gives the extra's tag. Any case; singular and plural alike.",
+        *_table("NAME", xtra_rules()),
+        "  Any other name: an extra without a tag; --check lists it.",
+        "",
+        "Words in the names of folders without @ (Scene releases, layout children). Any case.",
         "A weak word often belongs to the game itself: --check lists what it decides, to confirm.",
         *_table("WORD", word_rules(words)),
         f"  When words of several kinds match, the first wins: {', '.join(PRIORITY)}.",

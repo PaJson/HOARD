@@ -1,8 +1,8 @@
 """What each @ folder name means, shared by the server (which sorts releases) and the folder agent's check.
 
-A kind says what a folder holds; the server turns it into the release's role and tag (KIND_ROLE).
-Standard names are singular (@Update, @Crack, @MOD). Old spellings (ALIASES) are still read
-correctly, but the folder check asks you to rename them. The config's [folders] table adds names.
+A kind says what a folder holds; the server turns it into the release's role and tag (KIND_ROLE). Extras live in
+@Xtra/<Name>, where the name gives the tag (XTRA_TAGS). Standard @ names are singular (@Update, @DLC). Old spellings
+(ALIASES) and extras at the top (@Patch, @Dox) are still read correctly, but the folder check asks you to move them.
 """
 
 # kind -> (role, tag) of a release. The four roles are the sections of a game page (main is the game itself);
@@ -47,3 +47,47 @@ def merge_kinds(configured: dict[str, str]) -> dict[str, str]:
         if kind not in KIND_ROLE:
             raise ValueError(f"[folders] {name} = \"{kind}\": the kind must be one of {', '.join(KIND_ROLE)}")
     return {**default_kinds(), **configured}
+
+
+# @Xtra/<Name>: the name (any case) -> the extra's tag. Singular and plural both count; inside @Xtra nothing asks
+# for one spelling. A name that is not here is an extra without a tag, and the folder check lists it.
+XTRA_TAGS: dict[str, str] = {
+    **dict.fromkeys(("patch", "patches", "hotfix", "hotfixes", "fix", "fixes"), "patch"),
+    **dict.fromkeys(("crack", "cracks", "nocd", "keygen", "keygens"), "crack"),
+    **dict.fromkeys(("dox", "doc", "docs", "howto", "manual", "manuals", "tutorial", "tutorials",
+                     "guide", "guides"), "doc"),
+    **dict.fromkeys(("requirement", "requirements", "prerequisite", "prerequisites", "redist"), "requirement"),
+    **dict.fromkeys(("installer", "installers"), "installer"),
+    **dict.fromkeys(("mod", "mods"), "mod"),
+    **dict.fromkeys(("map", "maps", "community maps", "levels"), "maps"),
+    **dict.fromkeys(("trainer", "trainers"), "trainer"),
+    **dict.fromkeys(("cheat", "cheats", "hack", "hacks"), "cheat"),
+    **dict.fromkeys(("ost", "soundtrack", "soundtracks", "music"), "ost"),
+    **dict.fromkeys(("cover", "covers", "artwork", "art", "wallpaper", "wallpapers", "scans"), "art"),
+    **dict.fromkeys(("tool", "tools", "editor", "editors", "utility", "utilities"), "tool"),
+    **dict.fromkeys(("save", "saves", "savegame", "savegames"), "save"),
+    **dict.fromkeys(("source", "sources", "source code"), "source"),
+}
+
+# The @ names of the Xtra folder itself (the standard one and its old spelling).
+XTRA_NAMES = ("Xtra", "Xtras")
+
+
+def xtra_tag(name: str) -> str | None:
+    """Return the tag that the name of a folder in @Xtra (or an extra's own @ name, such as @MOD) gives, or None."""
+    return XTRA_TAGS.get(" ".join(name.lower().split()))
+
+
+def standard_name(name: str) -> str:
+    """Return the standard spelling of an @ name: @Patches is @Patch, an unknown name stays as it is."""
+    return ALIASES.get(name, name)
+
+
+def belongs_in_xtra(name: str, kinds: dict[str, str]) -> bool:
+    """Say whether an @ folder holds extras that now go to @Xtra/<Name> (@Patch, @Dox, @MOD...).
+
+    Origins, updates and DLC stay at the top, and so do names the config added (they are the user's choice).
+    """
+    if name in XTRA_NAMES or standard_name(name) not in DEFAULT_KINDS:
+        return False
+    return KIND_ROLE[kinds.get(name, "origin")][0] == "extra"

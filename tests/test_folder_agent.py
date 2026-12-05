@@ -58,8 +58,8 @@ def test_games_library_origins_patches_and_xtras(tmp_path, decide):
         "Game.A-GROUP": ("main", None, "P2P"),
         "patch-1.1.exe": ("extra", "patch", None),
         "update-1.2.exe": ("update", None, None),
-        "Dox": ("extra", None, None),
-        "Maps": ("extra", None, None),
+        "Dox": ("extra", "doc", None),
+        "Maps": ("extra", "maps", None),
     }
 
 
@@ -95,7 +95,7 @@ def test_dlc_folder_is_a_role_not_an_origin(tmp_path, decide):
     (game,) = scan_library(Library("Games", str(tmp_path)))
 
     assert decide(game) == {"dlc-ep05.rar": ("dlc", None, None), "Sims4.zip": ("main", None, "P2P"),
-                            "Crack": ("extra", None, None)}
+                            "Crack": ("extra", "crack", None)}
 
 
 def test_game_with_only_extras_has_no_origin(tmp_path, decide):
@@ -104,7 +104,7 @@ def test_game_with_only_extras_has_no_origin(tmp_path, decide):
 
     (game,) = scan_library(Library("Games", str(tmp_path)))
 
-    assert set(decide(game).values()) == {("extra", None, None)}
+    assert set(decide(game).values()) == {("extra", "doc", None), ("extra", "ost", None)}
 
 
 def test_scene_library_each_release_folder_is_a_release(tmp_path):
@@ -116,6 +116,23 @@ def test_scene_library_each_release_folder_is_a_release(tmp_path):
 
     assert [(v["label"], v["origin"], v["folder"]) for v in game["releases"]] == [
         ("Some.Game-CODEX", "Scene", None), ("Some.Game.v1.2-CODEX", "Scene", None)]
+
+
+def test_both_game_layouts_are_read_alike(tmp_path, decide):
+    # A Scene game may keep extras in @Xtra next to its release folders.
+    make(tmp_path / "scene", "Some Game/Some.Game-CODEX/data.bin")
+    make(tmp_path / "scene", "Some Game/@Xtra/Dox/manual.pdf")
+    # A folder without @ in another library is misplaced, but still scanned (with the library's origin).
+    make(tmp_path / "p2p", "Steam/Client (Steam)/setup.exe")
+    make(tmp_path / "p2p", "Paprium/Release/game.exe")
+    make(tmp_path / "p2p", "Paprium/@P2P/game.7z")
+
+    (scene,) = scan_library(Library("Games (Scene)", str(tmp_path / "scene"), layout="children", origin="Scene"))
+    p2p = by_title(scan_library(Library("Games", str(tmp_path / "p2p"))))
+
+    assert decide(scene) == {"Some.Game-CODEX": ("main", None, "Scene"), "Dox": ("extra", "doc", "Scene")}
+    assert decide(p2p["Steam"]) == {"Client (Steam)": ("main", None, "Games")}
+    assert decide(p2p["Paprium"]) == {"Release": ("main", None, "Games"), "game.7z": ("main", None, "P2P")}
 
 
 def test_scene_library_without_an_origin_uses_its_name(tmp_path):
