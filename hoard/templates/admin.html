@@ -5,8 +5,9 @@
 
 <h2>Libraries <span class="sum">{{ libraries|length }}</span></h2>
 <p class="meta">Each library is a tab on the category pages. A library can be spread over several places (folders,
-disks, shares, later store accounts); each place is scanned on its own, with its own token, and keeps its last
-state while it cannot be read.</p>
+disks, shares, later store accounts); each place is a source, scanned on its own with its own token, and keeps its
+last state while it cannot be read. The grey text says what reads a place (<em>folder</em>: the folder agent) and its
+source id, which <code>python -m hoard.admin list-sources</code> and <code>delete-source --id N</code> use.</p>
 <table class="adm">
   <thead><tr><th>Library</th><th>Where</th><th class="num">Items</th><th class="num">Missing</th>
     <th>Last scan</th></tr></thead>
@@ -15,7 +16,7 @@ state while it cannot be read.</p>
   {% for p in lib.places %}
   <tr{% if not loop.first %} class="more"{% endif %}>
     <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>{% endif %}</td>
-    <td>{{ p.where }} <span class="meta">{{ p.kind }} #{{ p.id }}</span></td>
+    <td>{{ p.where }} <span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
     <td class="num">{{ p.current }}</td>
     <td class="num">{{ p.missing or '' }}</td>
     <td>{{ p.snapshot|utc if p.snapshot else 'never' }}{% if p.behind %} <span class="warn-text">behind the others: missed a scan?</span>{% endif %}</td>
@@ -33,7 +34,7 @@ state while it cannot be read.</p>
 {% if clients %}
 <table class="adm">
   <thead><tr><th>Client</th><th>Made</th></tr></thead>
-  <tbody>{% for c in clients %}<tr><td>{{ c.label }} <span class="meta">#{{ c.id }}</span></td><td>{{ c.created_at|utc }}</td></tr>{% endfor %}</tbody>
+  <tbody>{% for c in clients %}<tr><td>{{ c.label }} <span class="meta">client id {{ c.id }}</span></td><td>{{ c.created_at|utc }}</td></tr>{% endfor %}</tbody>
 </table>
 {% endif %}
 

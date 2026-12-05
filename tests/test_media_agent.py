@@ -36,7 +36,7 @@ def test_a_movie_folder_is_one_item_with_its_id_and_one_version(tmp_path):
     assert list(items) == ["Avatar (2009)"]
     movie = items["Avatar (2009)"]
     assert movie["category"] == "movies" and movie["subcategory"] == "Unsorted"
-    assert movie["key"] == "folder:Movies (Unsorted)/Avatar (2009) {tmdb-19995}"
+    assert movie["key"] == "folder:Avatar (2009) {tmdb-19995}"
     assert movie["external_ids"] == {"tmdb": "19995"} and movie["fields"] == {"year": 2009}
     (v,) = movie["versions"]
     assert v["role"] == "main" and v["file_count"] == 4 and v["size_bytes"] == 196
@@ -54,7 +54,7 @@ def test_a_collection_folder_holds_movies_of_its_own(tmp_path):
                              "Paradise.Lost.2005.480p.DVD.AC3-Zio"]
     arvet = items["Det sociala arvet (1993)"]
     assert arvet["fields"] == {"year": 1993, "collection": "Modstrilogin (2001)"}
-    assert arvet["key"] == "folder:Movies/Modstrilogin (2001)/Det sociala arvet (1993) {tmdb-56504}"
+    assert arvet["key"] == "folder:Modstrilogin (2001)/Det sociala arvet (1993) {tmdb-56504}"
     assert arvet["versions"][0]["label"] == "576p"
     assert items["Paradise.Lost.2005.480p.DVD.AC3-Zio"]["external_ids"] == {}
 

@@ -253,7 +253,7 @@ def scan_library(lib: Library) -> list[dict[str, Any]]:
         # sub-category. With several origins the first (alphabetical) is the sub-category.
         subcategory = lib.subcategory or next(iter(fields.get("origins", [])), None)
         items.append({
-            "key": f"folder:{lib.name}/{game.name}",
+            "key": f"folder:{game.name}",
             "category": lib.category,
             "subcategory": subcategory,
             "title": game.name,
@@ -264,10 +264,18 @@ def scan_library(lib: Library) -> list[dict[str, Any]]:
 
 
 def build_snapshot(libraries: list[Library], now: datetime | None = None) -> dict[str, Any]:
-    """Scan all libraries into one snapshot dict."""
+    """Scan all libraries into one snapshot dict.
+
+    An item's key is its folder name, unique within one library block (one source), so renaming a library changes
+    nothing but its tab. Several blocks in one snapshot (the agent run by hand, one source) get the library name too.
+    """
     items = []
     for lib in libraries:
-        items.extend(scan_library(lib))
+        found = scan_library(lib)
+        if len(libraries) > 1:
+            for item in found:
+                item["key"] = f"folder:{lib.name}/{item['key'].removeprefix('folder:')}"
+        items.extend(found)
     stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"generated_at": stamp, "items": items}
 

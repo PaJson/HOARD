@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from modules import app_info
 
-from . import db, enrich, matching, media_lookup
+from . import admin_auth, db, enrich, matching, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
 from .deps import get_conn
 from .grouping import GameKey, copy_ids, copy_key, game_keys
@@ -66,6 +66,11 @@ def plural(count: int, noun: str) -> str:
     return f"{count} {noun}" + ("" if count == 1 else "s")
 
 
+def is_admin(request: Request) -> bool:
+    """Tell whether this request is the admin's (signed in with HOARD_ADMIN_PASSWORD)."""
+    return admin_auth.is_admin(request)
+
+
 def review_count(request: Request) -> int:
     """Return how many lookups wait for a person (shown next to Review in the top bar)."""
     with closing(db.connect(request.app.state.db_path)) as conn:
@@ -88,7 +93,8 @@ def nav_categories(request: Request) -> list[Category]:
 templates.env.filters["filesize"] = filesize
 templates.env.filters["plural"] = plural
 templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url,
-                             review_count=review_count, nav_categories=nav_categories, tmdb_notice=TMDB_NOTICE)
+                             review_count=review_count, nav_categories=nav_categories, tmdb_notice=TMDB_NOTICE,
+                             is_admin=is_admin)
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -362,7 +368,8 @@ def show(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_
     return item_page(request, CATEGORIES["tv"], item_id, conn)
 
 
-def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dict[str, str]) -> list[dict[str, Any]]:
+def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dict[str, str],
+                 admin: bool = False) -> list[dict[str, Any]]:
     """Return the parts of the catalog row under the heading: year, genres, the catalog's links and its state.
 
     The catalog's own title only shows when it is not the heading in other words (a Swedish folder name for a movie
@@ -380,16 +387,17 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
             parts.append({"text": f"{system}: “{work['title']}”"})
         if work["url"]:
             parts.append({"text": system, "url": work["url"]})
-    elif work and cat.lookup == "tmdb" and work["status"] == "not_found":
+    elif work and cat.lookup == "tmdb" and work["status"] == "not_found" and admin:
         parts.append({"text": "TMDB: not found under this id"})
-    elif work and cat.lookup == "igdb":
+    elif work and cat.lookup == "igdb" and admin:
         parts.append({"text": {"review": "IGDB: not sure which game this is",
                                "not_found": "IGDB: not in the catalog" if work["confirmed"] else "IGDB: not found",
                                }.get(work["status"], "IGDB: not looked up yet")})
     # The ids' own pages; the lookup's link above already covers its catalog.
     parts += [{"text": name, "url": url} for name, url in sorted(links.items())
               if not (name == system and any(p.get("url") for p in parts))]
-    if work and cat.lookup == "igdb":
+    # How sure the match is and the way to change it are for the admin, who can act on them.
+    if work and cat.lookup == "igdb" and admin:
         if work["status"] == "matched" and not work["confirmed"]:
             parts.append({"text": "matched by name"})
         parts.append({"text": "Change" if work["status"] == "matched" else "Choose", "url": f"/review/{work['id']}",
@@ -402,6 +410,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
 
     Where a section has versions from more than one origin they are listed under a sub-heading per origin.
     """
+    admin = is_admin(request)
     item = conn.execute(
         "SELECT i.*, s.label AS source_label, s.badge_color FROM items i"
         " JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.category = ?",
@@ -430,7 +439,8 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
             group.append({"id": r["id"], "label": display_label(r["label"], heading), "kind": r["kind"],
                           "heading": heading, "size": r["size_bytes"], "files": r["file_count"], "rel": "",
                           "date": (r["created_at"] or r["modified_at"] or "")[:10],
-                          "path": location.get("path"),
+                          # Where the files are on the server tells a visitor nothing; the admin needs it.
+                          "path": location.get("path") if admin else None,
                           "is_dir": browsable and location.get("is_dir", r["file_count"] != 1),
                           "browsable": browsable})
         if group:
@@ -479,7 +489,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
         work = media_lookup.work_of(conn, cat.key, item) if cat.lookup else None
     return templates.TemplateResponse(request, "item.html", {
         "cat": cat, "fields": fields, "item": item, "origins": origins, "sections": sections, "sources": sources,
-        "work": work, "catalog": catalog_line(cat, item["title"], work, catalog_links),
+        "work": work, "catalog": catalog_line(cat, item["title"], work, catalog_links, admin),
         # An agent's own description wins over the catalog's.
         "description": next((c["description"] for c in copies if c["description"]), None)
         or (work["description"] if work else None),

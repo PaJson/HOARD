@@ -81,7 +81,7 @@ def scan_movies(lib: "scanner.Library") -> list[dict[str, Any]]:
     for entry in scanner._listdir(lib.path):
         if not entry.is_dir():
             continue
-        key = f"folder:{lib.name}/{entry.name}"
+        key = f"folder:{entry.name}"
         inner = [] if ids_of(entry.name)[1] else [d for d in scanner._listdir(entry.path)
                                                   if d.is_dir() and ids_of(d.name)[1]]
         if inner:
@@ -127,7 +127,7 @@ def _show(lib: "scanner.Library", folder: os.DirEntry[str]) -> dict[str, Any] | 
             versions.append(version)
     if not versions:
         return None
-    return {"key": f"folder:{lib.name}/{folder.name}", "category": lib.category, "subcategory": lib.subcategory,
+    return {"key": f"folder:{folder.name}", "category": lib.category, "subcategory": lib.subcategory,
             "title": title, "external_ids": ids, "versions": versions,
             "fields": {"year": year_of(title) or first_year, "seasons": seasons, "episodes": episodes,
                        "season_episodes": per_season}}
