@@ -1,6 +1,8 @@
-{#- One row of a version list. Folders expand lazily (htmx loads one level when opened). -#}
+{#- One row of a release list. Folders expand lazily (htmx loads one level when opened). -#}
 {% macro cols(vid, e) -%}
-<span class="name">{{ e.label }}{% if e.path %}<span class="path">{{ e.path }}</span>{% endif %}</span>
+<span class="name">{% if e.tag %}<span class="tag rtag">{{ e.tag }}</span>{% endif %}{{ e.label }}
+  {%- if e.path or e.rule %}<span class="path">{{ e.path or '' }}{% if e.path and e.rule %} &middot; {% endif %}
+  {%- if e.rule %}<span title="What decided this section">{{ e.rule }}</span>{% endif %}</span>{% endif %}</span>
 <span class="num files">{{ e.files if e.files is not none else '' }}</span>
 <span class="num">{{ e.size|filesize if e.size is not none else '' }}</span>
 <span class="num date" title="When this appeared on its disk">{{ e.date or '' }}</span>
@@ -18,7 +20,7 @@
 
 {% macro node(vid, e) -%}
 {% if e.is_dir %}
-<details class="node" hx-get="/v/{{ vid }}/list?path={{ e.rel|urlencode }}"
+<details class="node" hx-get="/r/{{ vid }}/list?path={{ e.rel|urlencode }}"
          hx-trigger="toggle once" hx-target="find .children" hx-swap="innerHTML">
   <summary class="vrow">{{ cols(vid, e) }}</summary>
   <div class="children"><p class="note">Loading&hellip;</p></div>

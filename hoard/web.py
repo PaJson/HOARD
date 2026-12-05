@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from modules import app_info
 
-from . import admin_auth, db, enrich, matching, media_lookup
+from . import admin_auth, db, enrich, events, matching, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
 from .deps import get_conn
 from .grouping import GameKey, copy_ids, copy_key, game_keys
@@ -126,8 +126,8 @@ def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTML
     # Copies per title: folders that hold the game itself (not only its extras), in any library or on any disk.
     copies: dict[str, dict[GameKey, int]] = {}
     keys = game_keys(conn)
-    for r in conn.execute("SELECT category, title, external_ids, EXISTS (SELECT 1 FROM versions v"
-                          " WHERE v.item_id = i.id AND v.role = 'main') AS has_game"
+    for r in conn.execute("SELECT category, title, external_ids, EXISTS (SELECT 1 FROM releases r"
+                          " WHERE r.item_id = i.id AND r.role = 'main') AS has_game"
                           " FROM items i WHERE missing_since IS NULL"):
         per_title = copies.setdefault(r["category"], {})
         key = copy_key(keys, r["category"], r["title"], r["external_ids"])
@@ -145,20 +145,22 @@ COPIES = "copies"
 PLACES = "places"
 PLACE_FILTERS = {COPIES: ("Several copies", "game_copies"), PLACES: ("Several places", "folders")}
 
-# Roles shown as tags and filters (the game itself is not a tag): role -> (tag, filter label)
-EXTRA_ROLES = {"patch": ("PATCH", "Patches"), "update": ("UPD", "Updates"),
-               "dlc": ("DLC", "DLC"), "crack": ("CRACK", "Cracks"), "extra": ("EXTRA", "Extras"),
-               "doc": ("DOC", "Documents"), "requirement": ("REQ", "Requirements"),
-               "installer": ("ONLINE", "Online installers")}
+# Roles shown as poster labels and Has filters (the game itself is not one): role -> (label, filter label)
+EXTRA_ROLES = {"dlc": ("DLC", "DLC"), "update": ("UPD", "Updates"), "extra": ("EXTRA", "Extras")}
 
-# A version's date is when it appeared on its disk (creation date, else file date).
+# A release's date is when it appeared on its disk (creation date, else file date).
 # "Added" is when the game itself first appeared: its oldest copy of the game (or, if it has none,
-# its oldest version of any kind), else when HOARD first saw it. A later update does not change it.
-# "Updated" is when the newest version of any kind appeared.
-VERSION_DATE = "COALESCE(v.created_at, v.modified_at)"
-ADDED_SQL = (f"COALESCE((SELECT MIN({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id AND v.role = 'main'),"
-             f" (SELECT MIN({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id), i.first_seen)")
-UPDATED_SQL = (f"COALESCE((SELECT MAX({VERSION_DATE}) FROM versions v WHERE v.item_id = i.id), i.first_seen)")
+# its oldest release of any kind), else when HOARD first saw it. A later update does not change it.
+# "Updated" is when the newest release of any kind appeared.
+RELEASE_DATE = "COALESCE(r.created_at, r.modified_at)"
+ADDED_SQL = (f"COALESCE((SELECT MIN({RELEASE_DATE}) FROM releases r WHERE r.item_id = i.id AND r.role = 'main'),"
+             f" (SELECT MIN({RELEASE_DATE}) FROM releases r WHERE r.item_id = i.id), i.first_seen)")
+UPDATED_SQL = (f"COALESCE((SELECT MAX({RELEASE_DATE}) FROM releases r WHERE r.item_id = i.id), i.first_seen)")
+# An item's origins: those of the game itself, else of anything it holds (a Scene folder with only an update).
+# json_group_array keeps NULLs; origins() drops them.
+ORIGINS_SQL = ("(SELECT json_group_array(DISTINCT r.origin) FROM releases r WHERE r.item_id = i.id"
+               " AND r.role = 'main') AS main_origins,"
+               " (SELECT json_group_array(DISTINCT r.origin) FROM releases r WHERE r.item_id = i.id) AS any_origins")
 
 # Sort orders for the games list: key -> label. The sorting itself is done in games(), on the merged entries.
 SORTS = {"title": "Title", "origin": "Origin", "downloads": "Downloads", "size": "Size",
@@ -169,7 +171,7 @@ DEFAULT_ORDER = {"title": "asc", "origin": "asc", "downloads": "desc", "size": "
 SORT_KEYS = {
     "title": lambda e: title_order(e["title"]),
     "origin": lambda e: e["badges"][0].casefold() if e["badges"] else "",
-    "downloads": lambda e: e["version_count"],
+    "downloads": lambda e: e["release_count"],
     "size": lambda e: e["total_size"] or 0,
     "added": lambda e: e["added"],
     "updated": lambda e: e["updated"],
@@ -183,8 +185,13 @@ VIEW_COOKIE = "hoard_layout"
 # Sections with more rows than this start collapsed on the item page.
 COLLAPSE_OVER = 6
 
-# A game's origins live in fields.origins; the single subcategory column is the first one.
-ORIGIN_SQL = "SELECT value FROM json_each(i.fields, '$.origins')"
+
+
+def origins(row: sqlite3.Row) -> list[str]:
+    """Return an item's origins from a row with ORIGINS_SQL's columns, by name."""
+    found = [o for o in json.loads(row["main_origins"] or "[]") if o] or [
+        o for o in json.loads(row["any_origins"] or "[]") if o]
+    return sorted(found, key=str.casefold)
 
 
 def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
@@ -197,7 +204,7 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
     badges: list[str] = []
     for r in copies:
         roles |= set((r["roles"] or "").split(","))
-        for origin in json.loads(r["fields"]).get("origins") or [r["subcategory"] or r["badge_text"]]:
+        for origin in origins(r) or [r["badge_text"]]:
             if origin and origin not in badges:
                 badges.append(origin)
     sizes = [r["total_size"] for r in copies if r["total_size"] is not None]
@@ -210,7 +217,7 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
             "no_game": "main" not in roles, "folders": len(copies),
             # A copy is a folder that holds the game itself, not only its extras, updates or DLC.
             "game_copies": sum(1 for r in copies if "main" in (r["roles"] or "").split(",")),
-            "version_count": sum(r["version_count"] for r in copies),
+            "release_count": sum(r["release_count"] for r in copies),
             "total_size": sum(sizes) if sizes else None,
             "added": added, "updated": updated, "day": added[:10], "updated_day": updated[:10]}
 
@@ -218,11 +225,11 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
 class ListQuery:
     """The filters, search, sort order and layout of a list page, read from the address."""
 
-    def __init__(self, library: str | None = None, sub: str | None = None, has: str | None = None,
+    def __init__(self, library: str | None = None, origin: str | None = None, has: str | None = None,
                  genre: str | None = None, sort: str = "title", order: str = Query("", alias="dir"), q: str = "",
                  view: str | None = None) -> None:
         """Keep the query parameters as they came; browse() checks them."""
-        self.library, self.sub, self.has, self.genre = library or None, sub, has, genre
+        self.library, self.origin, self.has, self.genre = library or None, origin, has, genre
         self.sort, self.order, self.q, self.view = sort, order, q, view
 
 
@@ -250,7 +257,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
     Copies of one entry (the same name or id in several libraries) are merged into it. A library is the sources
     with its name (a folder library spread over two disks is two sources, scanned on their own): one tab.
     """
-    library, sub, has, genre, q = f.library, f.sub, f.has, f.genre, f.q
+    library, origin, has, genre, q = f.library, f.origin, f.has, f.genre, f.q
     sort = f.sort if f.sort in SORTS else "title"
     order, view = f.order, f.view
     order = order if order in ("asc", "desc") else DEFAULT_ORDER[sort]
@@ -263,11 +270,11 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
 
     # Every current game folder, with what the list shows; folders with the same name are merged below.
     rows = conn.execute(
-        "SELECT i.id, i.title, s.label AS library, i.subcategory, i.fields, i.external_ids, i.category, s.badge_text,"
-        " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
-        " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles,"
-        " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
-        f" {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
+        "SELECT i.id, i.title, s.label AS library, i.fields, i.external_ids, i.category, s.badge_text,"
+        " (SELECT COUNT(*) FROM releases r WHERE r.item_id = i.id) AS release_count,"
+        " (SELECT GROUP_CONCAT(DISTINCT r.role) FROM releases r WHERE r.item_id = i.id) AS roles,"
+        " (SELECT SUM(r.size_bytes) FROM releases r WHERE r.item_id = i.id) AS total_size,"
+        f" {ORIGINS_SQL}, {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {base} ORDER BY i.id").fetchall()
     copies: dict[GameKey, list[sqlite3.Row]] = {}
     in_library: dict[str, set[GameKey]] = {}
@@ -290,22 +297,21 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         params.append(f"%{q.strip()}%")
 
     clause = " AND ".join(where)
-    subs = [r[0] for r in conn.execute(
-        f"SELECT DISTINCT s FROM (SELECT i.subcategory AS s FROM items i WHERE {clause}"
-        f" UNION SELECT je.value FROM items i, json_each(i.fields, '$.origins') je"
-        f" WHERE {clause}) WHERE s IS NOT NULL ORDER BY s COLLATE NOCASE", params + params)]
+    origin_options = [r[0] for r in conn.execute(
+        f"SELECT DISTINCT r.origin FROM releases r JOIN items i ON i.id = r.item_id WHERE {clause}"
+        " AND r.origin IS NOT NULL ORDER BY r.origin COLLATE NOCASE", params)]
     present = {r[0] for r in conn.execute(
-        "SELECT DISTINCT v.role FROM versions v JOIN items i ON i.id = v.item_id"
+        "SELECT DISTINCT r.role FROM releases r JOIN items i ON i.id = r.item_id"
         f" WHERE {' AND '.join(where)}", params)}
     # The chosen one stays listed even when a search leaves none of it, so the next change does not drop it.
     has_options = [(role, label) for role, (_tag, label) in EXTRA_ROLES.items()
                    if role in present or role == has]
 
-    if sub:
-        where.append(f"(i.subcategory = ? OR ? IN ({ORIGIN_SQL}))")
-        params += [sub, sub]
+    if origin:
+        where.append("EXISTS (SELECT 1 FROM releases r WHERE r.item_id = i.id AND r.origin = ?)")
+        params.append(origin)
     if has in EXTRA_ROLES:
-        where.append("EXISTS (SELECT 1 FROM versions v WHERE v.item_id = i.id AND v.role = ?)")
+        where.append("EXISTS (SELECT 1 FROM releases r WHERE r.item_id = i.id AND r.role = ?)")
         params.append(has)
     elif has not in PLACE_FILTERS:
         has = None
@@ -361,7 +367,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
 
     def link(**changes: str | int | None) -> str:
         """URL of this page with some filters changed; empty ones are left out."""
-        params = {"library": library, "sub": sub, "has": has, "genre": genre, "q": q.strip() or None,
+        params = {"library": library, "origin": origin, "has": has, "genre": genre, "q": q.strip() or None,
                   "sort": None if sort == "title" else sort,
                   "dir": None if order == DEFAULT_ORDER[sort] else order, **changes}
         query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
@@ -375,8 +381,8 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
                 "arrow": "\u25b2" if order == "asc" else "\u25bc"}
 
     response = templates.TemplateResponse(request, "games.html", {
-        "cat": cat, "items": entries, "tabs": tabs, "total": total, "subs": subs,
-        "library": library, "sub": sub, "has": has, "has_options": has_options, "q": q,
+        "cat": cat, "items": entries, "tabs": tabs, "total": total, "origins": origin_options,
+        "library": library, "origin": origin, "has": has, "has_options": has_options, "q": q,
         "genre": genre, "genres": genres,
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "view": view, "views": VIEWS, "letters": letters,
@@ -386,12 +392,6 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         # Not HttpOnly on purpose: the page script writes the same cookie when it switches the layout.
         response.set_cookie(VIEW_COOKIE, chosen, max_age=365 * 24 * 3600, samesite="lax")
     return response
-
-
-def display_label(label: str, heading: str) -> str:
-    """Return a version's label without the 'Heading: ' prefix it is already listed under."""
-    prefix = f"{heading}: "
-    return label[len(prefix):] if heading and label.startswith(prefix) else label
 
 
 @router.get("/games/{item_id}", response_class=HTMLResponse, include_in_schema=False)
@@ -450,9 +450,10 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
 
 
 def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Connection) -> HTMLResponse:
-    """Render one game, movie or show: every copy of it, with the versions of each kind in one section.
+    """Render one game, movie or show: every copy of it, with the releases of each role in one section.
 
-    Where a section has versions from more than one origin they are listed under a sub-heading per origin.
+    Where a section has releases from more than one origin (or @ folder) they are listed under a sub-heading for
+    each; extras are sorted by their tag, which each row shows.
     """
     admin = is_admin(request)
     item = conn.execute(
@@ -465,11 +466,9 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
     ids = copy_ids(conn, item_id)
     marks = ",".join("?" * len(ids))
     copies = conn.execute(
-        f"SELECT i.*, s.label AS source_label FROM items i JOIN sources s ON s.id = i.source_id"
+        f"SELECT i.*, s.label AS source_label, {ORIGINS_SQL} FROM items i JOIN sources s ON s.id = i.source_id"
         f" WHERE i.id IN ({marks}) ORDER BY i.id", ids).fetchall()
-    rows = conn.execute(
-        f"SELECT v.*, i.subcategory AS subcategory FROM versions v JOIN items i ON i.id = v.item_id"
-        f" WHERE v.item_id IN ({marks})", ids).fetchall()
+    rows = conn.execute(f"SELECT * FROM releases WHERE item_id IN ({marks})", ids).fetchall()
     sections = []
     for role, title in cat.sections:
         group = []
@@ -477,23 +476,26 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
             if r["role"] != role:
                 continue
             location = json.loads(r["location"]) if r["location"] else {}
-            # Only a files version with a server path can be opened or downloaded.
-            browsable = r["kind"] == "files" and location.get("type") == "server_path"
-            heading = r["heading"] or r["subcategory"] or ""
-            group.append({"id": r["id"], "label": display_label(r["label"], heading), "kind": r["kind"],
+            # Only a files release with a server path can be opened or downloaded.
+            browsable = r["delivery"] == "files" and location.get("type") == "server_path"
+            heading = r["origin"] or r["folder"] or ""
+            group.append({"id": r["id"], "label": r["label"], "delivery": r["delivery"],
+                          "tag": events.kind_name(r["role"], r["tag"]) if r["tag"] else "",
                           "heading": heading, "size": r["size_bytes"], "files": r["file_count"], "rel": "",
                           "date": (r["created_at"] or r["modified_at"] or "")[:10],
-                          # Where the files are on the server tells a visitor nothing; the admin needs it.
+                          # Where the files are on the server tells a visitor nothing; the admin needs it, and
+                          # which rule decided the section.
                           "path": location.get("path") if admin else None,
+                          "rule": (r["rule"] or f"said by the {r['decided_by']}") if admin else None,
                           "is_dir": browsable and location.get("is_dir", r["file_count"] != 1),
                           "browsable": browsable})
         if group:
-            group.sort(key=lambda v: (v["heading"].casefold(), v["label"].casefold()))
+            group.sort(key=lambda v: (v["heading"].casefold(), v["tag"].casefold(), v["label"].casefold()))
             names = sorted({v["heading"] for v in group}, key=str.casefold)
             sections.append({
-                "title": title, "role": role, "versions": group,
+                "title": title, "role": role, "releases": group,
                 # Sub-headings only where there is more than one origin to tell apart.
-                "headings": [{"name": n, "versions": [v for v in group if v["heading"] == n],
+                "headings": [{"name": n, "releases": [v for v in group if v["heading"] == n],
                               "size": sum(v["size"] or 0 for v in group if v["heading"] == n)}
                              for n in names] if len(names) > 1 else [],
                 "zippable": any(v["browsable"] for v in group),
@@ -502,7 +504,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
                 "open": role == "main" or len(group) <= COLLAPSE_OVER,
             })
 
-    origins: list[str] = []
+    found: list[str] = []
     links: list[str] = []
     # The outside catalogs' pages, from the ids the agents sent (a movie's {tmdb-65}).
     catalog_links: dict[str, str] = {}
@@ -514,9 +516,9 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
             if page and name not in catalog_links:
                 catalog_links[name] = page.format(quote(str(value), safe=""))
         fields = {**json.loads(c["fields"]), **fields}
-        for origin in json.loads(c["fields"]).get("origins") or [c["subcategory"]]:
-            if origin and origin not in origins:
-                origins.append(origin)
+        for origin in origins(c):
+            if origin not in found:
+                found.append(origin)
         # Only plain web links: the stored value comes from an agent, so never trust its scheme.
         links += [u for u in json.loads(c["links"])
                   if u.lower().startswith(("http://", "https://")) and u not in links]
@@ -532,7 +534,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
     else:
         work = media_lookup.work_of(conn, cat.key, item) if cat.lookup else None
     return templates.TemplateResponse(request, "item.html", {
-        "cat": cat, "fields": fields, "item": item, "origins": origins, "sections": sections, "sources": sources,
+        "cat": cat, "fields": fields, "item": item, "origins": found, "sections": sections, "sources": sources,
         "work": work, "catalog": catalog_line(cat, item["title"], work, catalog_links, admin),
         # An agent's own description wins over the catalog's.
         "description": next((c["description"] for c in copies if c["description"]), None)

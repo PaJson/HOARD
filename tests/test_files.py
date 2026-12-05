@@ -13,14 +13,14 @@ def write(path, data=b"hello world"):
     path.write_bytes(data)
 
 
-def version(label, path, is_dir, kind="files", role="main"):
-    return {"label": label, "kind": kind, "role": role, "file_count": 1,
+def release(label, path, is_dir, delivery="files", role="main"):
+    return {"label": label, "delivery": delivery, "role": role, "file_count": 1,
             "location": {"type": "server_path", "path": str(path), "is_dir": is_dir}}
 
 
 @pytest.fixture
 def site(tmp_path):
-    """A release folder with a nested folder, a single-file version and a store entry."""
+    """A release folder with a nested folder, a single-file release and a store entry."""
     root = tmp_path / "share" / "Game"
     write(root / "Release" / "a.txt", b"0123456789")
     write(root / "Release" / "sub" / "b.txt", b"bee")
@@ -33,38 +33,38 @@ def site(tmp_path):
     conn = db.connect(path)
     sid, token = create_source(conn, "folder", "Local")
     body = {"generated_at": "2026-10-24T18:00:00Z", "items": [{
-        "key": "g", "category": "games", "title": "Game", "versions": [
-            version("Release", root / "Release", True),
-            version("single.zip", root / "single.zip", False),
-            {"label": "Steam", "kind": "store"}]}]}
+        "key": "g", "category": "games", "title": "Game", "releases": [
+            release("Release", root / "Release", True),
+            release("single.zip", root / "single.zip", False),
+            {"label": "Steam", "delivery": "store"}]}]}
     r = client.put(f"/api/v1/sources/{sid}/snapshot", json=body,
                    headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
-    ids = {r["label"]: r["id"] for r in conn.execute("SELECT id, label FROM versions")}
+    ids = {r["label"]: r["id"] for r in conn.execute("SELECT id, label FROM releases")}
     item = conn.execute("SELECT id FROM items").fetchone()[0]
     conn.close()
     return {"client": client, "ids": ids, "item": item, "tmp": tmp_path, "root": root}
 
 
 def test_list_top_level_folders_first(site):
-    r = site["client"].get(f"/v/{site['ids']['Release']}/list")
+    r = site["client"].get(f"/r/{site['ids']['Release']}/list")
     assert r.status_code == 200
     html = r.text
     assert html.index(">sub<") < html.index(">a.txt<")  # folders before files
-    assert f'hx-get="/v/{site["ids"]["Release"]}/list?path=sub"' in html
+    assert f'hx-get="/r/{site["ids"]["Release"]}/list?path=sub"' in html
     assert f'href="/dl/{site["ids"]["Release"]}/a.txt"' in html
 
 
 def test_list_nested_folder(site):
-    r = site["client"].get(f"/v/{site['ids']['Release']}/list", params={"path": "sub"})
+    r = site["client"].get(f"/r/{site['ids']['Release']}/list", params={"path": "sub"})
     assert ">b.txt<" in r.text and ">deeper<" in r.text and ">a.txt<" not in r.text
-    assert f'hx-get="/v/{site["ids"]["Release"]}/list?path=sub/deeper"' in r.text
+    assert f'hx-get="/r/{site["ids"]["Release"]}/list?path=sub/deeper"' in r.text
     assert "3 B" in r.text
 
 
 def test_list_empty_folder(site):
     (site["root"] / "Release" / "empty").mkdir()
-    r = site["client"].get(f"/v/{site['ids']['Release']}/list", params={"path": "empty"})
+    r = site["client"].get(f"/r/{site['ids']['Release']}/list", params={"path": "empty"})
     assert "Empty folder" in r.text
 
 
@@ -75,7 +75,7 @@ BAD_PATHS = ["..", "../secret.txt", "../../Game/../secret.txt", "sub/../../..", 
 @pytest.mark.parametrize("bad", BAD_PATHS)
 def test_list_refuses_paths_outside_or_missing(site, bad):
     vid = site["ids"]["Release"]
-    assert site["client"].get(f"/v/{vid}/list", params={"path": bad}).status_code == 404
+    assert site["client"].get(f"/r/{vid}/list", params={"path": bad}).status_code == 404
 
 
 @pytest.mark.parametrize("bad", BAD_PATHS)
@@ -117,7 +117,7 @@ def test_symlink_pointing_outside_is_refused(site):
         pytest.skip("symlinks not available here")
     vid = site["ids"]["Release"]
     assert site["client"].get(f"/dl/{vid}/evil").status_code == 404
-    assert ">evil<" not in site["client"].get(f"/v/{vid}/list").text  # not even listed
+    assert ">evil<" not in site["client"].get(f"/r/{vid}/list").text  # not even listed
 
 
 def test_download_file_has_filename_and_content(site):
@@ -136,7 +136,7 @@ def test_download_supports_range_requests(site):
     assert site["client"].get(f"/dl/{vid}/a.txt").headers["accept-ranges"] == "bytes"
 
 
-def test_single_file_version_downloads_without_a_path(site):
+def test_single_file_release_downloads_without_a_path(site):
     r = site["client"].get(f"/dl/{site['ids']['single.zip']}/")
     assert r.status_code == 200 and r.content == b"ZIPDATA"
 
@@ -155,7 +155,7 @@ def test_folder_downloads_as_one_stored_zip_with_exact_length(site):
         assert z.read("sub/b.txt") == b"bee"
 
 
-def test_whole_version_zip_is_named_after_the_folder(site):
+def test_whole_release_zip_is_named_after_the_folder(site):
     r = site["client"].get(f"/dl/{site['ids']['Release']}/")
     assert 'filename="Release.zip"' in r.headers["content-disposition"]
 
@@ -175,7 +175,7 @@ def test_unreadable_share_answers_503_before_sending(site, monkeypatch):
     assert site["client"].get(f"/dl/{site['ids']['Release']}/sub").status_code == 503
 
 
-def test_section_zip_has_one_top_folder_per_version(site):
+def test_section_zip_has_one_top_folder_per_release(site):
     import io
     import zipfile
 
@@ -192,19 +192,19 @@ def test_section_zip_unknown_item_or_role_is_404(site):
     c = site["client"]
     assert c.get("/zip/9999/main").status_code == 404
     assert c.get(f"/zip/{site['item']}/nonsense").status_code == 404
-    assert c.get(f"/zip/{site['item']}/dlc").status_code == 404  # no such versions
+    assert c.get(f"/zip/{site['item']}/dlc").status_code == 404  # no such releases
 
 
-def test_unknown_and_store_versions_are_404(site):
+def test_unknown_and_store_releases_are_404(site):
     c = site["client"]
     assert c.get("/dl/9999/x").status_code == 404
-    assert c.get("/v/9999/list").status_code == 404
+    assert c.get("/r/9999/list").status_code == 404
     assert c.get(f"/dl/{site['ids']['Steam']}/").status_code == 404
-    assert c.get(f"/v/{site['ids']['Steam']}/list").status_code == 404
+    assert c.get(f"/r/{site['ids']['Steam']}/list").status_code == 404
 
 
 def test_listing_a_file_is_404(site):
-    r = site["client"].get(f"/v/{site['ids']['Release']}/list", params={"path": "a.txt"})
+    r = site["client"].get(f"/r/{site['ids']['Release']}/list", params={"path": "a.txt"})
     assert r.status_code == 404
 
 
@@ -215,15 +215,15 @@ def test_missing_share_shows_a_message_not_an_error(site, monkeypatch):
         raise OSError(5, "I/O error")
 
     monkeypatch.setattr(files, "list_dir", boom)
-    r = site["client"].get(f"/v/{site['ids']['Release']}/list")
+    r = site["client"].get(f"/r/{site['ids']['Release']}/list")
     assert r.status_code == 200 and "Cannot read this folder" in r.text
 
 
 def test_item_page_rows_expand_for_folders_and_link_files(site):
     html = site["client"].get(f"/games/{site['item']}").text
     ids = site["ids"]
-    assert f'<details class="node" hx-get="/v/{ids["Release"]}/list?path="' in html
-    assert f'href="/dl/{ids["single.zip"]}/"' in html  # file version: direct link, no expander
+    assert f'<details class="node" hx-get="/r/{ids["Release"]}/list?path="' in html
+    assert f'href="/dl/{ids["single.zip"]}/"' in html  # file release: direct link, no expander
     assert f'href="/zip/{site["item"]}/main"' in html  # the section's "Download all as zip"
     assert "aria2c" not in html and "wget" not in html  # one plain Download button per file
     steam_row = html[html.index(">Steam<"):]

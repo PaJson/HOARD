@@ -19,14 +19,15 @@ def test_group_key_ignores_case_and_extra_spaces():
     assert group_key("Zero Parades 2") != group_key("Zero Parades")
 
 
-def ver(label, heading=None, role="main", created="2024-01-01T00:00:00Z", size=100, **extra):
-    return {"label": label, "kind": "files", "role": role, "heading": heading, "created_at": created,
+def ver(label, origin=None, role="main", created="2024-01-01T00:00:00Z", size=100, **extra):
+    return {"label": label, "delivery": "files", "role": role, "origin": origin, "created_at": created,
             "size_bytes": size, "file_count": 1, **extra}
 
 
-def game(key, title, sub, *versions, fields=None):
-    return {"key": key, "category": "games", "subcategory": sub, "title": title,
-            "fields": fields or {"origins": [sub]}, "versions": list(versions)}
+def game(key, title, origin, *releases, fields=None):
+    """A game whose releases came from `origin` unless they say otherwise."""
+    return {"key": key, "category": "games", "title": title, "fields": fields or {},
+            "releases": [{**r, "origin": r.get("origin") or origin} for r in releases]}
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ def site(tmp_path):
              ver("ZP.Update.v2-GRP", "Scene", role="update", created="2026-12-01T00:00:00Z", size=50)),
         game("solo", "Solo Game", "P2P", ver("P2P: g", "P2P")))
     # A fixed date: without one the version falls back to the item's first_seen, which is today.
-    store_version = {"label": "Steam", "kind": "store", "role": "main", "created_at": "2026-11-15T00:00:00Z"}
+    store_version = {"label": "Steam", "delivery": "store", "role": "main", "created_at": "2026-11-15T00:00:00Z"}
     put(sid2, token2, game("store", "zero  parades", "Steam", store_version))
     ids = {r["key"]: r["id"] for r in conn.execute("SELECT id, key FROM items")}
     yield client, conn, ids, sid
@@ -87,7 +88,7 @@ def test_list_shows_a_game_once_with_all_its_origins_and_summed_numbers(site):
 
 def test_a_filter_matches_the_game_and_shows_all_its_copies(site):
     client, _conn, _ids, _sid = site
-    html = client.get("/games?sub=Steam&view=grid").text
+    html = client.get("/games?origin=Steam&view=grid").text
     assert html.count('class="ptitle"') == 1
     entry = html[html.index('class="game"'):html.index('class="ptitle"')]
     assert ">GOG<" in entry and ">Scene<" in entry  # every origin, not only the filtered one
@@ -117,8 +118,7 @@ def test_a_section_with_one_origin_has_no_sub_headings(site):
     client, _conn, ids, _sid = site
     page = client.get(f"/games/{ids['solo']}").text
     assert 'class="vsub"' not in page
-    # The label keeps its text but loses the prefix the heading already says.
-    assert ">g<" in page and "P2P: g" not in page
+    assert "P2P: g" in page
 
 
 def test_section_zip_covers_every_copy(tmp_path):
@@ -146,22 +146,33 @@ def test_section_zip_covers_every_copy(tmp_path):
     assert sorted(names) == ["@GOG/a.txt", "rel/b.txt"]
 
 
-def test_heading_is_part_of_the_api_and_optional(site):
+def test_origin_is_part_of_the_api_and_optional(site):
     _client, conn, _ids, _sid = site
-    rows = {r["label"]: r["heading"] for r in conn.execute("SELECT label, heading FROM versions")}
-    assert rows["GOG"] == "GOG" and rows["ZP.v1-GRP"] == "Scene" and rows["Steam"] is None
+    rows = {r["label"]: r["origin"] for r in conn.execute("SELECT label, origin FROM releases")}
+    assert rows["GOG"] == "GOG" and rows["ZP.v1-GRP"] == "Scene" and rows["Steam"] == "Steam"
 
 
-def test_folder_agent_sends_the_origin_as_the_heading(tmp_path):
+def test_sub_headings_are_the_origin_else_the_at_folder(tmp_path, decide):
     for rel in ("G/@P2P/Game-GRP/g.exe", "G/@GitHub/Repos/r.txt", "G/@Update/u.exe", "S/Rel.v1-GRP/x.bin"):
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
     at = scan_library(Library("Games", str(tmp_path), layout="at-folders"))
-    headings = {v["label"]: v["heading"] for item in at if item["title"] == "G" for v in item["versions"]}
-    assert headings == {"P2P: Game-GRP": "P2P", "GitHub: Repos": "GitHub", "Update: u.exe": "Update"}
-    scene = Library("Scene", str(tmp_path), layout="children", subcategory="Scene")
-    assert {v["heading"] for item in scan_library(scene) for v in item["versions"]} == {"Scene"}
+    (g,) = [item for item in at if item["title"] == "G"]
+    assert {label: d[2] for label, d in decide(g).items()} == {"Game-GRP": "P2P", "Repos": "GitHub", "u.exe": None}
+    path = str(tmp_path / "t.sqlite3")
+    client = TestClient(create_app(path))
+    conn = db.connect(path)
+    sid, token = create_source(conn, "folder", "Local")
+    client.put(f"/api/v1/sources/{sid}/snapshot", json={"generated_at": "2026-12-01T00:00:00Z", "items": [g]},
+               headers={"Authorization": f"Bearer {token}"})
+    item_id = conn.execute("SELECT id FROM items").fetchone()[0]
+    conn.close()
+    page = client.get(f"/games/{item_id}").text
+    # The game itself comes from two origins: a sub-heading each. The update has no origin: its @ folder names it.
+    game_part = page[page.index("<h2>Game</h2>"):page.index("<h2>Updates</h2>")]
+    assert ">GitHub</span>" in game_part and ">P2P</span>" in game_part
+    assert "u.exe" in page[page.index("<h2>Updates</h2>"):]
 
 
 def lib_with(tmp_path, name, *games):

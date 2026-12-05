@@ -35,6 +35,8 @@ services:
       HOARD_URL: ${HOARD_URL:-}
       # The admin password (Review and Admin pages, catalog changes); nobody is admin without it.
       HOARD_ADMIN_PASSWORD: ${HOARD_ADMIN_PASSWORD:-}
+      # The folder agent's config (mounted below): its [folders] and [words] change how releases are sorted.
+      HOARD_RULES_CONFIG: /config/folder-agent.toml
     ports:
       # Only this machine by default: put nginx in front. Use HOARD_BIND=0.0.0.0 only on a trusted LAN.
       - "${HOARD_BIND:-127.0.0.1}:${HOARD_PORT:-7777}:7777"

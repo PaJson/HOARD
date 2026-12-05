@@ -1,17 +1,17 @@
 """Turn game folders into snapshot items. Reads only; never changes a file.
 
-Any unreadable path raises ScanError, so the caller sends nothing and the server keeps the
-old catalog. A share that hangs instead of failing is caught by watched_snapshot. The folder
-layouts and the link-file rule are described just below.
+It reports what it sees (the @ folder a release sits in, the release's name); the server decides what each release
+is. Any unreadable path raises ScanError, so the caller sends nothing and the server keeps the old catalog. A share
+that hangs is caught by watched_snapshot. The folder layouts and the link-file rule are described just below.
 """
 # Layouts (see the config example):
 #
-#   at-folders   <game>/@Origin/<entry>   every entry (file or folder) under an @ folder is
-#                                         one version; names in `bundle` make the whole @
-#                                         folder one version (GOG installers + .bin parts)
-#   children     <game>/<release>         every sub-folder is one version (Scene)
-#   movies       <Title (Year) {tmdb-N}>  the movie folder is one version (see media.py)
-#   shows        <Show {tvdb-N}>/<Season> every season folder is one version (see media.py)
+#   at-folders   <game>/@Folder/<entry>   every entry (file or folder) under an @ folder is
+#                                         one release; names in `bundle` make the whole @
+#                                         folder one release (GOG installers + .bin parts)
+#   children     <game>/<release>         every sub-folder is one release (Scene)
+#   movies       <Title (Year) {tmdb-N}>  the movie folder is one release (see media.py)
+#   shows        <Show {tvdb-N}>/<Season> every season folder is one release (see media.py)
 #
 # Loose .url, .htm and .html files are link files, never part of a game, so they are skipped
 # (their contents are not read). Inside a folder they are left alone: they belong to it.
@@ -25,8 +25,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NoReturn
 
-from .kinds import KIND_ROLE, default_kinds
-from .releases import guess_kind
+from modules.folder_names import default_kinds
 
 LOOSE_SUFFIXES = (".url", ".htm", ".html")
 
@@ -60,11 +59,13 @@ class Library:
     # Empty: from the layout (movies for "movies", tv for "shows", else games).
     category: str = ""
     layout: str = "at-folders"
-    subcategory: str | None = None
+    # Where the files came from (Scene) or which folder of a movie library (Unsorted). Releases of the game itself in
+    # an @ folder take the folder's name instead (@GOG, @P2P). Empty: the library's name.
+    origin: str | None = None
     bundle: list[str] = field(default_factory=list)
-    # @ folder name -> kind; the agent fills it from the built-in names and the config's [folders].
+    # @ folder name -> kind and word -> kind (the config's [folders] and [words]), for --check; the server has its
+    # own copy of the rules and decides what each release is.
     kinds: dict[str, str] = field(default_factory=default_kinds)
-    # word -> kind for release names (the config's [words]); used by the "children" layout.
     words: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -169,14 +170,19 @@ def _loose_file(entry: os.DirEntry[str]) -> bool:
     return entry.name.lower().endswith(LOOSE_SUFFIXES) and entry.is_file()
 
 
-def _version(label: str, path: str, role: str = "main", heading: str | None = None) -> dict[str, Any]:
-    """Build one snapshot version for a file or folder, with size, count, dates and the heading it is listed under."""
+def _release(label: str, path: str, origin: str | None = None, folder: str | None = None,
+             role: str | None = None) -> dict[str, Any]:
+    """Build one snapshot release for a file or folder, with size, count and dates.
+
+    `folder` is the @ folder it sits in (without the @). The role is left to the server unless given (media).
+    """
     size, count, newest = tree_stats(path)
     return {
         "label": label,
-        "kind": "files",
-        "role": role,
-        "heading": heading,
+        "delivery": "files",
+        **({"role": role} if role else {}),
+        "origin": origin,
+        "folder": folder,
         # is_dir tells the page whether a row can be expanded, without touching the disk.
         "location": {"type": "server_path", "path": str(path), "is_dir": os.path.isdir(path)},
         "size_bytes": size,
@@ -186,47 +192,35 @@ def _version(label: str, path: str, role: str = "main", heading: str | None = No
     }
 
 
-def _scan_at_folders(lib: Library,
-                     game: os.DirEntry[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Scan <game>/@Origin/<entry> into versions and the list of main origins."""
-    versions, origins = [], []
+def _scan_at_folders(lib: Library, game: os.DirEntry[str]) -> list[dict[str, Any]]:
+    """Scan <game>/@Folder/<entry> into releases; the server reads the @ name (GOG is the game, Update an update)."""
+    releases = []
     for at in _listdir(game.path):
         if not (at.name.startswith("@") and at.is_dir()):
             continue
-        origin = at.name[1:]
-        # A name nobody has classified is treated as the game itself; --check lists such names.
-        role = KIND_ROLE.get(lib.kinds.get(origin, "origin"), "main")
-        entries = [at] if origin in lib.bundle else _listdir(at.path)
+        folder = at.name[1:]
+        entries = [at] if folder in lib.bundle else _listdir(at.path)
         for entry in entries:
             if entry is not at and _loose_file(entry):
                 continue
-            label = origin if entry is at else f"{origin}: {entry.name}"
-            version = _version(label, entry.path, role, origin)
-            if version["file_count"]:
-                versions.append(version)
-                # Only folders holding the game itself count as an origin.
-                if role == "main" and origin not in origins:
-                    origins.append(origin)
-    return versions, {"origins": origins}
+            release = _release(entry.name if entry is not at else folder, entry.path, lib.origin, folder)
+            if release["file_count"]:
+                releases.append(release)
+    return releases
 
 
-def _scan_children(lib: Library,
-                   game: os.DirEntry[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Scan <game>/<release> folders into versions (the Scene layout).
+def _scan_children(lib: Library, game: os.DirEntry[str]) -> list[dict[str, Any]]:
+    """Scan <game>/<release> folders into releases (the Scene layout); the server reads the words in the names.
 
-    The role comes from the words in the release name: Game.Update.v1.2-GRP is an update.
-    A name that reads as nothing special is the game itself.
+    There are no @ folders, so the library says where the releases came from.
     """
-    versions = []
+    releases = []
     for child in _listdir(game.path):
         if child.is_dir():
-            guess = guess_kind(child.name, game.name, lib.words)
-            # The Scene layout has no @ folders: the library says where the release came from.
-            version = _version(child.name, child.path, KIND_ROLE[guess.kind] if guess.kind else "main",
-                               lib.subcategory or lib.name)
-            if version["file_count"]:
-                versions.append(version)
-    return versions, {}
+            release = _release(child.name, child.path, lib.origin or lib.name)
+            if release["file_count"]:
+                releases.append(release)
+    return releases
 
 
 def scan_library(lib: Library) -> list[dict[str, Any]]:
@@ -246,20 +240,10 @@ def scan_library(lib: Library) -> list[dict[str, Any]]:
     for game in _listdir(lib.path):
         if not game.is_dir():
             continue
-        versions, fields = scan(lib, game)
-        if not versions:
-            continue
-        # Patches, updates, DLC and extras are not an origin: a game with only those has no
-        # sub-category. With several origins the first (alphabetical) is the sub-category.
-        subcategory = lib.subcategory or next(iter(fields.get("origins", [])), None)
-        items.append({
-            "key": f"folder:{game.name}",
-            "category": lib.category,
-            "subcategory": subcategory,
-            "title": game.name,
-            "fields": fields,
-            "versions": versions,
-        })
+        releases = scan(lib, game)
+        if releases:
+            items.append({"key": f"folder:{game.name}", "category": lib.category, "title": game.name,
+                          "releases": releases})
     return items
 
 

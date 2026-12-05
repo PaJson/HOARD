@@ -51,3 +51,6 @@ HOARD_RELEASE_NOTES.md
 
 # Folder check output
 folder_report.txt
+
+# Notes about my own server (paths, users, ports), kept out of the public repo
+CLAUDE.local.md

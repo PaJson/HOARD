@@ -291,7 +291,7 @@ def site(tmp_path, monkeypatch):
 
     def put(*titles):
         items = [{"key": t, "category": "games", "subcategory": "P2P", "title": t,
-                  "versions": [{"label": "P2P", "kind": "files"}]} for t in titles]
+                  "releases": [{"label": "P2P", "delivery": "files"}]} for t in titles]
         r = web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"},
                     json={"generated_at": "2026-12-01T00:00:00Z", "items": items})
         assert r.status_code == 200

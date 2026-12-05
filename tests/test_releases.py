@@ -2,8 +2,8 @@ import pytest
 
 from agents.folder_agent import __main__ as cli
 from agents.folder_agent.check import check_library, run_check
-from agents.folder_agent.releases import guess_kind, merge_words
 from agents.folder_agent.scanner import Library, scan_library
+from modules.release_words import guess_kind, merge_words
 
 # Real release names from the Scene library -> (kind, weak).
 STRONG_CASES = {
@@ -95,12 +95,13 @@ def scene_tree(root):
         make(root, rel)
 
 
-def test_scene_releases_get_roles_from_their_names(tmp_path):
+def test_scene_releases_get_roles_from_their_names(tmp_path, decide):
     scene_tree(tmp_path)
-    (item,) = scan_library(Library("Games (Scene)", str(tmp_path), layout="children", subcategory="Scene"))
-    roles = {v["label"]: v["role"] for v in item["versions"]}
-    assert roles == {"Game.v1.0-GRP": "main", "Game.Update.v1.2-GRP": "update", "Game.Plus.5.Trainer-GRP": "extra",
-                     "Game.NoCD.Crack-GRP": "crack", "Game.Final.FIX-GRPDOX": "patch", "Mystery.Pack-ABCDOX": "main"}
+    (item,) = scan_library(Library("Games (Scene)", str(tmp_path), layout="children", origin="Scene"))
+    roles = {label: d[:2] for label, d in decide(item).items()}
+    assert roles == {"Game.v1.0-GRP": ("main", None), "Game.Update.v1.2-GRP": ("update", None),
+                     "Game.Plus.5.Trainer-GRP": ("extra", None), "Game.NoCD.Crack-GRP": ("extra", "crack"),
+                     "Game.Final.FIX-GRPDOX": ("extra", "patch"), "Mystery.Pack-ABCDOX": ("main", None)}
 
 
 def test_scene_check_counts_kinds_and_asks_about_the_unsure_ones(tmp_path, capsys):

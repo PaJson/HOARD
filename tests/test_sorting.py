@@ -9,10 +9,9 @@ from hoard.main import create_app
 
 
 def game(key, title, origin, *sizes, created="2024-01-01T00:00:00Z"):
-    versions = [{"label": f"v{i}", "kind": "files", "role": "main", "size_bytes": size, "created_at": created}
-                for i, size in enumerate(sizes)]
-    return {"key": key, "category": "games", "subcategory": origin, "title": title,
-            "fields": {"origins": [origin]}, "versions": versions}
+    releases = [{"label": f"v{i}", "delivery": "files", "role": "main", "origin": origin, "size_bytes": size,
+                 "created_at": created} for i, size in enumerate(sizes)]
+    return {"key": key, "category": "games", "title": title, "releases": releases}
 
 
 @pytest.fixture

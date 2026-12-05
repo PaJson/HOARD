@@ -30,8 +30,8 @@ def site(tmp_path, monkeypatch):
     make(media, "TV/ALF {tvdb-78020}/Season 02 (1987-1988)/ALF - s02e01.mkv")
     make(media, "TV/ALF {tvdb-78020}/Subs/alf.zip")
     make(media, "Games/Some Game/@P2P/setup.exe")
-    libs = [Library("Movies", str(media / "Movies"), layout="movies", subcategory="Sorted"),
-            Library("Movies (Unsorted)", str(media / "Movies (Unsorted)"), layout="movies", subcategory="Unsorted"),
+    libs = [Library("Movies", str(media / "Movies"), layout="movies", origin="Sorted"),
+            Library("Movies (Unsorted)", str(media / "Movies (Unsorted)"), layout="movies", origin="Unsorted"),
             Library("TV Shows", str(media / "TV"), layout="shows"),
             Library("Games", str(media / "Games"))]
     path = str(tmp_path / "hoard.sqlite3")
@@ -65,7 +65,7 @@ def test_movies_with_the_same_id_are_one_and_the_same_name_with_another_id_is_no
     assert '<option value="year"' in page and "<label>Folder" in page
     # The release year comes from the folder name.
     assert titles(web.get("/movies?view=grid&sort=year").text) == ["Dune (2021)", "8 Mile (2002)", "Dune (1984)"]
-    assert titles(web.get("/movies?view=grid&sub=Sorted").text) == ["8 Mile (2002)"]
+    assert titles(web.get("/movies?view=grid&origin=Sorted").text) == ["8 Mile (2002)"]
 
 
 def test_a_movie_page_lists_both_copies_and_links_to_tmdb(site):

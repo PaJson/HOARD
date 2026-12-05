@@ -23,8 +23,8 @@ def site(tmp_path, monkeypatch, visitor):
         sid, tok = create_source(conn, "folder", "Games")
         r = web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"}, json={
             "generated_at": "2026-12-05T00:00:00Z", "items": [{
-                "key": "halo", "category": "games", "title": "Halo- Reach", "versions": [{
-                    "label": "P2P", "kind": "files", "location": {"type": "server_path", "path": str(folder)}}]}]})
+                "key": "halo", "category": "games", "title": "Halo- Reach", "releases": [{
+                    "label": "P2P", "delivery": "files", "location": {"type": "server_path", "path": str(folder)}}]}]})
         assert r.status_code == 200
         conn.execute("INSERT INTO works (category, group_key, folder_title, status, title, url)"
                      " VALUES ('games', 'halo- reach', 'Halo- Reach', 'matched', 'Halo: Reach', 'https://igdb/1')")

@@ -2,7 +2,7 @@
 
 **Home Owned-library Archive, Registry and Downloader.** Don't trust the stores to stay online.
 
-A private web app that catalogs everything you own (games first; apps, music and ROMs later), whether it sits on your drives or only on a store account (GOG, Epic, Steam). It shows covers and descriptions, lists versions, offers downloads (single files or one streamed zip), groups duplicates across sources and notifies you about updates.
+A private web app that catalogs everything you own (games first; apps, music and ROMs later), whether it sits on your drives or only on a store account (GOG, Epic, Steam). It shows covers and descriptions, lists releases, offers downloads (single files or one streamed zip), groups duplicates across sources and notifies you about updates.
 
 Runs on a home server behind a reverse proxy. It is meant for LAN or Tailscale use only and must never be exposed to the public internet.
 
@@ -37,7 +37,7 @@ A source is found by its path, and its items by their folder names, so renaming 
 
 ```
 docker compose exec hoard python -m hoard.admin list-sources              # id, kind, library, path
-docker compose exec hoard python -m hoard.admin delete-source --id 4      # its items, versions and events go
+docker compose exec hoard python -m hoard.admin delete-source --id 4      # its items, releases and events go
 ```
 
 Catalog matches and review choices belong to titles, not sources, so they stay. A new source gets the highest id plus one, so after deleting every source the numbering starts at 1 again.
@@ -52,7 +52,7 @@ After each scan the server compares what a source sends with its previous scan: 
 
 Other programs (a desktop notifier, scripts) can follow the same events. Make a token for each with `docker compose exec hoard python -m hoard.admin create-client --label Desktop` (shown once), then:
 
-- `GET /api/v1/events?since=<id>` with `Authorization: Bearer <token>` returns the events after that id, oldest first, at most 200 at a time: `{"events": [...], "last_id": 42, "more": false, "unread": 3}`. Each event has `id`, `type` (`new_item`, `new_version` or `missing`), `title`, `version`, `role`, `category`, `url`, `source`, `time` and `read`. Keep the last id you saw and ask for everything after it, so nothing is missed while the program was closed.
+- `GET /api/v1/events?since=<id>` with `Authorization: Bearer <token>` returns the events after that id, oldest first, at most 200 at a time: `{"events": [...], "last_id": 42, "more": false, "unread": 3}`. Each event has `id`, `type` (`new_item`, `new_release` or `missing`), `title`, `release` (its label), `role`, `tag`, `category`, `url`, `source`, `time` and `read`. Keep the last id you saw and ask for everything after it, so nothing is missed while the program was closed.
 - `POST /api/v1/events/read` with `{"ids": [1, 2]}` or `{"up_to": 42}` marks events read for the page and every other client.
 
 A client's token can only read events and mark them read; an agent's token cannot read them.

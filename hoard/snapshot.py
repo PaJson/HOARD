@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from . import events
+from .classify import Rules, classify
 from .db import utcnow_iso
 from .schemas import ItemIn, SnapshotIn, SnapshotResult
 
@@ -46,23 +47,24 @@ def _season_changes(item: ItemIn, item_id: int, before: dict[str, int] | None,
         name = "Specials" if number == "0" else f"Season {number}"
         episodes = f"{count} episode{'' if count == 1 else 's'}"
         if was == 0:
-            changes.append(events.Change("new_version", item_id, item.category, item.title,
+            changes.append(events.Change("new_release", item_id, item.category, item.title,
                                          f"{name} · {episodes}", "season"))
         else:
-            changes.append(events.Change("new_version", item_id, item.category, item.title,
+            changes.append(events.Change("new_release", item_id, item.category, item.title,
                                          f"{name} · {episodes}, {count - was} new", "episode"))
     return changes
 
 
 def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
-                   now: datetime | None = None) -> SnapshotResult:
-    """Replace one source's items, matched by key.
+                   now: datetime | None = None, rules: Rules | None = None) -> SnapshotResult:
+    """Replace one source's items, matched by key, and decide what each release is (classify.py).
 
     One transaction, so a failure leaves the catalog untouched. Items absent from it are marked missing and purged
     after 30 days. Changes since the last snapshot are events; a source's first snapshot is only the baseline, and
     so are new items of a category the source never had (a movies library added to the folder agent).
     """
     now = now or datetime.now(UTC)
+    rules = rules or Rules()
     stamp = utcnow_iso(now)
     added = updated = 0
 
@@ -75,17 +77,18 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
         known_categories = {r["category"] for r in rows.values()}
         changes: list[events.Change] = []
         for item in snap.items:
+            decided = [classify(r, item.title, rules) for r in item.releases]
             values = (
-                item.category, item.subcategory, item.title, item.description,
+                item.category, item.title, item.description,
                 json.dumps(item.external_ids), json.dumps(item.links),
                 json.dumps(item.fields), stamp,
             )
             item_id = existing.get(item.key)
             if item_id is None:
                 cur = conn.execute(
-                    "INSERT INTO items (category, subcategory, title, description, external_ids,"
+                    "INSERT INTO items (category, title, description, external_ids,"
                     " links, fields, last_seen, source_id, key, first_seen)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    " VALUES (?,?,?,?,?,?,?,?,?,?)",
                     values + (source_id, item.key, stamp),
                 )
                 item_id = cur.lastrowid
@@ -93,33 +96,35 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                 if item.category in known_categories:
                     changes.append(events.Change("new_item", item_id, item.category, item.title))
             else:
-                # A version is the same one when its role, heading and label are (a folder name, an installer).
-                before = {(r["role"], r["heading"], r["label"]) for r in conn.execute(
-                    "SELECT role, heading, label FROM versions WHERE item_id = ?", (item_id,))}
+                # A release is the same one when its folder, origin and label are (what the agent saw, not what the
+                # rules made of it: a changed rule is no news).
+                before = {(r["folder"], r["origin"], r["label"]) for r in conn.execute(
+                    "SELECT folder, origin, label FROM releases WHERE item_id = ?", (item_id,))}
                 # An item that counts its episodes per season reports its seasons through those counts instead.
                 after = _episodes(item.fields)
-                changes.extend(events.Change("new_version", item_id, item.category, item.title, v.label, v.role)
-                               for v in item.versions if (v.role, v.heading, v.label) not in before
-                               and not (after is not None and v.role == "main"))
+                changes.extend(events.Change("new_release", item_id, item.category, item.title, r.label, d.role, d.tag)
+                               for r, d in zip(item.releases, decided, strict=True)
+                               if (r.folder, d.origin, r.label) not in before
+                               and not (after is not None and d.role == "main"))
                 if after is not None:
                     changes.extend(_season_changes(item, item_id, _episodes(json.loads(rows[item.key]["fields"])),
                                                    after))
                 conn.execute(
-                    "UPDATE items SET category=?, subcategory=?, title=?, description=?,"
+                    "UPDATE items SET category=?, title=?, description=?,"
                     " external_ids=?, links=?, fields=?, last_seen=?, missing_since=NULL"
                     " WHERE id=?",
                     values + (item_id,),
                 )
-                conn.execute("DELETE FROM versions WHERE item_id = ?", (item_id,))
+                conn.execute("DELETE FROM releases WHERE item_id = ?", (item_id,))
                 updated += 1
             conn.executemany(
-                "INSERT INTO versions (item_id, label, kind, role, location, size_bytes,"
-                " file_count, created_at, modified_at, heading) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO releases (item_id, label, delivery, role, tag, origin, folder, decided_by, rule, location,"
+                " size_bytes, file_count, created_at, modified_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [
-                    (item_id, v.label, v.kind, v.role,
-                     json.dumps(v.location) if v.location is not None else None,
-                     v.size_bytes, v.file_count, _iso(v.created_at), _iso(v.modified_at), v.heading)
-                    for v in item.versions
+                    (item_id, r.label, r.delivery, d.role, d.tag, d.origin, r.folder, d.decided_by, d.rule,
+                     json.dumps(r.location) if r.location is not None else None,
+                     r.size_bytes, r.file_count, _iso(r.created_at), _iso(r.modified_at))
+                    for r, d in zip(item.releases, decided, strict=True)
                 ],
             )
 

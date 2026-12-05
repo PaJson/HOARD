@@ -5,14 +5,15 @@ from fastapi.testclient import TestClient
 
 from hoard import db, events
 from hoard.admin import create_client, create_source
+from hoard.classify import Rules
 from hoard.main import create_app
 from hoard.schemas import SnapshotIn
 from hoard.snapshot import apply_snapshot
 
 
-def item(key, title=None, versions=()):
+def item(key, title=None, releases=()):
     return {"key": key, "category": "games", "title": title or key.title(),
-            "versions": [{"label": label, "kind": "files", "role": role} for label, role in versions]}
+            "releases": [{"label": label, "delivery": "files", "role": role} for label, role in releases]}
 
 
 def snap(*items):
@@ -32,18 +33,18 @@ def env(tmp_path):
 
 
 def all_events(conn):
-    return [(r["type"], r["title"], r["version"], r["role"]) for r in conn.execute("SELECT * FROM events ORDER BY id")]
+    return [(r["type"], r["title"], r["release"], r["role"]) for r in conn.execute("SELECT * FROM events ORDER BY id")]
 
 
 def test_the_first_snapshot_is_only_the_baseline(env):
-    apply_snapshot(env["conn"], env["sid"], snap(item("a", versions=[("A-Group", "main")])))
+    apply_snapshot(env["conn"], env["sid"], snap(item("a", releases=[("A-Group", "main")])))
     assert all_events(env["conn"]) == []
 
 
 def test_a_category_new_to_the_source_is_only_a_baseline_too(env):
     conn, sid = env["conn"], env["sid"]
     apply_snapshot(conn, sid, snap(item("a")))
-    movie = {"key": "m", "category": "movies", "title": "Alien", "versions": []}
+    movie = {"key": "m", "category": "movies", "title": "Alien", "releases": []}
     # A movies library joins the folder agent: its movies are not news, a new game in the same snapshot is.
     apply_snapshot(conn, sid, snap(item("a"), item("b"), movie))
     assert all_events(conn) == [("new_item", "B", None, None)]
@@ -51,29 +52,50 @@ def test_a_category_new_to_the_source_is_only_a_baseline_too(env):
     assert all_events(conn)[-1] == ("new_item", "Heat", None, None)
 
 
-def test_new_games_new_versions_and_missing_items_are_events(env):
+def test_new_games_new_releases_and_missing_items_are_events(env):
     conn, sid = env["conn"], env["sid"]
-    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main")]), item("b")))
-    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main"), ("A.Update.v2-Group", "update")]),
-                                   item("c", versions=[("C-Group", "main")])))
-    assert all_events(conn) == [("new_version", "A", "A.Update.v2-Group", "update"), ("new_item", "C", None, None),
+    apply_snapshot(conn, sid, snap(item("a", releases=[("A-Group", "main")]), item("b")))
+    apply_snapshot(conn, sid, snap(item("a", releases=[("A-Group", "main"), ("A.Update.v2-Group", "update")]),
+                                   item("c", releases=[("C-Group", "main")])))
+    assert all_events(conn) == [("new_release", "A", "A.Update.v2-Group", "update"), ("new_item", "C", None, None),
                                 ("missing", "B", None, None)]
     # The same snapshot again changes nothing, and an item already missing is not reported twice.
-    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main"), ("A.Update.v2-Group", "update")]),
-                                   item("c", versions=[("C-Group", "main")])))
+    apply_snapshot(conn, sid, snap(item("a", releases=[("A-Group", "main"), ("A.Update.v2-Group", "update")]),
+                                   item("c", releases=[("C-Group", "main")])))
     assert len(all_events(conn)) == 3
 
 
-def test_a_version_is_new_when_its_heading_differs(env):
+def test_a_release_is_new_when_its_origin_or_folder_differs(env):
     conn, sid = env["conn"], env["sid"]
-    v = {"label": "Game-Group", "kind": "files", "heading": "P2P"}
+    v = {"label": "Game-Group", "delivery": "files", "origin": "P2P"}
     apply_snapshot(conn, sid, SnapshotIn.model_validate(
         {"generated_at": "2026-12-03T18:00:00Z", "items": [{"key": "a", "category": "games", "title": "A",
-                                                            "versions": [v]}]}))
+                                                            "releases": [v]}]}))
     apply_snapshot(conn, sid, SnapshotIn.model_validate(
         {"generated_at": "2026-12-03T18:00:00Z", "items": [{"key": "a", "category": "games", "title": "A",
-                                                            "versions": [v, {**v, "heading": "Scene"}]}]}))
-    assert [e[0] for e in all_events(conn)] == ["new_version"]
+                                                            "releases": [v, {**v, "origin": "Scene"}, {**v, "folder": "Xtra"}]}]}))
+    assert [e[0] for e in all_events(conn)] == ["new_release", "new_release"]
+
+
+def test_a_changed_rule_is_no_news(env):
+    conn, sid = env["conn"], env["sid"]
+    first = {"label": "Game.Fix-GRP", "delivery": "files", "origin": "Scene"}
+    apply_snapshot(conn, sid, snap({"key": "a", "category": "games", "title": "A", "releases": [first]}))
+    # The same release, now read differently (the word switched off): the same folder, origin and label.
+    rules = Rules(words={"fix": "ignore"})
+    apply_snapshot(conn, sid, snap({"key": "a", "category": "games", "title": "A", "releases": [first]}), rules=rules)
+    assert all_events(conn) == []
+    assert conn.execute("SELECT role, rule FROM releases").fetchone()[:] == ("main", "no word")
+
+
+def test_a_new_release_event_carries_its_tag(env):
+    conn, sid = env["conn"], env["sid"]
+    apply_snapshot(conn, sid, snap(item("a")))
+    crack = {"label": "A.NoCD-GRP", "delivery": "files", "origin": "Scene"}
+    apply_snapshot(conn, sid, snap({"key": "a", "category": "games", "title": "A", "releases": [crack]}))
+    row = conn.execute("SELECT role, tag FROM events").fetchone()
+    assert row[:] == ("extra", "crack")
+    assert "Crack" in env["client"].get("/updates").text
 
 
 def test_an_event_outlives_its_purged_item(env):
@@ -144,8 +166,8 @@ def test_marking_events_read(env):
 
 def test_updates_page_lists_news_by_day(env):
     conn, sid = env["conn"], env["sid"]
-    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main")]), item("b")))
-    apply_snapshot(conn, sid, snap(item("a", versions=[("A-Group", "main"), ("A.DLC-Group", "dlc")]),
+    apply_snapshot(conn, sid, snap(item("a", releases=[("A-Group", "main")]), item("b")))
+    apply_snapshot(conn, sid, snap(item("a", releases=[("A-Group", "main"), ("A.DLC-Group", "dlc")]),
                                    item("c")))
     page = env["client"].get("/updates").text
     assert "New game" in page and "DLC" in page and "A.DLC-Group" in page

@@ -25,7 +25,7 @@ python -m hoard.admin delete-source --id 1
 The token is printed once; only its hash is stored. ensure-sources is for container start-up: it makes every
 [[library]] block of the folder agent's config a source of kind folder (named after the library, found by its
 path), writing the tokens to the credentials file when one is missing or no longer matches the database.
-delete-source removes a source with its items, versions and events (catalog matches and review choices stay).
+delete-source removes a source with its items, releases and events (catalog matches and review choices stay).
 """
 
 
@@ -112,7 +112,7 @@ def ensure_sources(conn: sqlite3.Connection, kind: str, places: list[tuple[str, 
 
 
 def delete_source(conn: sqlite3.Connection, source_id: int) -> int:
-    """Delete a source with its items, versions and events; return how many items went with it.
+    """Delete a source with its items, releases and events; return how many items went with it.
 
     The works (catalog matches and review choices) belong to titles, not sources, so they stay.
     """
@@ -154,7 +154,7 @@ def main() -> None:
     e = sub.add_parser("ensure-sources", help="the folder agent's sources, from its config")
     e.add_argument("--config", required=True, help="the folder agent's TOML config")
     e.add_argument("--credentials", required=True, help="JSON file the agent reads its tokens from")
-    d = sub.add_parser("delete-source", help="a source with its items, versions and events")
+    d = sub.add_parser("delete-source", help="a source with its items, releases and events")
     d.add_argument("--id", type=int, required=True)
     sub.add_parser("list-sources")
     cl = sub.add_parser("create-client", help="a token for a program that follows the events")

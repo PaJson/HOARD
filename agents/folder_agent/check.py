@@ -8,10 +8,10 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from modules.folder_names import ALIASES, CANONICAL
+from modules.release_words import guess_kind
 from modules.titles import group_key
 
-from .kinds import ALIASES, CANONICAL
-from .releases import guess_kind
 from .scanner import MEDIA_LAYOUTS, Library, ScanError, _listdir, _loose_file
 
 # Files that are neither a game nor worth a remark.
@@ -143,7 +143,7 @@ def check_at_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
         children = _listdir(at.path)
         if not children:
             chk.add("empty", f"{game.name}/{at.name}", "empty @ folder")
-        # Only folders that hold the game itself are searched; a bundled one (GOG) is one version.
+        # Only folders that hold the game itself are searched; a bundled one (GOG) is one release.
         if kind in (None, "origin") and origin not in lib.bundle:
             for child in children:
                 if not _loose_file(child) and child.name.lower() not in IGNORED_FILES:

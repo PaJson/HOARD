@@ -72,9 +72,11 @@ def notifications() -> dict[str, Any]:
         return {"on": False}
     ntfy = found.ntfy
     parts = urlsplit(ntfy.url)
-    # What the skipped roles are called on the Updates page, in that page's order.
-    skipped = [name for role, name in events.ROLE_NAMES.items() if role in found.skip]
-    skipped += sorted(r for r in found.skip if r not in events.ROLE_NAMES)  # names HOARD does not know: typos
+    # What the skipped roles and tags are called on the Updates page; other tags (a typo, or a tag HOARD has no
+    # name for) as they were written.
+    known = events.ROLE_NAMES | events.TAG_NAMES
+    skipped = [name for kind, name in known.items() if kind in found.skip]
+    skipped += sorted(k for k in found.skip if k not in known)
     return {"on": True, "server": ntfy.url, "public": parts.hostname == "ntfy.sh", "topic": ntfy.topic,
             "token": ntfy.has_token, "minimal": found.minimal, "page": found.page, "skipped": skipped}
 
@@ -92,7 +94,7 @@ def admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTM
         "cached": conn.execute("SELECT COUNT(*) FROM api_cache").fetchone()[0],
         "covers": sum(1 for _ in covers.glob("*.jpg")) if covers.is_dir() else 0,
         "events": dict(conn.execute(
-            "SELECT COUNT(*) AS total, COALESCE(SUM(read = 0 AND type IN ('new_item', 'new_version')), 0) AS unread,"
+            "SELECT COUNT(*) AS total, COALESCE(SUM(read = 0 AND type IN ('new_item', 'new_release')), 0) AS unread,"
             " COALESCE(SUM(type = 'missing'), 0) AS missing FROM events").fetchone()),
         "notify": notifications(),
         "test": request.app.state.notify_test,

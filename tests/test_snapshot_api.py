@@ -11,7 +11,7 @@ from hoard.snapshot import apply_snapshot
 
 
 def item(key, title="Game", **kw):
-    return {"key": key, "category": "games", "subcategory": "GOG", "title": title, **kw}
+    return {"key": key, "category": "games", "title": title, **kw}
 
 
 def snap(*items, **kw):
@@ -38,24 +38,24 @@ def put(env, body, sid=None, token=None):
                              headers={"Authorization": f"Bearer {token}"})
 
 
-def test_snapshot_stores_item_and_versions(env):
-    body = snap(item("gog:qomp", "qomp", external_ids={"gog": "1"}, versions=[
-        {"label": "GOG installer 1.0", "kind": "files",
+def test_snapshot_stores_item_and_releases(env):
+    body = snap(item("gog:qomp", "qomp", external_ids={"gog": "1"}, releases=[
+        {"label": "GOG installer 1.0", "delivery": "files",
          "location": {"type": "server_path", "path": "/srv/Storage1/qomp/@GOG"},
          "size_bytes": 123}]))
     r = put(env, body)
     assert r.status_code == 200
     assert r.json() == {"added": 1, "updated": 0, "marked_missing": 0, "purged": 0}
-    v = env["conn"].execute("SELECT * FROM versions").fetchone()
-    assert (v["label"], v["kind"], v["size_bytes"]) == ("GOG installer 1.0", "files", 123)
+    v = env["conn"].execute("SELECT * FROM releases").fetchone()
+    assert (v["label"], v["delivery"], v["size_bytes"]) == ("GOG installer 1.0", "files", 123)
 
 
-def test_second_snapshot_updates_and_replaces_versions(env):
-    v = {"label": "a", "kind": "files"}
-    put(env, snap(item("k", versions=[v, {"label": "b", "kind": "files"}])))
-    r = put(env, snap(item("k", "New title", versions=[v])))
+def test_second_snapshot_updates_and_replaces_releases(env):
+    v = {"label": "a", "delivery": "files"}
+    put(env, snap(item("k", releases=[v, {"label": "b", "delivery": "files"}])))
+    r = put(env, snap(item("k", "New title", releases=[v])))
     assert r.json()["updated"] == 1
-    assert env["conn"].execute("SELECT COUNT(*) FROM versions").fetchone()[0] == 1
+    assert env["conn"].execute("SELECT COUNT(*) FROM releases").fetchone()[0] == 1
     assert env["conn"].execute("SELECT title FROM items").fetchone()[0] == "New title"
 
 
@@ -103,7 +103,7 @@ def test_duplicate_keys_rejected(env):
 
 def test_invalid_snapshot_leaves_catalog_untouched(env):
     put(env, snap(item("a")))
-    bad = snap(item("b", versions=[{"label": "x", "kind": "bogus"}]))
+    bad = snap(item("b", releases=[{"label": "x", "delivery": "bogus"}]))
     assert put(env, bad).status_code == 422
     keys = [r[0] for r in env["conn"].execute("SELECT key FROM items WHERE missing_since IS NULL")]
     assert keys == ["a"]
@@ -144,9 +144,29 @@ def test_heartbeat(env):
     assert row[0] is not None
 
 
-def test_crack_and_doc_roles_are_accepted(env):
-    versions = [{"label": "Crack: c", "kind": "files", "role": "crack"},
-                {"label": "Dox: d", "kind": "files", "role": "doc"}]
-    assert put(env, snap(item("k", versions=versions))).status_code == 200
-    roles = {r["role"] for r in env["conn"].execute("SELECT role FROM versions")}
-    assert roles == {"crack", "doc"}
+def test_an_agent_may_say_role_and_tag(env):
+    releases = [{"label": "c", "delivery": "files", "role": "extra", "tag": "crack"},
+                {"label": "u", "delivery": "files", "role": "update"}]
+    assert put(env, snap(item("k", releases=releases))).status_code == 200
+    rows = {r["label"]: (r["role"], r["tag"], r["decided_by"]) for r in env["conn"].execute("SELECT * FROM releases")}
+    assert rows == {"c": ("extra", "crack", "agent"), "u": ("update", None, "agent")}
+
+
+@pytest.mark.parametrize("release", [
+    {"label": "x", "delivery": "files", "role": "update", "tag": "crack"},  # a tag only goes with an extra
+    {"label": "x", "delivery": "files", "role": "patch"},  # not a role any more: an extra with tag patch
+])
+def test_bad_roles_and_tags_are_refused(env, release):
+    assert put(env, snap(item("k", releases=[release]))).status_code == 422
+
+
+def test_without_a_role_the_server_decides(env):
+    releases = [{"label": "GOG", "delivery": "files", "folder": "GOG"},
+                {"label": "u.exe", "delivery": "files", "folder": "Update"},
+                {"label": "Game.NoCD.Crack-GRP", "delivery": "files", "origin": "Scene"}]
+    assert put(env, snap(item("k", releases=releases))).status_code == 200
+    rows = {r["label"]: (r["role"], r["tag"], r["origin"], r["decided_by"], r["rule"])
+            for r in env["conn"].execute("SELECT * FROM releases")}
+    assert rows == {"GOG": ("main", None, "GOG", "rule", "@GOG"),
+                    "u.exe": ("update", None, None, "rule", "@Update"),
+                    "Game.NoCD.Crack-GRP": ("extra", "crack", "Scene", "rule", "word nocd")}
