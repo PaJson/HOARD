@@ -279,6 +279,8 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .badge.more { background: var(--muted); }
 .links a { margin-left: 8px; overflow-wrap: anywhere; }
 details.versions { margin-top: 24px; }
+/* After a folded section the next one sits close: the 24 px are there to part open sections' long lists. */
+details.versions:not([open]) + details.versions { margin-top: 8px; }
 details.versions > summary {
   display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none;
   margin-bottom: 8px;
