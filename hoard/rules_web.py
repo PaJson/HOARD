@@ -1,20 +1,24 @@
-"""The admin's Rules and Folder check pages: the rules and their matches, changes to them, folders that break them.
+"""The admin's Rules and Folder check pages: the rule list and its matches, changes to it, folders that break it.
 
 Both read what the folder agents last reported (releases and notes) with the server's rules; nothing touches the
-disk. The judging is shared with the agent's --check (modules/folder_check.py), so the page and the report agree.
-A change to the rules is previewed first (hoard/own_rules.py), then applied to every release at once.
+disk. A change to the rules is previewed first (hoard/own_rules.py), then applied to every release at once. The
+rule list can be exported, imported, reset to the template, and takes the template's new rules when offered.
 """
 import json
-import re
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from modules.folder_check import (
+from . import events, own_rules, rule_set
+from .admin_auth import ADMIN
+from .classify import MATCHES, ROLES, SCOPES, XTRA_NAMES, Rules, release_words, tokens_of
+from .deps import get_conn
+from .folder_check import (
     RULE_TITLES,
     Finding,
     judge_at_name,
@@ -25,14 +29,6 @@ from modules.folder_check import (
     spelling_findings,
     suggest_name,
 )
-from modules.folder_names import KIND_ROLE, XTRA_NAMES, xtra_key, xtra_tag
-from modules.release_words import PRIORITY, word_hits
-from modules.rule_tables import folder_rules, word_rules, xtra_rules
-
-from . import own_rules
-from .admin_auth import ADMIN
-from .classify import ROLES, SCOPES, Rules
-from .deps import get_conn
 from .web import templates
 
 router = APIRouter()
@@ -41,20 +37,15 @@ router = APIRouter()
 EXAMPLES = 3
 # How many releases a preview lists (it always counts them all).
 SHOWN = 300
+# Words no rule knows: listed when they appear in the releases of at least this many games, at most WORDS of them.
+WORD_GAMES = 3
+WORDS = 40
 # What a role is called on the game page (its section).
 ROLE_LABEL = {"main": "Game", "dlc": "DLC", "update": "Update", "extra": "Extra"}
+# The heading of each scope's list on the Rules page.
+SECTION_TITLES = {"at": "@ folder names", "xtra": "Names in @Xtra", "release": "Release names (without @)"}
 # What the agent's notes say when they carry no message of their own.
 NOTE_TEXT = {"empty": "empty folder (no files inside)", "loose-file": "a file where only folders are expected (not scanned)"}
-OWN_RULE = re.compile(r"yours #(\d+):")
-
-
-def kind_label(kind: str, name: str = "") -> str:
-    """Say what a kind becomes on the game page: Game, Update, DLC or Extra with its tag (Extra: patch)."""
-    if kind == "ignore":
-        return "switched off"
-    role, tag = KIND_ROLE[kind]
-    # An extra's own @ name can give the tag (@MOD is a mod), as classify does.
-    return role_label(role, tag or (xtra_tag(name) if role == "extra" and name else None))
 
 
 def role_label(role: str, tag: str | None) -> str:
@@ -67,114 +58,137 @@ class Tally:
     """How many releases a rule decided, and a few games as examples (item id, title, release name)."""
     count: int = 0
     examples: list[tuple[int, str, str]] = field(default_factory=list)
+    games: set[int] = field(default_factory=set)
 
     def add(self, row: sqlite3.Row) -> None:
         """Count one release; keep it as an example while there are few and its game is not one yet."""
         self.count += 1
-        if len(self.examples) < EXAMPLES and all(e[0] != row["item"] for e in self.examples):
+        if len(self.examples) < EXAMPLES and row["item"] not in self.games:
             self.examples.append((row["item"], row["title"], row["label"]))
+        self.games.add(row["item"])
 
 
 def game_releases(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Return the releases of the current games that a rule decided, with their game's id, title and source."""
     return conn.execute(
-        "SELECT r.folder, r.label, r.rule, r.role, r.tag, r.location, i.id AS item, i.title, i.source_id"
+        "SELECT r.folder, r.label, r.rule, r.rule_id, r.role, r.tag, r.location, i.id AS item, i.title, i.source_id"
         " FROM releases r JOIN items i ON i.id = r.item_id"
         " WHERE i.missing_since IS NULL AND i.category = 'games' AND r.decided_by = 'rule'"
         " ORDER BY i.title COLLATE NOCASE, r.label COLLATE NOCASE").fetchall()
 
 
-def own_id(rule: str | None) -> int | None:
-    """Return the number of the admin's rule that decided a release ('yours #3: ...' is 3), else None."""
-    found = OWN_RULE.match(rule or "")
-    return int(found.group(1)) if found else None
+def scope_name(folder: str | None, label: str) -> tuple[str, str]:
+    """Return what the rules look at for a stored release: (scope, name), as classify.scope_of does."""
+    if folder is None:
+        return "release", label
+    return ("xtra", label) if folder in XTRA_NAMES else ("at", folder)
 
 
-def _word_of(rule: str | None) -> str | None:
-    """Return the release word a rule names ('word fix (weak)' is fix), or None for another rule."""
-    if not rule or not rule.startswith("word "):
-        return None
-    return rule[5:].removesuffix(" (weak)")
+def unknown_words(rows: Iterable[sqlite3.Row], rules: Rules) -> list[dict[str, Any]]:
+    """Return the words of release names (without @) that no word rule knows, by how many games have them.
 
-
-def rules_report(rows: Iterable[sqlite3.Row], rules: Rules) -> dict[str, Any]:
-    """Build the Rules page: the admin's rules and the built-in ones with their matches, and what to look at.
-
-    What to look at: names nothing matched, weak guesses and conflicts. A release an own rule decided counts for
-    that rule only.
+    Words with digits (versions, years), short ones and words of any game's title are left out; so is a word only
+    one or two games have, which is mostly part of a title spelled another way.
     """
-    own: dict[int, Tally] = {}
-    at: dict[str, Tally] = {}
-    unknown_at: dict[str, Tally] = {}
-    xtra: dict[str, Tally] = {}
-    unknown_xtra: dict[str, Tally] = {}
-    unknown_names: dict[str, str] = {}
-    words: dict[str, Tally] = {}
-    no_word = Tally()
-    weak: list[dict[str, Any]] = []
+    rows = list(rows)
+    word_rules = [r for r in rules.rules if r.scope == "release" and r.match == "word"]
+    title_words = {w for row in rows for w in tokens_of(row["title"])}
+    seen: dict[str, Tally] = {}
+    for row in (r for r in rows if r["folder"] is None):
+        for word in set(release_words(row["label"], row["title"])) - title_words:
+            if len(word) >= 3 and word.isalpha():
+                seen.setdefault(word, Tally()).add(row)
+    known = {w for w in seen if any(r.matching_word([w]) for r in word_rules)}
+    found = [{"word": w, "tally": t} for w, t in seen.items() if w not in known and len(t.games) >= WORD_GAMES]
+    return sorted(found, key=lambda f: (-len(f["tally"].games), f["word"]))[:WORDS]
+
+
+def rules_report(rows: list[sqlite3.Row], rules: Rules) -> dict[str, Any]:
+    """Build the Rules page: each scope's rules with their matches, and what to look at.
+
+    What to look at: names no rule matched, decisions a rule asks to confirm, names several rules match
+    (conflicts), and frequent words no rule knows.
+    """
+    tallies: dict[int, Tally] = {}
+    unknown: dict[str, dict[str, Tally]] = {"at": {}, "xtra": {}}
+    no_rule = Tally()
+    confirm: list[dict[str, Any]] = []
     conflicts: list[dict[str, Any]] = []
+    looked: set[tuple[str, str, str]] = set()
     for row in rows:
-        rule_id = own_id(row["rule"])
-        if rule_id is not None:
-            own.setdefault(rule_id, Tally()).add(row)
-            continue
-        folder = row["folder"]
-        if folder is not None:
-            (at if folder in rules.kinds or folder in XTRA_NAMES else unknown_at).setdefault(folder, Tally()).add(row)
-            if folder in XTRA_NAMES:
-                key = xtra_key(row["label"])
-                if key in rules.xtra:
-                    xtra.setdefault(key, Tally()).add(row)
-                else:
-                    unknown_xtra.setdefault(key, Tally()).add(row)
-                    unknown_names.setdefault(key, row["label"])
-            continue
-        word = _word_of(row["rule"])
-        if word is None:
-            no_word.add(row)
+        scope, name = scope_name(row["folder"], row["label"])
+        rule = rules.by_id.get(row["rule_id"] or 0)
+        if rule is None:
+            if scope == "release":
+                no_rule.add(row)
+            else:
+                unknown[scope].setdefault(name, Tally()).add(row)
         else:
-            words.setdefault(word, Tally()).add(row)
-            if row["rule"].endswith("(weak)"):
-                weak.append({"row": row, "word": word, "becomes": role_label(row["role"], row["tag"])})
-        hits = word_hits(row["label"], row["title"], rules.words)
-        if len(hits) > 1:
-            order = [k for k in PRIORITY if k in hits]
-            conflicts.append({"row": row, "words": [(hits[k][0], kind_label(k)) for k in order],
-                              "won": kind_label(order[0])})
+            tallies.setdefault(rule.id, Tally()).add(row)
+            if rule.confirm:
+                confirm.append({"row": row, "rule": rule, "becomes": role_label(row["role"], row["tag"])})
+        # A name several rules match, with different outcomes: the first decided. @ names count once.
+        title = row["title"] if scope == "release" else ""
+        if (scope, name, title) in looked:
+            continue
+        looked.add((scope, name, title))
+        hits = rules.hits(scope, name, title)
+        if len({h.rule.outcome() for h in hits}) > 1:
+            conflicts.append({"row": row, "scope": scope, "name": name,
+                              "hits": [(h.rule, h.word, role_label(*h.rule.outcome())) for h in hits]})
 
-    def table(prefix: str, found: list[tuple[str, str, str]], tallies: dict[str, Tally]) -> list[dict[str, Any]]:
-        """Pair each built-in rule (name, kind, note) with its tally, its kind as the page names it and its switch."""
-        return [{"name": name, "kind": kind, "becomes": kind_label(kind, name), "note": note,
-                 "key": f"{prefix}:{name}", "off": f"{prefix}:{name}" in rules.off,
-                 "tally": tallies.get(name, Tally())} for name, kind, note in found]
-
-    last = len(rules.own) - 1
+    sections = []
+    for scope, title in SECTION_TITLES.items():
+        mine = [r for r in rules.rules if r.scope == scope]
+        sections.append({"scope": scope, "title": title, "rules": [
+            {"rule": r, "place": n, "first": n == 1, "last": n == len(mine), "becomes": role_label(*r.outcome()),
+             "tally": tallies.get(r.id, Tally())} for n, r in enumerate(mine, 1)]})
     return {
-        "own": [{"rule": r, "scope": SCOPES[r.scope], "becomes": role_label(r.role, r.tag), "first": i == 0,
-                 "last": i == last, "tally": own.get(r.id, Tally())} for i, r in enumerate(rules.own)],
-        "scopes": SCOPES, "roles": {role: ROLE_LABEL[role] for role in ROLES},
-        # @Xtra itself cannot be switched off: its entries are read by name, whatever the switch says.
-        "at": [r | {"key": ""} if r["name"] in XTRA_NAMES else r for r in table("at", folder_rules(), at)],
-        "unknown_at": [{"name": n, "tally": t, "tip": suggest_name(n, rules.kinds)}
-                       for n, t in sorted(unknown_at.items(), key=lambda kv: -kv[1].count)],
-        "xtra": [{"name": name, "tag": tag, "key": f"xtra:{name}", "off": f"xtra:{name}" in rules.off,
-                  "tally": xtra.get(name, Tally())} for name, tag, _ in xtra_rules()],
-        "unknown_xtra": [{"name": unknown_names[k], "tally": t}
-                         for k, t in sorted(unknown_xtra.items(), key=lambda kv: (-kv[1].count, kv[0]))],
-        "words": table("word", word_rules(), words),
-        "no_word": no_word,
-        "weak": weak,
+        "sections": sections,
+        "unknown_at": [{"name": n, "tally": t, "tip": suggest_name(n, rules)}
+                       for n, t in sorted(unknown["at"].items(), key=lambda kv: -kv[1].count)],
+        "unknown_xtra": [{"name": n, "tally": t}
+                         for n, t in sorted(unknown["xtra"].items(), key=lambda kv: (-kv[1].count, kv[0].casefold()))],
+        "no_rule": no_rule,
+        "confirm": confirm,
         "conflicts": conflicts,
-        "priority": [kind_label(k) for k in PRIORITY],
+        "words": unknown_words(rows, rules),
+        "scopes": SCOPES, "matches": MATCHES, "roles": {role: ROLE_LABEL[role] for role in ROLES},
     }
+
+
+def tag_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Return every tag with its name and how many releases have it (tags in use but unnamed too)."""
+    counts = dict(conn.execute("SELECT tag, COUNT(*) FROM releases WHERE tag IS NOT NULL GROUP BY tag").fetchall())
+    names = own_rules.tag_names(conn)
+    return [{"tag": t, "label": names.get(t, ""), "count": counts.get(t, 0)}
+            for t in sorted(set(names) | set(counts))]
+
+
+def _form_rule(request: Request, rules: Rules) -> dict[str, Any]:
+    """Return what the add/edit form starts with: a rule to edit (?edit=3) or fields from the address."""
+    q = request.query_params
+    edit = rules.by_id.get(int(q["edit"])) if q.get("edit", "").isdigit() else None
+    if edit is not None:
+        return {"id": edit.id, "scope": edit.scope, "match": edit.match, "pattern": edit.pattern, "role": edit.role,
+                "tag": edit.tag or "", "confirm": edit.confirm, "advice": edit.advice or ""}
+    return {"id": 0, "scope": q.get("scope", "release"), "match": q.get("match", "word"),
+            "pattern": q.get("pattern", ""), "role": q.get("role", "extra"), "tag": "", "confirm": False,
+            "advice": ""}
 
 
 @router.get("/admin/rules", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
 def rules_page(request: Request, done: int | None = None,
                conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the Rules page; `done` is how many releases the last applied change moved."""
-    report = rules_report(game_releases(conn), request.app.state.rules)
-    return templates.TemplateResponse(request, "rules.html", report | {"done": done})
+    rules: Rules = request.app.state.rules
+    template = rule_set.load_template()
+    started = conn.execute("SELECT value FROM settings WHERE key = 'rules_template'").fetchone()
+    report = rules_report(game_releases(conn), rules)
+    return templates.TemplateResponse(request, "rules.html", report | {
+        "done": done, "form": _form_rule(request, rules), "tags": tag_rows(conn),
+        "suggestions": own_rules.suggestions(conn, rules), "rule_text": own_rules.rule_text,
+        "template_version": template.version, "started_from": started[0] if started else None})
 
 
 def _preview_error(request: Request, message: str) -> HTMLResponse:
@@ -193,13 +207,14 @@ async def preview_change(request: Request, conn: sqlite3.Connection = Depends(ge
         change = own_rules.parse_change(await form(request), rules)
     except ValueError as e:
         return _preview_error(request, str(e))
-    moves = own_rules.preview(conn, own_rules.changed(rules, change))
+    after = Rules(tuple(own_rules.changed(rules, change)), rules.layouts)
+    moves = own_rules.preview(conn, after)
     shown = [{"item": m["row"]["item"], "title": m["row"]["title"], "label": m["row"]["label"],
               "category": m["row"]["category"],
               "before": role_label(m["row"]["role"], m["row"]["tag"]), "after": role_label(m["after"].role, m["after"].tag),
               "origin": (m["row"]["origin"], m["after"].origin)} for m in moves[:SHOWN]]
     return templates.TemplateResponse(request, "rules_preview.html", {
-        "text": own_rules.describe(change, rules), "fields": change.fields(), "moves": shown, "total": len(moves)})
+        "text": own_rules.describe(change, rules), "fields": change.form(), "moves": shown, "total": len(moves)})
 
 
 @router.post("/admin/rules/apply", include_in_schema=False, dependencies=ADMIN)
@@ -215,10 +230,50 @@ async def apply_change(request: Request, conn: sqlite3.Connection = Depends(get_
         change = own_rules.parse_change(await form(request), rules)
     except ValueError as e:
         return _preview_error(request, str(e))
-    own_rules.apply_change(conn, change)
-    request.app.state.rules = own_rules.read_rules(conn, rules.layouts)
+    request.app.state.rules = own_rules.apply_change(conn, change, rules)
     moved = own_rules.reclassify(conn, request.app.state.rules)
-    return RedirectResponse(f"/admin/rules?done={moved}#yours", status_code=303)
+    _refresh_tags(conn)
+    return RedirectResponse(f"/admin/rules?done={moved}#rules", status_code=303)
+
+
+def _refresh_tags(conn: sqlite3.Connection) -> None:
+    """Load the tag names the pages and notifications use again."""
+    names = own_rules.tag_names(conn)
+    events.TAG_NAMES.clear()
+    events.TAG_NAMES.update(names)
+
+
+@router.post("/admin/rules/ignore", include_in_schema=False, dependencies=ADMIN)
+async def ignore_suggestion(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Ignore one of the template's suggestions (no release moves, so no preview)."""
+    from .review import form
+
+    own_rules.ignore(conn, (await form(request)).get("key", ""))
+    request.app.state.rules = own_rules.read_rules(conn, request.app.state.rules.layouts)
+    return RedirectResponse("/admin/rules#template", status_code=303)
+
+
+@router.post("/admin/rules/tag", include_in_schema=False, dependencies=ADMIN)
+async def name_tag(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Name a tag, a new one or one already known (no release moves, so no preview)."""
+    from .review import form
+
+    fields = await form(request)
+    try:
+        own_rules.set_tag(conn, fields.get("tag", "").strip().lower(), fields.get("label", ""))
+    except ValueError as e:
+        return _preview_error(request, str(e))
+    _refresh_tags(conn)
+    return RedirectResponse("/admin/rules#tags", status_code=303)
+
+
+@router.get("/admin/rules/export", include_in_schema=False, dependencies=ADMIN)
+def export_rules(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Download the rule list and the tag names as a TOML file, to import here later or in another HOARD."""
+    text = rule_set.dump(request.app.state.rules.rules, own_rules.tag_names(conn))
+    name = f"hoard-rules-{date.today().isoformat()}.toml"
+    return Response(text, media_type="application/toml; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 # --- Folder check ---------------------------------------------------------------------------------------------------
@@ -229,27 +284,29 @@ def _whole_folder(row: sqlite3.Row) -> bool:
     return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] == f"@{row['folder']}"
 
 
+def _origin_folder(folder: str, rules: Rules) -> bool:
+    """Say whether an @ folder holds the game itself (its rule says so, or no rule knows it)."""
+    hit = rules.first("at", folder)
+    return hit is None or hit.rule.role == "main"
+
+
 def check_game(title: str, rows: list[sqlite3.Row], layout: str, rules: Rules) -> list[Finding]:
-    """Judge one game folder from its releases, as the agent's --check judges the folders themselves.
+    """Judge one game folder from its releases.
 
     at-folders expects only @ folders; children expects Scene release folders, with @ folders (@Xtra) next to them.
-    A name one of the admin's rules decided is their choice: it is not judged (a misplaced folder still is).
     """
     found: list[Finding | None] = []
-    judged = [r for r in rows if own_id(r["rule"]) is None]
     ats = sorted({r["folder"] for r in rows if r["folder"] is not None}, key=str.casefold)
-    for folder in sorted({r["folder"] for r in judged if r["folder"] is not None}, key=str.casefold):
-        found.append(judge_at_name(f"{title}/@{folder}", folder, rules.kinds))
-    for r in judged:
+    found += [judge_at_name(f"{title}/@{folder}", folder, rules) for folder in ats]
+    for r in rows:
         folder = r["folder"]
         if folder in XTRA_NAMES:
-            found.append(judge_xtra_entry(f"{title}/@{folder}/{r['label']}", r["label"], rules.xtra))
-        elif folder is not None and rules.kinds.get(folder, "origin") == "origin" and not _whole_folder(r):
-            found.append(judge_entry(f"{title}/@{folder}/{r['label']}", r["label"], folder, title, rules.words))
+            found.append(judge_xtra_entry(f"{title}/@{folder}/{r['label']}", r["label"], rules))
+        elif folder is not None and _origin_folder(folder, rules) and not _whole_folder(r):
+            found.append(judge_entry(f"{title}/@{folder}/{r['label']}", r["label"], folder, title, rules))
     plain = [r for r in rows if r["folder"] is None]
     if layout == "children":
-        found += [judge_release(f"{title}/{r['label']}", r["label"], title, rules.words)[1]
-                  for r in plain if own_id(r["rule"]) is None]
+        found += [judge_release(f"{title}/{r['label']}", r["label"], title, rules) for r in plain]
     elif plain and not ats:
         found.append(Finding("no-at-folder", title, "no @ folder; it holds: "
                              + ", ".join(r["label"] for r in plain[:4])))
@@ -299,3 +356,4 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
 def folders_page(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the Folder check page."""
     return templates.TemplateResponse(request, "folders.html", folder_report(conn, request.app.state.rules))
+

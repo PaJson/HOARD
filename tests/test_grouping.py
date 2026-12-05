@@ -5,7 +5,6 @@ import zipfile
 import pytest
 from fastapi.testclient import TestClient
 
-from agents.folder_agent.check import check_library, check_spelling, run_check
 from agents.folder_agent.scanner import Library, scan_library
 from hoard import db
 from hoard.admin import create_source
@@ -205,23 +204,10 @@ def lib_with(tmp_path, name, *games):
     return Library(name, str(root))
 
 
-def test_check_reports_the_same_game_spelled_differently(tmp_path, capsys):
+def test_the_folder_check_reports_the_same_game_spelled_differently(tmp_path, folder_check):
     one = lib_with(tmp_path, "Games", "Zero Parades", "Same Name")
     two = lib_with(tmp_path, "Games (GOG)", "ZERO PARADES", "Same Name")
     three = lib_with(tmp_path, "Games (Scene)", "Zero  Parades")
-    found = check_spelling([check_library(one), check_library(two), check_library(three)])
-    assert len(found) == 1 and found[0].rule == "spelling"
-    assert "'ZERO PARADES' in Games (GOG)" in found[0].message and "'Zero Parades' in Games" in found[0].message
-    assert "'Zero  Parades' in Games (Scene)" in found[0].message and "Same Name" not in found[0].message
-
-    assert run_check([one, two, three]) is False
-    out = capsys.readouterr().out
-    assert "== Across the libraries ==" in out and "1 problems" in out
-    assert "Same game, different spelling in different libraries (1):" in out
-
-
-def test_check_is_quiet_when_the_spelling_is_the_same(tmp_path, capsys):
-    one = lib_with(tmp_path, "Games", "Same Name")
-    two = lib_with(tmp_path, "Games (GOG)", "Same Name")
-    assert run_check([one, two]) is True
-    assert "0 problems: all good" in capsys.readouterr().out
+    (found,) = folder_check(one, two, three)["spelling"].values()
+    assert "'ZERO PARADES' in Games (GOG)" in found.message and "'Zero Parades' in Games" in found.message
+    assert "'Zero  Parades' in Games (Scene)" in found.message and "Same Name" not in found.message

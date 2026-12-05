@@ -1,10 +1,10 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from hoard import db
+from hoard import db, events, own_rules
 from hoard.admin import create_source
 from hoard.main import create_app
-from modules.release_words import guess_kind, word_hits
+from hoard.rule_set import load_template
 
 P2P = "/srv/Games"
 SCENE = "/srv/Games (Scene)"
@@ -19,6 +19,12 @@ def item(title, *releases, category="games"):
     return {"key": f"folder:{title}", "category": category, "title": title, "releases": list(releases)}
 
 
+def change(env, **fields):
+    preview = env["client"].post("/admin/rules/preview", data=fields)
+    applied = env["client"].post("/admin/rules/apply", data=fields, follow_redirects=False)
+    return preview, applied
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     cfg = tmp_path / "folder-agent.toml"
@@ -26,13 +32,8 @@ def env(tmp_path, monkeypatch):
                    f'[[library]]\nname = "Games (Scene)"\npath = "{SCENE}"\nlayout = "children"\n', encoding="utf-8")
     monkeypatch.setenv("HOARD_RULES_CONFIG", str(cfg))
     path = str(tmp_path / "t.sqlite3")
-    db.init_db(path)
-    conn = db.connect(path)
-    with conn:
-        # One rule of the admin's own, stored before the server starts: @Tools holds tools.
-        conn.execute("INSERT INTO rules (position, scope, pattern, role, tag, created_at)"
-                     " VALUES (1, 'at', 'Tools', 'extra', 'tool', 'x')")
     app = create_app(path)
+    conn = db.connect(path)
     games = create_source(conn, "folder", "Games", root_path=P2P)
     scene = create_source(conn, "folder", "Games (Scene)", root_path=SCENE)
     client = TestClient(app)
@@ -53,8 +54,12 @@ def env(tmp_path, monkeypatch):
     put(scene,
         item("alpha", rel("Alpha.Update.v2-GRP", origin="Scene"), rel("Alpha.Addon-GRP", origin="Scene"),
              rel("Alpha.Update.Crack-GRP", origin="Scene"), rel("Alpha.Fix-GRP", origin="Scene"),
-             rel("Alpha-GRP", origin="Scene")))
-    yield {"client": client, "conn": conn}
+             rel("Alpha-GRP", origin="Scene"), rel("Alpha.Repack.v2-GRP", origin="Scene")),
+        *[item(g, rel(f"{g}.Repack-GRP", origin="Scene")) for g in ("Bravo", "Charlie")])
+    env = {"client": client, "conn": conn}
+    # One rule of the admin's own: @Tools holds tools.
+    change(env, action="add", scope="at", match="name", pattern="Tools", role="extra", tag="tool")
+    yield env
     conn.close()
 
 
@@ -62,96 +67,150 @@ def role_of(env, label):
     return env["conn"].execute("SELECT role, tag, origin, rule FROM releases WHERE label = ?", (label,)).fetchone()[:]
 
 
-def change(env, **fields):
-    preview = env["client"].post("/admin/rules/preview", data=fields)
-    applied = env["client"].post("/admin/rules/apply", data=fields, follow_redirects=False)
-    return preview, applied
+def rule_id(env, pattern):
+    return env["conn"].execute("SELECT id FROM rules WHERE pattern = ?", (pattern,)).fetchone()[0]
 
 
-def test_word_hits_lists_every_kind_and_guess_kind_takes_the_first():
-    assert word_hits("Game.Update.Crack-GRP") == {"update": ("update", True), "crack": ("crack", True)}
-    assert guess_kind("Game.Update.Crack-GRP").kind == "update"
-    assert word_hits("Game.Crack.Down.RIP-GRP") == {}
-    assert guess_kind("Game-SKIDROW").kind is None
-
-
-def test_rules_page_counts_matches_and_lists_what_nothing_matched(env):
+def test_rules_page_counts_matches_and_lists_what_to_look_at(env):
     page = env["client"].get("/admin/rules").text
-    # The admin's own rule with its match; a known @ name with its count; an unknown name with advice.
-    assert "<code>Tools</code></td><td>Extra: tool</td>" in page and "Alpha" in page
-    assert "<td>@P2P</td><td>Game</td>" in page and '<td class="num">3</td>' in page
-    assert "<td>@Patches</td><td>Extra: patch</td>" in page
-    assert "@Zzz" in page and "Rules page" in page
-    # @Xtra: Dox gives a tag, Silkroad stuff does not.
-    assert "Names in @Xtra that give no tag" in page and "Silkroad stuff" in page
-    # Words: addon is weak and listed to confirm, a conflict is listed; every built-in rule has a switch.
-    assert 'Weak guesses <span class="sum">2</span>' in page and "Alpha.Addon-GRP" in page
+    # Each scope's list; the admin's own rule says so; a known @ name with its count; an unknown one with advice.
+    assert "<code>Tools</code></td>" in page and "yours" in page
+    assert "<code>GOG | P2P | SCS" in page and '<td class="num">4</td>' in page
+    assert "@Zzz" in page and "add a rule for @Zzz" in page
+    assert "Names in @Xtra no rule knows" in page and "Silkroad stuff" in page
+    # Rules that ask to confirm, a conflict, and a word no rule knows (three games have Repack).
+    assert 'To confirm <span class="sum">2</span>' in page and "Alpha.Addon-GRP" in page and "Alpha.Fix-GRP" in page
     assert 'Conflicts <span class="sum">1</span>' in page and "Alpha.Update.Crack-GRP" in page
-    assert 'value="word:fix"' in page and 'value="at:Patches"' in page and 'value="at:Xtra"' not in page
-    assert 'href="/games/' in page
+    assert 'Words no rule knows <span class="sum">1</span>' in page and "<td>repack</td>" in page
+    assert "pattern=repack#add" in page and 'href="/games/' in page
+    # Nothing new in the template, every tag named.
+    assert "The template offers" not in page and "<td>art</td>" in page
 
 
-def test_adding_a_rule_is_previewed_then_applied_at_once(env):
-    fields = {"action": "add", "scope": "release", "pattern": "*.Addon-*", "role": "extra", "tag": "Expansion"}
+def test_a_new_rule_is_previewed_then_applied_first_in_its_list(env):
+    fields = {"action": "add", "scope": "release", "match": "name", "pattern": "*.Addon-*", "role": "extra",
+              "tag": "Expansion"}
     preview, applied = change(env, **fields)
-    assert preview.status_code == 200
+    assert preview.status_code == 200 and "Add a rule first in its list" in preview.text
     assert "1 release would move" in preview.text and "Alpha.Addon-GRP" in preview.text
     assert "<td>DLC</td>" in preview.text and "Extra: expansion" in preview.text
-    # Nothing changed until Apply; Apply stores it, reclassifies and says how many moved.
-    assert applied.status_code == 303 and applied.headers["location"] == "/admin/rules?done=1#yours"
+    assert applied.status_code == 303 and applied.headers["location"] == "/admin/rules?done=1#rules"
     role, tag, origin, rule = role_of(env, "Alpha.Addon-GRP")
-    assert (role, tag, origin) == ("extra", "expansion", "Scene") and rule.startswith("yours #2:")
+    assert (role, tag, origin, rule) == ("extra", "expansion", "Scene", f"#{rule_id(env, '*.Addon-*')} name")
     assert "Applied: 1 release moved." in env["client"].get("/admin/rules?done=1").text
-    # The new rule also decides the next snapshot (the app's rules were replaced).
-    assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 2
+    # Put last, the same rule moves nothing: the template's word rule decides first.
+    preview, _ = change(env, **fields | {"pattern": "*.Fix-*", "place": "last"})
+    assert "No release would move" in preview.text
 
 
 def test_a_preview_changes_nothing(env):
-    env["client"].post("/admin/rules/preview", data={"action": "off", "key": "word:update"})
+    before = env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0]
+    env["client"].post("/admin/rules/preview", data={"action": "delete", "id": str(rule_id(env, "update"))})
     assert role_of(env, "Alpha.Update.v2-GRP")[0] == "update"
-    assert env["conn"].execute("SELECT COUNT(*) FROM rules_off").fetchone()[0] == 0
+    assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == before
 
 
-def test_switching_a_default_off_and_on(env):
-    preview, _ = change(env, action="off", key="at:Patches")
-    assert "Switch off the built-in rule for the @ name @Patches." in preview.text
+def test_switching_a_rule_off_and_on(env):
+    patches = rule_id(env, "Patch|Patches")
+    preview, _ = change(env, action="off", id=str(patches))
+    assert f"Switch off rule #{patches}" in preview.text
     # The release falls back to the game itself, and as such its @ folder is its origin.
-    assert role_of(env, "p1") == ("main", None, "Patches", "@Patches (unknown)")
-    page = env["client"].get("/admin/rules").text
-    assert "Switch on" in page and "@Patches" in page
-    change(env, action="on", key="at:Patches")
-    assert role_of(env, "p1") == ("extra", "patch", None, "@Patches")
+    assert role_of(env, "p1") == ("main", None, "Patches", "no rule @Patches")
+    assert "Switch on" in env["client"].get("/admin/rules").text
+    change(env, action="on", id=str(patches))
+    assert role_of(env, "p1") == ("extra", "patch", None, f"#{patches} @Patches")
 
 
-def test_an_own_at_rule_restores_the_agent_s_origin_when_it_stops_being_the_game(env):
-    # @Zzz is unknown: the game itself, origin Zzz. A rule makes it an update, which keeps the agent's origin.
+def test_an_at_rule_restores_the_agent_s_origin_when_it_stops_being_the_game(env):
     assert role_of(env, "b")[:3] == ("main", None, "Zzz")
-    change(env, action="add", scope="at", pattern="zz?", role="update", tag="")
+    change(env, action="add", scope="at", match="name", pattern="zz?|Zz?", role="update")
     assert role_of(env, "b")[:3] == ("update", None, None)
 
 
-def test_rules_can_be_moved_and_deleted(env):
-    change(env, action="add", scope="release", pattern="*Unlocker*", role="dlc", tag="")
-    change(env, action="add", scope="release", pattern="*", role="extra", tag="")
-    order = [r[0] for r in env["conn"].execute("SELECT pattern FROM rules ORDER BY position")]
-    assert order == ["Tools", "*Unlocker*", "*"]
-    star = env["conn"].execute("SELECT id FROM rules WHERE pattern = '*'").fetchone()[0]
-    change(env, action="up", id=str(star))
-    order = [r[0] for r in env["conn"].execute("SELECT pattern FROM rules ORDER BY position")]
-    assert order == ["Tools", "*", "*Unlocker*"]
-    assert role_of(env, "Alpha-GRP")[0] == "extra"
-    change(env, action="delete", id=str(star))
-    assert role_of(env, "Alpha-GRP")[:2] == ("main", None)
+def test_rules_can_be_edited_moved_and_deleted(env):
+    update, fix = rule_id(env, "update"), rule_id(env, "fix")
+    # Fix before Update: Alpha.Fix stays a patch, and nothing reads as an update any more except by its own rule.
+    change(env, action="move", id=str(fix), to="1")
+    order = [r[0] for r in env["conn"].execute("SELECT pattern FROM rules WHERE scope = 'release' ORDER BY position")]
+    assert order[:2] == ["fix", "update"]
+    change(env, action="edit", id=str(update), scope="release", match="word", pattern="update|upd", role="dlc")
+    assert role_of(env, "Alpha.Update.v2-GRP")[0] == "dlc"
+    row = env["conn"].execute("SELECT pattern, template_key FROM rules WHERE id = ?", (update,)).fetchone()
+    assert row[:] == ("update|upd", "release:word:update")  # an edited template rule stays tied to it
+    change(env, action="delete", id=str(update))
+    assert role_of(env, "Alpha.Update.v2-GRP")[:2] == ("main", None)
+    assert role_of(env, "Alpha.Update.Crack-GRP")[:2] == ("extra", "crack")
 
 
-def test_a_bad_change_is_refused_with_a_reason(env):
-    for fields, reason in [({"action": "add", "scope": "release", "pattern": "", "role": "extra"}, "pattern"),
-                           ({"action": "add", "scope": "release", "pattern": "x", "role": "dlc", "tag": "t"}, "tag"),
-                           ({"action": "off", "key": "word:nonsense"}, "no such built-in rule"),
-                           ({"action": "delete", "id": "99"}, "no longer exists")]:
-        preview, applied = change(env, **fields)
-        assert preview.status_code == applied.status_code == 400 and reason in preview.text
-    assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 1
+@pytest.mark.parametrize("fields,reason", [
+    ({"action": "add", "scope": "release", "pattern": "", "role": "extra"}, "pattern"),
+    ({"action": "add", "scope": "release", "pattern": "x", "role": "dlc", "tag": "t"}, "tag"),
+    ({"action": "off", "id": "999"}, "no longer exists"),
+    ({"action": "take", "key": "nope"}, "no such rule"),
+    ({"action": "import", "text": "[[rule]]\nscope = 1\n"}, "Rule 1"),
+    ({"action": "explode"}, "Unknown change"),
+])
+def test_a_bad_change_is_refused_with_a_reason(env, fields, reason):
+    before = env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0]
+    preview, applied = change(env, **fields)
+    assert preview.status_code == applied.status_code == 400 and reason in preview.text
+    assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == before
+
+
+def test_export_import_reset_and_empty(env):
+    exported = env["client"].get("/admin/rules/export")
+    assert exported.status_code == 200 and "attachment" in exported.headers["content-disposition"]
+    assert 'pattern = "Tools"' in exported.text and "[tags]" in exported.text
+    # Empty: everything is the game itself (an entry of @Xtra an extra); the import brings it all back.
+    change(env, action="empty")
+    assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 0
+    assert role_of(env, "Alpha.Update.v2-GRP")[:2] == ("main", None) and role_of(env, "Dox")[:2] == ("extra", None)
+    preview, _ = change(env, action="import", text=exported.text)
+    assert "Replace every rule with the" in preview.text and '<textarea name="text" hidden>' in preview.text
+    assert role_of(env, "t")[:2] == ("extra", "tool") and role_of(env, "Dox")[:2] == ("extra", "doc")
+    # Reset: the template's rules, without the admin's own.
+    change(env, action="reset")
+    assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == len(load_template().rules)
+    assert role_of(env, "t")[:3] == ("main", None, "Tools")
+
+
+def test_the_template_s_new_changed_and_gone_rules_are_offered(env):
+    conn = env["conn"]
+    with conn:
+        # As if this HOARD's template were newer: a rule the admin never saw, one changed since, one dropped.
+        conn.execute("DELETE FROM rules WHERE template_key = 'release:word:trainer'")
+        conn.execute("DELETE FROM template_seen WHERE key = 'release:word:trainer'")
+        conn.execute("UPDATE rules SET role = 'main' WHERE template_key = 'release:word:addon'")
+        conn.execute("UPDATE template_seen SET content = 'older' WHERE key = 'release:word:addon'")
+        conn.execute("UPDATE rules SET template_key = 'release:word:old' WHERE template_key = 'release:word:cover'")
+        conn.execute("INSERT INTO template_seen (key, content) VALUES ('release:word:old', 'x')")
+    app = env["client"].app
+    app.state.rules = own_rules.read_rules(conn, app.state.rules.layouts)
+    own_rules.reclassify(conn, app.state.rules)
+    assert role_of(env, "Alpha.Addon-GRP")[0] == "main"
+    page = env["client"].get("/admin/rules").text
+    assert "The template offers 3 changes" in page
+    assert "New" in page and "Changed" in page and "No longer in the template" in page
+
+    preview, _ = change(env, action="take", key="release:word:addon")
+    assert "Take the template&#39;s rule" in preview.text and "Alpha.Addon-GRP" in preview.text
+    assert role_of(env, "Alpha.Addon-GRP")[0] == "dlc"
+    change(env, action="take", key="release:word:trainer")
+    order = [r[0] for r in conn.execute("SELECT template_key FROM rules WHERE scope = 'release' ORDER BY position")]
+    assert order.index("release:word:trainer") == order.index("release:word:addon") + 1
+    env["client"].post("/admin/rules/ignore", data={"key": "release:word:old"})
+    assert conn.execute("SELECT template_key FROM rules WHERE pattern = 'cover'").fetchone()[0] is None
+    assert "The template offers" not in env["client"].get("/admin/rules").text
+
+
+def test_tags_are_named_on_the_rules_page_and_shown_with_the_releases(env):
+    r = env["client"].post("/admin/rules/tag", data={"tag": "tool", "label": "Handy tool"}, follow_redirects=False)
+    assert r.status_code == 303 and events.TAG_NAMES["tool"] == "Handy tool"
+    alpha = env["conn"].execute("SELECT id FROM items WHERE title = 'Alpha'").fetchone()[0]
+    assert "Handy tool" in env["client"].get(f"/games/{alpha}").text
+    env["client"].post("/admin/rules/tag", data={"tag": "server", "label": "Server files"})
+    assert "Server files" in env["client"].get("/admin/rules").text
+    assert env["client"].post("/admin/rules/tag", data={"tag": "Bad Tag", "label": "x"}).status_code == 400
 
 
 def test_folder_check_page_judges_each_place_by_its_layout(env):
@@ -165,19 +224,20 @@ def test_folder_check_page_judges_each_place_by_its_layout(env):
     assert "Gamma" in page and "no @ folder; it holds: Gamma.Setup" in page
     assert "Alpha/@Xtra/Silkroad stuff" in page
     assert "Empty Game" in page and "Alpha/readme.txt" in page
-    # A name the admin's own rule decided is their choice; the whole @GOG folder is not judged as an entry.
+    # A name the admin's rule decided has no advice; the whole @GOG folder is not judged as an entry.
     assert "Alpha/@Tools" not in page
     assert "Beta/@GOG/Beta" not in page
-    # Games (Scene) (children): Scene releases are fine there; the weak word is a hint.
+    # Games (Scene) (children): Scene releases are fine there; a word that asks to confirm is a hint.
     assert "alpha/Alpha.Addon-GRP" in page and "Alpha/Alpha.Update.v2-GRP" not in page
     # Across the libraries: alpha and Alpha.
     assert "Same game, different spelling" in page and "&#39;Alpha&#39; in Games" in page
 
 
 def test_rules_pages_are_for_the_admin_only(env, visitor):
-    for url in ("/admin/rules", "/admin/folders"):
+    for url in ("/admin/rules", "/admin/folders", "/admin/rules/export"):
         r = env["client"].get(url, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"].startswith("/login")
-    for url in ("/admin/rules/preview", "/admin/rules/apply"):
-        assert env["client"].post(url, data={"action": "off", "key": "word:fix"}).status_code == 403
-    assert env["conn"].execute("SELECT COUNT(*) FROM rules_off").fetchone()[0] == 0
+    before = env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0]
+    for url in ("/admin/rules/preview", "/admin/rules/apply", "/admin/rules/ignore", "/admin/rules/tag"):
+        assert env["client"].post(url, data={"action": "empty", "tag": "x", "label": "y"}).status_code == 403
+    assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == before

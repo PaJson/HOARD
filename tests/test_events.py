@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -7,6 +8,7 @@ from hoard import db, events
 from hoard.admin import create_client, create_source
 from hoard.classify import Rules
 from hoard.main import create_app
+from hoard.rule_set import template_rules
 from hoard.schemas import SnapshotIn
 from hoard.snapshot import apply_snapshot
 
@@ -82,10 +84,10 @@ def test_a_changed_rule_is_no_news(env):
     first = {"label": "Game.Fix-GRP", "delivery": "files", "origin": "Scene"}
     apply_snapshot(conn, sid, snap({"key": "a", "category": "games", "title": "A", "releases": [first]}))
     # The same release, now read differently (the word switched off): the same folder, origin and label.
-    rules = Rules(off=frozenset({"word:fix"}))
+    rules = Rules(tuple(replace(r, enabled=False) if r.pattern == "fix" else r for r in template_rules()))
     apply_snapshot(conn, sid, snap({"key": "a", "category": "games", "title": "A", "releases": [first]}), rules=rules)
     assert all_events(conn) == []
-    assert conn.execute("SELECT role, rule FROM releases").fetchone()[:] == ("main", "no word")
+    assert conn.execute("SELECT role, rule FROM releases").fetchone()[:] == ("main", "no rule")
 
 
 def test_a_new_release_event_carries_its_tag(env):

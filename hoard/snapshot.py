@@ -7,6 +7,7 @@ from typing import Any
 from . import events
 from .classify import Rules, classify
 from .db import utcnow_iso
+from .rule_set import template_rules
 from .schemas import ItemIn, SnapshotIn, SnapshotResult
 
 MISSING_GRACE = timedelta(days=30)
@@ -64,7 +65,8 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
     so are new items of a category the source never had (a movies library added to the folder agent).
     """
     now = now or datetime.now(UTC)
-    rules = rules or Rules()
+    # Without rules (a test or a tool) the template's apply, as in a new database.
+    rules = rules or Rules(template_rules())
     stamp = utcnow_iso(now)
     added = updated = 0
 
@@ -119,9 +121,11 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                 updated += 1
             conn.executemany(
                 "INSERT INTO releases (item_id, label, delivery, role, tag, origin, sent_origin, folder, decided_by, rule,"
-                " location, size_bytes, file_count, created_at, modified_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " rule_id, location, size_bytes, file_count, created_at, modified_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [
                     (item_id, r.label, r.delivery, d.role, d.tag, d.origin, r.origin, r.folder, d.decided_by, d.rule,
+                     d.rule_id,
                      json.dumps(r.location) if r.location is not None else None,
                      r.size_bytes, r.file_count, _iso(r.created_at), _iso(r.modified_at))
                     for r, d in zip(item.releases, decided, strict=True)

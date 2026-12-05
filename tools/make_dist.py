@@ -18,7 +18,7 @@ from modules.app_info import __version__
 FILES = [
     "hoard", "agents", "modules", "tools", "samples", "config",
     "requirements.txt", ".env.example", "README.md", "LICENSE",
-    "Dockerfile", "compose.yaml", "update.sh", "check-folders.sh", ".dockerignore", "deploy",
+    "Dockerfile", "compose.yaml", "update.sh", ".dockerignore", "deploy",
 ]
 
 USAGE = """
