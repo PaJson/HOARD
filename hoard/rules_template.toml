@@ -6,7 +6,7 @@
 #
 # A rule looks at one name of a release:
 #   scope "at"      the name of the @ folder it sits in (without the @). Case matters.
-#   scope "xtra"    its own name inside @Xtra. Any case; runs of spaces count as one.
+#   scope "xtra"    its own name inside an extras folder (@Xtra). Any case; runs of spaces count as one.
 #   scope "release" the name of a release folder without @ (a Scene release). Any case.
 # match "name" compares the whole name, match "word" each word of a release name (split at . _ - and spaces; the
 # game's own title words and "Incl.DLC" left out). A pattern may list alternatives with | and use * ? [abc].
@@ -18,9 +18,24 @@
 # key ties a rule to its copy in a database made from an earlier version; it is only needed once the first
 # alternative changed (by default it is scope:match:first alternative).
 
-version = 2
+version = 3
 
 # --- @ folders (scope at) ---------------------------------------------------------------------------------------
+# entries = true makes an extras folder: each entry in it is one release, read by its own name (the rules for names
+# in an extras folder below give its tag).
+
+[[rule]]
+scope = "at"
+pattern = "Xtra"
+role = "extra"
+entries = true
+
+[[rule]]
+scope = "at"
+pattern = "Xtras|Extra|Extras"
+role = "extra"
+entries = true
+advice = "rename it to @Xtra"
 
 [[rule]]
 scope = "at"
@@ -97,7 +112,7 @@ role = "extra"
 tag = "installer"
 advice = "move it to @Xtra/{name}"
 
-# --- names in @Xtra (scope xtra) --------------------------------------------------------------------------------
+# --- names in an extras folder (scope xtra) ---------------------------------------------------------------------
 
 [[rule]]
 scope = "xtra"

@@ -104,11 +104,15 @@ def test_the_first_enabled_rule_that_matches_decides():
                    Rule(4, "at", "Tools", "main"),
                    Rule(5, "xtra", "Silkroad*", "extra", "server"),
                    Rule(6, "release", "trainer", "dlc", "ignored", match="word"),
-                   Rule(7, "release", "update", "update", match="word", enabled=False)))
+                   Rule(7, "release", "update", "update", match="word", enabled=False),
+                   Rule(8, "at", "Bonus", "extra", entries=True)))
     assert decide(rules, label="SimCity.DLC.Unlocker-RazorDOX")[:2] == ("extra", "crack")
     assert decide(rules, label="Game.Unlocker-GRP") == ("dlc", None, None, "rule", "#2 word unlocker", 2)
     assert decide(rules, folder="Tools")[:3] == ("update", None, None)
-    assert decide(rules, folder="Xtra", label="Silkroad packs.pdf")[:2] == ("extra", "server")
+    # The extras folder is whatever @ folder a rule marks with entries; no folder name is fixed in the code.
+    assert decide(rules, folder="Bonus", label="Silkroad packs.pdf")[:2] == ("extra", "server")
+    assert decide(rules, folder="Bonus", label="Zork") == ("extra", None, None, "rule", "no rule @Bonus/Zork", None)
+    assert decide(rules, folder="Xtra", label="Silkroad packs.pdf")[:2] == ("main", None)
     # Only an extra carries a tag; a switched-off rule counts for nothing; scopes are apart.
     assert decide(rules, label="Game.Trainer-GRP")[:2] == ("dlc", None)
     assert decide(rules, label="Game.Update-GRP")[0] == "main"
@@ -143,7 +147,7 @@ def test_a_new_database_starts_from_the_template_and_keeps_the_admin_s_list(tmp_
         # The admin's changes survive a restart: the template is copied once.
         with conn:
             conn.execute("DELETE FROM rules WHERE scope = 'release'")
-            conn.execute("UPDATE rules SET pattern = 'Zzz', role = 'update' WHERE position = 1")
+            conn.execute("UPDATE rules SET pattern = 'Zzz', role = 'update', entries = 0 WHERE position = 1")
             conn.execute("UPDATE tags SET label = 'Art' WHERE tag = 'art'")
         client = TestClient(create_app(path))
         assert conn.execute("SELECT COUNT(*) FROM rules WHERE scope = 'release'").fetchone()[0] == 0

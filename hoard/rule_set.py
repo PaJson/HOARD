@@ -62,11 +62,14 @@ def make_rule(data: dict[str, Any], rule_id: int = 0) -> Rule:
         raise ValueError("A tag is only for an extra: a short word of letters, digits and hyphens (trainer).")
     if advice is not None and len(advice) > MAX_TEXT:
         raise ValueError(f"The advice must be at most {MAX_TEXT} characters.")
-    flags = {k: data.get(k, default) for k, default in (("confirm", False), ("enabled", True))}
+    flags = {k: data.get(k, default) for k, default in (("confirm", False), ("enabled", True), ("entries", False))}
     if not all(isinstance(v, bool) for v in flags.values()):
-        raise ValueError("confirm and enabled must be true or false")
+        raise ValueError("confirm, enabled and entries must be true or false")
+    if flags["entries"] and scope != "at":
+        raise ValueError("only a rule for @ folder names can read the folder's entries by name")
     key = _text(data, "key") or None
-    return Rule(rule_id, scope, pattern, role, tag, match, flags["confirm"], advice, flags["enabled"], key)
+    return Rule(rule_id, scope, pattern, role, tag, match, flags["confirm"], advice, flags["enabled"], key,
+                flags["entries"])
 
 
 def template_key(rule: Rule) -> str:
@@ -81,7 +84,7 @@ def template_key(rule: Rule) -> str:
 def content(rule: Rule) -> str:
     """Return what a rule does as text, to tell whether a template rule changed (its switch left out)."""
     return json.dumps([rule.scope, rule.match, rule.pattern, rule.role, rule.outcome()[1], rule.confirm,
-                       rule.advice])
+                       rule.advice, rule.entries])
 
 
 def parse(text: str) -> RuleSet:
@@ -148,6 +151,8 @@ def dump(rules: tuple[Rule, ...] | list[Rule], tags: dict[str, str]) -> str:
             lines.append(f"tag = {toml_string(r.tag)}")
         if r.confirm:
             lines.append("confirm = true")
+        if r.entries:
+            lines.append("entries = true")
         if r.advice:
             lines.append(f"advice = {toml_string(r.advice)}")
         if not r.enabled:

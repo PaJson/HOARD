@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import events, own_rules, rule_set
 from .admin_auth import ADMIN
-from .classify import MATCHES, ROLES, SCOPES, XTRA_NAMES, Rules, release_words, tokens_of
+from .classify import MATCHES, ROLES, SCOPES, Rules, release_words, scope_of, tokens_of
 from .deps import get_conn
 from .folder_check import (
     RULE_TITLES,
@@ -43,7 +43,7 @@ WORDS = 40
 # What a role is called on the game page (its section).
 ROLE_LABEL = {"main": "Game", "dlc": "DLC", "update": "Update", "extra": "Extra"}
 # The heading of each scope's list on the Rules page.
-SECTION_TITLES = {"at": "@ folder names", "xtra": "Names in @Xtra", "release": "Release names (without @)"}
+SECTION_TITLES = {"at": "@ folder names", "xtra": "Names in an extras folder", "release": "Release names (without @)"}
 # What the agent's notes say when they carry no message of their own.
 NOTE_TEXT = {"empty": "empty folder (no files inside)", "loose-file": "a file where only folders are expected (not scanned)"}
 
@@ -75,13 +75,6 @@ def game_releases(conn: sqlite3.Connection) -> list[sqlite3.Row]:
         " FROM releases r JOIN items i ON i.id = r.item_id"
         " WHERE i.missing_since IS NULL AND i.category = 'games' AND r.decided_by = 'rule'"
         " ORDER BY i.title COLLATE NOCASE, r.label COLLATE NOCASE").fetchall()
-
-
-def scope_name(folder: str | None, label: str) -> tuple[str, str]:
-    """Return what the rules look at for a stored release: (scope, name), as classify.scope_of does."""
-    if folder is None:
-        return "release", label
-    return ("xtra", label) if folder in XTRA_NAMES else ("at", folder)
 
 
 def unknown_words(rows: Iterable[sqlite3.Row], rules: Rules) -> list[dict[str, Any]]:
@@ -116,7 +109,7 @@ def rules_report(rows: list[sqlite3.Row], rules: Rules) -> dict[str, Any]:
     conflicts: list[dict[str, Any]] = []
     looked: set[tuple[str, str, str]] = set()
     for row in rows:
-        scope, name = scope_name(row["folder"], row["label"])
+        scope, name = scope_of(row["folder"], row["label"], rules)
         rule = rules.by_id.get(row["rule_id"] or 0)
         if rule is None:
             if scope == "release":
@@ -171,10 +164,10 @@ def _form_rule(request: Request, rules: Rules) -> dict[str, Any]:
     edit = rules.by_id.get(int(q["edit"])) if q.get("edit", "").isdigit() else None
     if edit is not None:
         return {"id": edit.id, "scope": edit.scope, "match": edit.match, "pattern": edit.pattern, "role": edit.role,
-                "tag": edit.tag or "", "confirm": edit.confirm, "advice": edit.advice or ""}
+                "tag": edit.tag or "", "confirm": edit.confirm, "advice": edit.advice or "", "entries": edit.entries}
     return {"id": 0, "scope": q.get("scope", "release"), "match": q.get("match", "word"),
             "pattern": q.get("pattern", ""), "role": q.get("role", "extra"), "tag": "", "confirm": False,
-            "advice": ""}
+            "advice": "", "entries": False}
 
 
 @router.get("/admin/rules", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
@@ -293,14 +286,14 @@ def _origin_folder(folder: str, rules: Rules) -> bool:
 def check_game(title: str, rows: list[sqlite3.Row], layout: str, rules: Rules) -> list[Finding]:
     """Judge one game folder from its releases.
 
-    at-folders expects only @ folders; children expects Scene release folders, with @ folders (@Xtra) next to them.
+    at-folders expects only @ folders; children expects Scene release folders, with @ folders next to them.
     """
     found: list[Finding | None] = []
     ats = sorted({r["folder"] for r in rows if r["folder"] is not None}, key=str.casefold)
     found += [judge_at_name(f"{title}/@{folder}", folder, rules) for folder in ats]
     for r in rows:
         folder = r["folder"]
-        if folder in XTRA_NAMES:
+        if scope_of(folder, r["label"], rules)[0] == "xtra":
             found.append(judge_xtra_entry(f"{title}/@{folder}/{r['label']}", r["label"], rules))
         elif folder is not None and _origin_folder(folder, rules) and not _whole_folder(r):
             found.append(judge_entry(f"{title}/@{folder}/{r['label']}", r["label"], folder, title, rules))

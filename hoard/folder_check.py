@@ -1,8 +1,8 @@
 """Judge folder names with the rule list: what is misplaced, misspelled or unsure, and what to do about it.
 
 Each function looks at names the folder agents reported and returns a Finding, or None when the name is fine. The
-rules say whether a name is known, what to advise (a rule's `advice`, `confirm`) and where a misplaced folder belongs:
-in the folder spelled by the first alternative of the rule that reads its name (@Xtra/Patches, @Update).
+rules say whether a name is known, what to advise and where a misplaced folder belongs (the first alternative of the
+rule that reads its name: @Xtra/Patches, @Update). No folder name is fixed here, not even the extras folder's.
 """
 import difflib
 import re
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from modules.titles import group_key
 
-from .classify import XTRA_NAMES, Rule, Rules, split_group
+from .classify import Rule, Rules, split_group
 
 RULE_TITLES = {
     "unknown-folder": "@ folder that no rule knows (read as the game itself)",
@@ -48,11 +48,9 @@ def _named(rule: Rule, name: str) -> bool:
 def kind_of(name: str, rules: Rules) -> tuple[str, str | None] | None:
     """Say what a folder named like this holds, by the rules: (role, tag), or None when it is the game itself.
 
-    The first rule for names in @Xtra that reads the name gives its tag; else the first @ folder rule (an @Update
-    folder misplaced as Updates). The extras folder itself, with or without @, is an extra.
+    The first rule for names in an extras folder that reads the name gives its tag; else the first @ folder rule (an
+    @Update folder misplaced as Updates, an extras folder without its @).
     """
-    if squash(name) in {squash(n) for n in (*XTRA_NAMES, "Extra", "Extras")}:
-        return "extra", None
     for scope in ("xtra", "at"):
         rule = next((r for r in rules.by_scope[scope] if _named(r, name)), None)
         if rule is not None:
@@ -61,18 +59,17 @@ def kind_of(name: str, rules: Rules) -> tuple[str, str | None] | None:
 
 
 def folder_for(role: str, tag: str | None, rules: Rules) -> str:
-    """Return the @ folder for a role and tag as the rules spell it: @Xtra/<Name> for extras, else @Update or @DLC.
+    """Return the @ folder for a role and tag as the rules spell it: <extras folder>/<Name> for a tagged extra.
 
-    The name is the first alternative of the first rule that gives this outcome (an @ folder rule without advice,
-    so never a spelling a rule asks to change); without one, the tag or role with a capital.
+    The name is the first alternative of the first rule that gives this outcome, never one with advice (a spelling
+    a rule asks to change); an extra without a tag goes in the extras folder. Without a rule: the tag or role.
     """
-    if role == "extra" and tag is None:
-        return XTRA_NAMES[0]
-    scope = "xtra" if role == "extra" else "at"
-    named = next((r.plain[0] for r in rules.by_scope[scope]
-                  if r.outcome() == (role, tag) and r.plain and not r.advice), None)
+    tagged = role == "extra" and tag is not None
+    named = next((r.plain[0] for r in rules.by_scope["xtra" if tagged else "at"]
+                  if r.outcome() == (role, tag) and r.plain and not r.advice
+                  and (tagged or role != "extra" or r.entries)), None)
     name = named or (tag or role).capitalize()
-    return f"{XTRA_NAMES[0]}/{name}" if role == "extra" else name
+    return f"{folder_for('extra', None, rules)}/{name}" if tagged else name
 
 
 def becomes(role: str, tag: str | None) -> str:
@@ -104,10 +101,6 @@ def _advice(path: str, name: str, advice: str | None) -> Finding | None:
 
 def judge_at_name(path: str, name: str, rules: Rules) -> Finding | None:
     """Judge an @ folder's name (without the @): no rule knows it, or the rule that decides it has advice."""
-    if name == "Xtras":
-        return Finding("advice", path, "rename it to @Xtra")
-    if name == "Xtra":
-        return None
     hit = rules.first("at", name)
     if hit is None:
         return Finding("unknown-folder", path, suggest_name(name, rules))
@@ -115,7 +108,7 @@ def judge_at_name(path: str, name: str, rules: Rules) -> Finding | None:
 
 
 def judge_xtra_entry(path: str, name: str, rules: Rules) -> Finding | None:
-    """Judge an entry of @Xtra: a rule should know its name, as that gives the tag."""
+    """Judge an entry of an extras folder: a rule should know its name, as that gives the tag."""
     hit = rules.first("xtra", name)
     if hit is None:
         return Finding("unknown-xtra", path, "no tag: put it in a folder named for what it is (Dox, Maps, Patches, "

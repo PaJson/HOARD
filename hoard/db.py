@@ -143,7 +143,8 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 
 -- The rules (Rules page): one list, tried in `position` order; the first enabled rule that matches decides. A new
--- database starts from hoard/rules_template.toml. scope: at (an @ folder's name), xtra (a name in @Xtra) or release
+-- database starts from hoard/rules_template.toml. scope: at (an @ folder's name), xtra (a name in an extras folder,
+-- an @ folder whose rule has entries = 1: each entry is read by its own name, @Xtra in the template) or release
 -- (a release name without @); match: name (the whole name) or word (a word of a release name); pattern: globs
 -- split by |. confirm: list its decisions to confirm; advice: what the Folder check says about a folder it decided.
 -- template_key: the template rule it came from (a newer template offers its changes), NULL for the admin's own.
@@ -159,6 +160,7 @@ CREATE TABLE IF NOT EXISTS rules (
     advice       TEXT,
     enabled      INTEGER NOT NULL DEFAULT 1,
     template_key TEXT,
+    entries      INTEGER NOT NULL DEFAULT 0,
     created_at   TEXT NOT NULL
 );
 

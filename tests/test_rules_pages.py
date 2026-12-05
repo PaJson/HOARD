@@ -79,7 +79,7 @@ def test_rules_page_counts_matches_and_lists_what_to_look_at(env):
     assert "<code>Tools</code></td>" in page and "yours" in page
     assert "<code>GOG | P2P | SCS" in page and '<td class="num">4</td>' in page
     assert "@Zzz" in page and "add a rule for @Zzz" in page
-    assert "Names in @Xtra no rule knows" in page and "Silkroad stuff" in page
+    assert "Names in an extras folder no rule knows" in page and "Silkroad stuff" in page
     # Rules that ask to confirm, a conflict, and a word no rule knows (three games have Repack).
     assert 'To confirm <span class="sum">2</span>' in page and "Alpha.Addon-GRP" in page and "Alpha.Fix-GRP" in page
     assert 'Conflicts <span class="sum">1</span>' in page and "Alpha.Update.Crack-GRP" in page
@@ -163,10 +163,11 @@ def test_export_import_reset_and_empty(env):
     exported = env["client"].get("/admin/rules/export")
     assert exported.status_code == 200 and "attachment" in exported.headers["content-disposition"]
     assert 'pattern = "Tools"' in exported.text and "[tags]" in exported.text
-    # Empty: everything is the game itself (an entry of @Xtra an extra); the import brings it all back.
+    # Empty: everything is the game itself, even @Xtra's entries (no rule makes it an extras folder); the import
+    # brings it all back.
     change(env, action="empty")
     assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 0
-    assert role_of(env, "Alpha.Update.v2-GRP")[:2] == ("main", None) and role_of(env, "Dox")[:2] == ("extra", None)
+    assert role_of(env, "Alpha.Update.v2-GRP")[:2] == ("main", None) and role_of(env, "Dox")[:3] == ("main", None, "Xtra")
     preview, _ = change(env, action="import", text=exported.text)
     assert "Replace every rule with the" in preview.text and '<textarea name="text" hidden>' in preview.text
     assert role_of(env, "t")[:2] == ("extra", "tool") and role_of(env, "Dox")[:2] == ("extra", "doc")
