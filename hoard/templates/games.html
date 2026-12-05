@@ -99,7 +99,7 @@
       {% endif %}
     </div>
     <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
-    <div class="pmeta">{{ it.release_count }} download{{ '' if it.release_count == 1 else 's' }}{% if sort == 'size' and it.total_size is not none %} &middot; {{ it.total_size|filesize }}{% elif sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif sort == 'year' %} &middot; {{ it.year or 'year unknown' }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
+    <div class="pmeta"><span>{{ it.release_count }} download{{ '' if it.release_count == 1 else 's' }}</span>{% if sort == 'size' and it.total_size is not none %}<span>{{ it.total_size|filesize }}</span>{% elif sort == 'updated' and it.updated_day %}<span>updated {{ it.updated_day }}</span>{% elif sort == 'year' %}<span>{{ it.year or 'year unknown' }}</span>{% elif it.day %}<span>added {{ it.day }}</span>{% endif %}</div>
     <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>
     <span class="num c-dl">{{ it.release_count }}</span>
     <span class="num c-size">{{ it.total_size|filesize }}</span>

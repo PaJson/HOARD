@@ -215,6 +215,9 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 }
 .ptitle { margin-top: 6px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .pmeta { color: var(--muted); font-size: 12px; }
+/* Each piece ("2 downloads", "added 2026-03-20") stays whole: side by side when they fit, else one under the other. */
+.games.grid .pmeta { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.pmeta > span { white-space: nowrap; }
 .lbadges { display: flex; flex-wrap: wrap; gap: 4px; }
 .ltag { margin-left: 6px; }
 /* An extra's kind (Patch, Crack...) in front of its name on the item page. */
