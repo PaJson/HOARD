@@ -1,7 +1,9 @@
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
-from hoard import db, events, own_rules
+from hoard import db, events, own_rules, rule_set
 from hoard.admin import create_source
 from hoard.main import create_app
 from hoard.rule_set import load_template
@@ -77,7 +79,7 @@ def test_rules_page_counts_matches_and_lists_what_to_look_at(env):
     assert "<code>Tools</code></td>" in page and "yours" in page
     assert "<code>GOG | P2P | SCS" in page and '<td class="num">4</td>' in page
     assert "@Zzz" in page and "add a rule for @Zzz" in page
-    assert "Names in @Xtra no rule knows" in page and "Silkroad stuff" in page
+    assert "Names in an extras folder no rule knows" in page and "Silkroad stuff" in page
     # Rules that ask to confirm, a conflict, and a word no rule knows (three games have Repack).
     assert 'To confirm <span class="sum">2</span>' in page and "Alpha.Addon-GRP" in page and "Alpha.Fix-GRP" in page
     assert 'Conflicts <span class="sum">1</span>' in page and "Alpha.Update.Crack-GRP" in page
@@ -161,10 +163,11 @@ def test_export_import_reset_and_empty(env):
     exported = env["client"].get("/admin/rules/export")
     assert exported.status_code == 200 and "attachment" in exported.headers["content-disposition"]
     assert 'pattern = "Tools"' in exported.text and "[tags]" in exported.text
-    # Empty: everything is the game itself (an entry of @Xtra an extra); the import brings it all back.
+    # Empty: everything is the game itself, even @Xtra's entries (no rule makes it an extras folder); the import
+    # brings it all back.
     change(env, action="empty")
     assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 0
-    assert role_of(env, "Alpha.Update.v2-GRP")[:2] == ("main", None) and role_of(env, "Dox")[:2] == ("extra", None)
+    assert role_of(env, "Alpha.Update.v2-GRP")[:2] == ("main", None) and role_of(env, "Dox")[:3] == ("main", None, "Xtra")
     preview, _ = change(env, action="import", text=exported.text)
     assert "Replace every rule with the" in preview.text and '<textarea name="text" hidden>' in preview.text
     assert role_of(env, "t")[:2] == ("extra", "tool") and role_of(env, "Dox")[:2] == ("extra", "doc")
@@ -201,6 +204,35 @@ def test_the_template_s_new_changed_and_gone_rules_are_offered(env):
     env["client"].post("/admin/rules/ignore", data={"key": "release:word:old"})
     assert conn.execute("SELECT template_key FROM rules WHERE pattern = 'cover'").fetchone()[0] is None
     assert "The template offers" not in env["client"].get("/admin/rules").text
+
+
+def test_all_suggestions_can_be_taken_at_once(env):
+    conn = env["conn"]
+    with conn:
+        conn.execute("DELETE FROM rules WHERE template_key IN ('release:word:trainer', 'release:word:cheat')")
+        conn.execute("DELETE FROM template_seen WHERE key IN ('release:word:trainer', 'release:word:cheat')")
+    app = env["client"].app
+    app.state.rules = own_rules.read_rules(conn, app.state.rules.layouts)
+    page = env["client"].get("/admin/rules").text
+    assert "The template offers 2 changes" in page and "Take all 2" in page
+    preview, applied = change(env, action="take", key="release:word:trainer|release:word:cheat")
+    assert "Take all 2 of the template&#39;s suggestions" in preview.text and applied.status_code == 303
+    assert "The template offers" not in env["client"].get("/admin/rules").text
+    assert len(own_rules.read_rules(conn).rules) == len(load_template().rules) + 1  # the admin's @Tools rule
+
+
+def test_a_database_from_the_first_template_is_offered_the_respelled_xtra_rules_as_changes(env):
+    conn = env["conn"]
+    with conn:
+        # Version 1 wrote the @Xtra rules in lower case; their keys stay, so they are offered as changed rules.
+        for rule in own_rules.read_rules(conn).rules:
+            if rule.scope == "xtra":
+                old = rule_set.content(replace(rule, pattern=rule.pattern.lower()))
+                conn.execute("UPDATE rules SET pattern = ? WHERE id = ?", (rule.pattern.lower(), rule.id))
+                conn.execute("UPDATE template_seen SET content = ? WHERE key = ?", (old, rule.template_key))
+    offered = own_rules.suggestions(conn, own_rules.read_rules(conn))
+    assert len(offered) == 14 and {s.kind for s in offered} == {"changed"}
+    assert {s.key for s in offered} >= {"xtra:name:patch", "xtra:name:cover", "xtra:name:map"}
 
 
 def test_tags_are_named_on_the_rules_page_and_shown_with_the_releases(env):

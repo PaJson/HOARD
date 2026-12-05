@@ -6,17 +6,36 @@
 #
 # A rule looks at one name of a release:
 #   scope "at"      the name of the @ folder it sits in (without the @). Case matters.
-#   scope "xtra"    its own name inside @Xtra. Any case; runs of spaces count as one.
+#   scope "xtra"    its own name inside an extras folder (@Xtra). Any case; runs of spaces count as one.
 #   scope "release" the name of a release folder without @ (a Scene release). Any case.
 # match "name" compares the whole name, match "word" each word of a release name (split at . _ - and spaces; the
 # game's own title words and "Incl.DLC" left out). A pattern may list alternatives with | and use * ? [abc].
 # The first rule that matches decides. It gives a role (main = the game itself, dlc, update, extra) and, for an
 # extra, a tag. confirm = true lists its decisions on the Rules page to confirm (a word that often belongs to the
 # game itself). advice is what the Folder check page says about a folder this rule decided ({name} is the name).
+# The Folder check suggests folders by these rules too: a misplaced folder belongs in @<first alternative> of the
+# rule that reads its name (@Xtra/Patches, @Update), so write the first alternative as the folder should be spelled.
+# key ties a rule to its copy in a database made from an earlier version; it is only needed once the first
+# alternative changed (by default it is scope:match:first alternative).
 
-version = 1
+version = 3
 
 # --- @ folders (scope at) ---------------------------------------------------------------------------------------
+# entries = true makes an extras folder: each entry in it is one release, read by its own name (the rules for names
+# in an extras folder below give its tag).
+
+[[rule]]
+scope = "at"
+pattern = "Xtra"
+role = "extra"
+entries = true
+
+[[rule]]
+scope = "at"
+pattern = "Xtras|Extra|Extras"
+role = "extra"
+entries = true
+advice = "rename it to @Xtra"
 
 [[rule]]
 scope = "at"
@@ -93,89 +112,98 @@ role = "extra"
 tag = "installer"
 advice = "move it to @Xtra/{name}"
 
-# --- names in @Xtra (scope xtra) --------------------------------------------------------------------------------
+# --- names in an extras folder (scope xtra) ---------------------------------------------------------------------
 
 [[rule]]
 scope = "xtra"
-pattern = "patch|patches|hotfix|hotfixes|fix|fixes"
+pattern = "Patches|Patch|Hotfix|Hotfixes|Fix|Fixes"
+key = "xtra:name:patch"
 role = "extra"
 tag = "patch"
 
 [[rule]]
 scope = "xtra"
-pattern = "crack|cracks|nocd|keygen|keygens"
+pattern = "Crack|Cracks|NoCD|Keygen|Keygens"
 role = "extra"
 tag = "crack"
 
 [[rule]]
 scope = "xtra"
-pattern = "dox|doc|docs|howto|manual|manuals|tutorial|tutorials|guide|guides"
+pattern = "Dox|Doc|Docs|HowTo|Manual|Manuals|Tutorial|Tutorials|Guide|Guides"
 role = "extra"
 tag = "doc"
 
 [[rule]]
 scope = "xtra"
-pattern = "requirement|requirements|prerequisite|prerequisites|redist"
+pattern = "Requirements|Requirement|Prerequisite|Prerequisites|Redist"
+key = "xtra:name:requirement"
 role = "extra"
 tag = "requirement"
 
 [[rule]]
 scope = "xtra"
-pattern = "installer|installers"
+pattern = "Installers|Installer"
+key = "xtra:name:installer"
 role = "extra"
 tag = "installer"
 
 [[rule]]
 scope = "xtra"
-pattern = "mod|mods"
+pattern = "MODs|MOD"
+key = "xtra:name:mod"
 role = "extra"
 tag = "mod"
 
 [[rule]]
 scope = "xtra"
-pattern = "map|maps|community maps|levels"
+pattern = "Maps|Map|Community Maps|Levels"
+key = "xtra:name:map"
 role = "extra"
 tag = "maps"
 
 [[rule]]
 scope = "xtra"
-pattern = "trainer|trainers"
+pattern = "Trainer|Trainers"
 role = "extra"
 tag = "trainer"
 
 [[rule]]
 scope = "xtra"
-pattern = "cheat|cheats|hack|hacks"
+pattern = "Cheats|Cheat|Hacks|Hack"
+key = "xtra:name:cheat"
 role = "extra"
 tag = "cheat"
 
 [[rule]]
 scope = "xtra"
-pattern = "ost|soundtrack|soundtracks|music"
+pattern = "OST|Soundtrack|Soundtracks|Music"
 role = "extra"
 tag = "ost"
 
 [[rule]]
 scope = "xtra"
-pattern = "cover|covers|artwork|art|wallpaper|wallpapers|scans"
+pattern = "Covers|Cover|Artwork|Art|Wallpaper|Wallpapers|Scans"
+key = "xtra:name:cover"
 role = "extra"
 tag = "art"
 
 [[rule]]
 scope = "xtra"
-pattern = "tool|tools|editor|editors|utility|utilities"
+pattern = "Tools|Tool|Editor|Editors|Utility|Utilities"
+key = "xtra:name:tool"
 role = "extra"
 tag = "tool"
 
 [[rule]]
 scope = "xtra"
-pattern = "save|saves|savegame|savegames"
+pattern = "Saves|Save|Savegame|Savegames"
+key = "xtra:name:save"
 role = "extra"
 tag = "save"
 
 [[rule]]
 scope = "xtra"
-pattern = "source|sources|source code"
+pattern = "Source|Sources|Source Code"
 role = "extra"
 tag = "source"
 

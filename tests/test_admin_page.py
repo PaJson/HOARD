@@ -37,7 +37,12 @@ def test_admin_page_shows_sources_clients_and_counts(env):
     # Two current items, one missing; three events: c new, b missing (the first scan was the baseline).
     assert '<td class="num">2</td>' in page and '<td class="num">1</td>' in page
     assert "2 events" in page and "1 unread" in page and "1 item went missing" in page
-    assert "IGDB_CLIENT_ID" in page  # the lookup is off in tests
+    assert "IGDB_CLIENT_ID" in page and "TMDB_TOKEN" in page  # the lookups are off in tests
+    # One Catalogs section: each catalog with the categories it serves.
+    catalogs = page[page.index("<h2>Catalogs"):page.index("<h2>Updates")]
+    assert "<td>IGDB <span" in catalogs and "<td>Games</td>" in catalogs and "<td>TMDB <span" in catalogs
+    assert catalogs.index("<td>Movies</td>") < catalogs.index("<td>TV Shows</td>")
+    assert "Catalog lookup" not in page and "Movies and shows (TMDB)" not in page
     assert "Off. Set HOARD_NTFY_URL" in page and "disabled" in page
     assert 'href="/admin"' in env["client"].get("/games").text
     # TMDB's logo and notice on Admin; game pages do not use TMDB, so they carry neither.

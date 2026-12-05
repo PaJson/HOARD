@@ -20,7 +20,7 @@ ROLE_WORDS = {"main": "the game itself", "dlc": "DLC", "update": "an update", "e
 def read_rules(conn: sqlite3.Connection, layouts: dict[str, str] | None = None) -> Rules:
     """Return the rule list stored in the database, with the libraries' layouts from the config."""
     rules = tuple(Rule(r["id"], r["scope"], r["pattern"], r["role"], r["tag"], r["match"], bool(r["confirm"]),
-                       r["advice"], bool(r["enabled"]), r["template_key"])
+                       r["advice"], bool(r["enabled"]), r["template_key"], bool(r["entries"]))
                   for r in conn.execute("SELECT * FROM rules ORDER BY position, id"))
     return Rules(rules, dict(layouts or {}))
 
@@ -41,13 +41,13 @@ def _store(conn: sqlite3.Connection, rules: list[Rule]) -> None:
     now = utcnow_iso()
     for position, r in enumerate(rules, 1):
         values = (position, r.scope, r.match, r.pattern, r.role, r.outcome()[1], int(r.confirm), r.advice,
-                  int(r.enabled), r.template_key)
+                  int(r.enabled), r.template_key, int(r.entries))
         if r.id in stored:
             conn.execute("UPDATE rules SET position=?, scope=?, match=?, pattern=?, role=?, tag=?, confirm=?,"
-                         " advice=?, enabled=?, template_key=? WHERE id=?", values + (r.id,))
+                         " advice=?, enabled=?, template_key=?, entries=? WHERE id=?", values + (r.id,))
         else:
             conn.execute("INSERT INTO rules (position, scope, match, pattern, role, tag, confirm, advice, enabled,"
-                         " template_key, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", values + (now,))
+                         " template_key, entries, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", values + (now,))
 
 
 def _see_template(conn: sqlite3.Connection, template: rule_set.RuleSet) -> None:
@@ -175,8 +175,8 @@ def parse_change(form: dict[str, str], rules: Rules) -> Change:
     action = form.get("action", "")
     if action not in ACTIONS:
         raise ValueError("Unknown change.")
-    keep = ("action", "id", "to", "place", "scope", "match", "pattern", "role", "tag", "confirm", "advice", "text",
-            "key")
+    keep = ("action", "id", "to", "place", "scope", "match", "pattern", "role", "tag", "confirm", "advice", "entries",
+            "text", "key")
     fields = tuple((k, form[k]) for k in keep if k in form)
     rule_id = _number(form, "id")
     if action in ("edit", "delete", "move", "off", "on") and rule_id not in rules.by_id:
@@ -184,6 +184,7 @@ def parse_change(form: dict[str, str], rules: Rules) -> Change:
     if action in ("add", "edit"):
         data: dict[str, Any] = {k: form.get(k, "") for k in ("scope", "match", "pattern", "role", "tag", "advice")}
         data["confirm"] = form.get("confirm", "") in ("1", "on", "true")
+        data["entries"] = data["scope"] == "at" and form.get("entries", "") in ("1", "on", "true")
         # A new rule goes first in its list unless asked otherwise: usually it is an exception to the others.
         to = 0 if action == "edit" or form.get("place") == "last" else 1
         return Change(action, rule_set.make_rule(data), rule_id, to=to, fields=fields)
@@ -193,7 +194,8 @@ def parse_change(form: dict[str, str], rules: Rules) -> Change:
         rule_set.parse(form.get("text", ""))
         return Change(action, text=form.get("text", ""), fields=fields)
     if action == "take":
-        if _offered(form.get("key", ""), rules) is None:
+        # Several keys split by | take them all (no key holds a |: it is the first alternative of a pattern).
+        if not all(_offered(key, rules) is not None for key in form.get("key", "").split("|")):
             raise ValueError("The template offers no such rule.")
         return Change(action, key=form.get("key", ""), fields=fields)
     return Change(action, rule_id=rule_id, fields=fields)
@@ -264,7 +266,8 @@ def changed(rules: Rules, change: Change) -> list[Rule]:
     elif action == "empty":
         out = []
     elif action == "take":
-        out = _taken(out, change.key)
+        for key in change.key.split("|"):
+            out = _taken(out, key)
     return out
 
 
@@ -294,7 +297,10 @@ def describe(change: Change, rules: Rules) -> str:
         found = rule_set.load_template()
         return f"Replace every rule with the template's {len(found.rules)} rules (template version {found.version})."
     if change.action == "empty":
-        return "Delete every rule: every release becomes the game itself (an entry of @Xtra an extra)."
+        return "Delete every rule: every release becomes the game itself, also the entries of an extras folder."
+    keys = change.key.split("|")
+    if len(keys) > 1:
+        return f"Take all {len(keys)} of the template's suggestions, as listed under “The template offers”."
     rule, in_template = _offered(change.key, rules) or (None, False)
     if rule is None:
         return "Take a rule the template no longer offers."
@@ -338,13 +344,14 @@ def apply_change(conn: sqlite3.Connection, change: Change, rules: Rules) -> Rule
         elif change.action == "import":
             _add_tags(conn, rule_set.parse(change.text).tags, replace_names=True)
         elif change.action == "take":
-            offered = _offered(change.key, rules)
-            if offered is not None and offered[1]:
-                # Seen as it is now, so it is offered again only when the template changes it.
-                conn.execute("INSERT OR REPLACE INTO template_seen (key, content) VALUES (?, ?)",
-                             (change.key, rule_set.content(offered[0])))
-            else:
-                conn.execute("DELETE FROM template_seen WHERE key = ?", (change.key,))
+            for key in change.key.split("|"):
+                offered = _offered(key, rules)
+                if offered is not None and offered[1]:
+                    # Seen as it is now, so it is offered again only when the template changes it.
+                    conn.execute("INSERT OR REPLACE INTO template_seen (key, content) VALUES (?, ?)",
+                                 (key, rule_set.content(offered[0])))
+                else:
+                    conn.execute("DELETE FROM template_seen WHERE key = ?", (key,))
     return read_rules(conn, rules.layouts)
 
 

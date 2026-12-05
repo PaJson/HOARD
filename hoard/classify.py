@@ -14,14 +14,12 @@ from typing import NamedTuple
 
 from .schemas import ReleaseIn
 
-# What a rule looks at: an @ folder's name, the name of an entry in @Xtra, or a release name without @.
-SCOPES = {"at": "@ folder name", "xtra": "name in @Xtra", "release": "release name without @"}
+# What a rule looks at: an @ folder's name, the name of an entry in an extras folder (an @ folder whose rule has
+# `entries`, @Xtra in the template), or a release name without @.
+SCOPES = {"at": "@ folder name", "xtra": "name in an extras folder", "release": "release name without @"}
 # How a pattern is compared: with the whole name, or with each word of a release name.
 MATCHES = {"name": "whole name", "word": "a word"}
 ROLES = ("main", "dlc", "update", "extra")
-# The @ names of the extras folder: each entry in it is one release, read by its own name (scope xtra). This
-# is part of the folder layout (step 6 makes layouts data), not a rule.
-XTRA_NAMES = ("Xtra", "Xtras")
 
 # "Incl.DLC" means the game comes with its DLC, so those words say nothing about the release.
 INCLUDING = re.compile(r"incl(?:uding|uded)?[._ \-]+(?:all[._ \-]+)?dlcs?", re.IGNORECASE)
@@ -65,6 +63,7 @@ class Rule:
 
     `pattern` holds alternatives split by |, each a glob (* ? [abc]). `confirm` lists its decisions to confirm;
     `advice` is what the Folder check says about a folder it decided. `template_key` links it to the template.
+    `entries` (an @ folder rule only) makes an extras folder: each entry is read by its own name (scope xtra).
     """
     id: int
     scope: str
@@ -76,6 +75,7 @@ class Rule:
     advice: str | None = None
     enabled: bool = True
     template_key: str | None = None
+    entries: bool = False
 
     @cached_property
     def alternatives(self) -> tuple[str, ...]:
@@ -87,8 +87,12 @@ class Rule:
 
     @cached_property
     def plain(self) -> tuple[str, ...]:
-        """Return the alternatives without wildcards: the names this rule spells out (for suggestions)."""
-        return tuple(a for a in self.alternatives if not any(c in a for c in "*?["))
+        """Return the alternatives without wildcards, as written: the names this rule spells out (for suggestions).
+
+        The Folder check suggests the first one as a folder's name, so its case is kept even where matching ignores it.
+        """
+        parts = (p.strip() for p in self.pattern.split("|"))
+        return tuple(p for p in parts if p and not any(c in p for c in "*?["))
 
     def matches_name(self, name: str) -> bool:
         """Say whether a whole name matches (@ names: case matters; others: any case, runs of spaces as one)."""
@@ -183,31 +187,36 @@ def load_layouts(path: str | None) -> dict[str, str]:
     return {lib["path"]: lib.get("layout", "at-folders") for lib in cfg.get("library", []) if "path" in lib}
 
 
-def scope_of(release: ReleaseIn) -> tuple[str, str]:
-    """Return what a rule looks at for this release: (scope, name)."""
-    if release.folder is None:
-        return "release", release.label
-    if release.folder in XTRA_NAMES:
-        return "xtra", release.label
-    return "at", release.folder
+def scope_of(folder: str | None, label: str, rules: Rules) -> tuple[str, str]:
+    """Return what a rule looks at for a release in this @ folder (None: a release name): (scope, name).
+
+    An entry of an extras folder (the rule that decides the folder has `entries`) is read by its own name.
+    """
+    if folder is None:
+        return "release", label
+    hit = rules.first("at", folder)
+    if hit is not None and hit.rule.entries:
+        return "xtra", label
+    return "at", folder
 
 
 def classify(release: ReleaseIn, title: str, rules: Rules) -> Decision:
     """Return the role, tag and origin of a release of the item `title` (the game's folder name).
 
     The agent's own role wins, then the first rule that matches. Without one, an @ folder's release is the game
-    itself (so nothing disappears), an entry in @Xtra an extra without a tag, a release name the game itself. A
-    release of the game itself in an @ folder takes the folder's name as its origin (@GOG).
+    itself (so nothing disappears), an entry of an extras folder what the folder's rule gives (an extra without a
+    tag), a release name the game itself. The game itself in an @ folder takes the folder's name as its origin.
     """
     if release.role is not None:
         return Decision(release.role, release.tag, release.origin, "agent", None)
-    scope, name = scope_of(release)
+    scope, name = scope_of(release.folder, release.label, rules)
     hit = rules.first(scope, name, title)
     where = {"at": f"@{name}", "xtra": f"@{release.folder}/{name}", "release": ""}[scope]
     if hit is None:
-        role = "extra" if scope == "xtra" else "main"
+        folder = rules.first("at", release.folder or "") if scope == "xtra" else None
+        role, tag = folder.rule.outcome() if folder is not None else ("main", None)
         origin = release.folder if scope == "at" else release.origin
-        return Decision(role, None, origin, "rule", f"no rule {where}".rstrip(), None)
+        return Decision(role, tag, origin, "rule", f"no rule {where}".rstrip(), None)
     role, tag = hit.rule.outcome()
     origin = release.folder if scope == "at" and role == "main" else release.origin
     what = f"word {hit.word}" if hit.word is not None else where or "name"

@@ -1,8 +1,8 @@
 """Judge folder names with the rule list: what is misplaced, misspelled or unsure, and what to do about it.
 
-The Folder check page reads what the folder agents reported; each function here looks at names only and returns a
-Finding, or None when the name is fine. Whether a name is known, and what to advise about it, comes from the rules
-(a rule's `advice`, a rule that asks to confirm). WORD_KIND only advises where a misplaced folder belongs.
+Each function looks at names the folder agents reported and returns a Finding, or None when the name is fine. The
+rules say whether a name is known, what to advise and where a misplaced folder belongs (the first alternative of the
+rule that reads its name: @Xtra/Patches, @Update). No folder name is fixed here, not even the extras folder's.
 """
 import difflib
 import re
@@ -10,28 +10,7 @@ from dataclasses import dataclass
 
 from modules.titles import group_key
 
-from .classify import Rules, split_group
-
-# A folder or entry named like this belongs in the matching @ folder (compared without case, spaces and
-# punctuation): name -> (role, tag). Only advice; the rules decide what a release is.
-WORD_KIND: dict[str, tuple[str, str | None]] = {
-    **dict.fromkeys(("patch", "patches"), ("extra", "patch")),
-    **dict.fromkeys(("update", "updates"), ("update", None)),
-    **dict.fromkeys(("dlc", "dlcs"), ("dlc", None)),
-    **dict.fromkeys(("crack", "cracks", "keygen", "keygens"), ("extra", "crack")),
-    **dict.fromkeys(("xtra", "xtras", "extra", "extras"), ("extra", None)),
-    **dict.fromkeys(("tool", "tools"), ("extra", "tool")),
-    **dict.fromkeys(("dox", "doc", "docs", "manual", "manuals", "howto", "tutorial", "tutorials"), ("extra", "doc")),
-    **dict.fromkeys(("mod", "mods"), ("extra", "mod")),
-    **dict.fromkeys(("requirement", "requirements", "prerequisite", "prerequisites", "redist"),
-                    ("extra", "requirement")),
-    **dict.fromkeys(("installer", "installers"), ("extra", "installer")),
-}
-
-# Where an extra with a tag goes in @Xtra (another tag: @Xtra/<Tag>).
-XTRA_FOLDER = {"patch": "Patches", "crack": "Crack", "doc": "Dox", "requirement": "Requirements",
-               "installer": "Installers", "trainer": "Trainer", "cheat": "Cheats", "ost": "OST", "art": "Covers",
-               "tool": "Tools", "mod": "MODs"}
+from .classify import Rule, Rules, split_group
 
 RULE_TITLES = {
     "unknown-folder": "@ folder that no rule knows (read as the game itself)",
@@ -61,11 +40,36 @@ def squash(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
-def folder_for(role: str, tag: str | None) -> str:
-    """Return the @ folder for a role and tag: @Xtra/<Name> for extras, else @Update or @DLC."""
-    if role == "extra":
-        return f"Xtra/{XTRA_FOLDER.get(tag or '', (tag or '').capitalize())}".rstrip("/")
-    return {"update": "Update", "dlc": "DLC"}.get(role, "the game's own @ folder")
+def _named(rule: Rule, name: str) -> bool:
+    """Say whether a rule reads a folder's name, here in any case and without spaces or punctuation (Key-Gens)."""
+    return rule.matches_name(name) or squash(name) in {squash(a) for a in rule.plain}
+
+
+def kind_of(name: str, rules: Rules) -> tuple[str, str | None] | None:
+    """Say what a folder named like this holds, by the rules: (role, tag), or None when it is the game itself.
+
+    The first rule for names in an extras folder that reads the name gives its tag; else the first @ folder rule (an
+    @Update folder misplaced as Updates, an extras folder without its @).
+    """
+    for scope in ("xtra", "at"):
+        rule = next((r for r in rules.by_scope[scope] if _named(r, name)), None)
+        if rule is not None:
+            return None if rule.role == "main" else rule.outcome()
+    return None
+
+
+def folder_for(role: str, tag: str | None, rules: Rules) -> str:
+    """Return the @ folder for a role and tag as the rules spell it: <extras folder>/<Name> for a tagged extra.
+
+    The name is the first alternative of the first rule that gives this outcome, never one with advice (a spelling
+    a rule asks to change); an extra without a tag goes in the extras folder. Without a rule: the tag or role.
+    """
+    tagged = role == "extra" and tag is not None
+    named = next((r.plain[0] for r in rules.by_scope["xtra" if tagged else "at"]
+                  if r.outcome() == (role, tag) and r.plain and not r.advice
+                  and (tagged or role != "extra" or r.entries)), None)
+    name = named or (tag or role).capitalize()
+    return f"{folder_for('extra', None, rules)}/{name}" if tagged else name
 
 
 def becomes(role: str, tag: str | None) -> str:
@@ -83,9 +87,9 @@ def suggest_name(name: str, rules: Rules) -> str:
     close = difflib.get_close_matches(name, standard, n=1, cutoff=0.75)
     if close:
         return f"did you mean @{close[0]}? Rename it, or add a rule for @{name} on the Rules page"
-    kind = WORD_KIND.get(squash(name))
+    kind = kind_of(name, rules)
     if kind:
-        return (f"looks like a '{becomes(*kind)}' folder: rename it to @{folder_for(*kind)}, or add a rule on the "
+        return (f"looks like a '{becomes(*kind)}' folder: rename it to @{folder_for(*kind, rules)}, or add a rule on the "
                 "Rules page")
     return f"add a rule for @{name} on the Rules page (it is read as the game itself until then)"
 
@@ -97,10 +101,6 @@ def _advice(path: str, name: str, advice: str | None) -> Finding | None:
 
 def judge_at_name(path: str, name: str, rules: Rules) -> Finding | None:
     """Judge an @ folder's name (without the @): no rule knows it, or the rule that decides it has advice."""
-    if name == "Xtras":
-        return Finding("advice", path, "rename it to @Xtra")
-    if name == "Xtra":
-        return None
     hit = rules.first("at", name)
     if hit is None:
         return Finding("unknown-folder", path, suggest_name(name, rules))
@@ -108,7 +108,7 @@ def judge_at_name(path: str, name: str, rules: Rules) -> Finding | None:
 
 
 def judge_xtra_entry(path: str, name: str, rules: Rules) -> Finding | None:
-    """Judge an entry of @Xtra: a rule should know its name, as that gives the tag."""
+    """Judge an entry of an extras folder: a rule should know its name, as that gives the tag."""
     hit = rules.first("xtra", name)
     if hit is None:
         return Finding("unknown-xtra", path, "no tag: put it in a folder named for what it is (Dox, Maps, Patches, "
@@ -118,16 +118,16 @@ def judge_xtra_entry(path: str, name: str, rules: Rules) -> Finding | None:
 
 def judge_entry(path: str, name: str, parent: str, game: str, rules: Rules) -> Finding | None:
     """Judge one entry inside an origin folder: a role-named folder, or a release name a rule reads as a kind."""
-    kind = WORD_KIND.get(squash(name))
+    kind = kind_of(name, rules)
     if kind:
         return Finding("role-in-origin", path, f"'{name}' looks like a '{becomes(*kind)}' folder: move it to "
-                       f"@{folder_for(*kind)}/ next to @{parent}")
+                       f"@{folder_for(*kind, rules)}/ next to @{parent}")
     hit = rules.first("release", name, game)
     if hit is not None and hit.rule.role != "main":
         role, tag = hit.rule.outcome()
         why = f"word '{hit.word}'" if hit.word else f"rule #{hit.rule.id}"
         return Finding("name-hint", path, f"reads as '{becomes(role, tag)}' ({why}): then it belongs in "
-                       f"@{folder_for(role, tag)}/", hint=True)
+                       f"@{folder_for(role, tag, rules)}/", hint=True)
     if hit is None and is_dox(name):
         return Finding("name-hint", path, "a DOX release (documentation or extras) with no word that says which: "
                        "move it to the right @ folder", hint=True)
@@ -154,10 +154,10 @@ def judge_release(path: str, name: str, game: str, rules: Rules) -> Finding | No
     return None
 
 
-def judge_outside(path: str, name: str) -> Finding:
+def judge_outside(path: str, name: str, rules: Rules) -> Finding:
     """Report a folder next to the @ folders of a game, with the @ folder it seems to belong in."""
-    kind = WORD_KIND.get(squash(name))
-    tip = f"; it looks like a '{becomes(*kind)}' folder, put it in @{folder_for(*kind)}/" if kind else ""
+    kind = kind_of(name, rules)
+    tip = f"; it looks like a '{becomes(*kind)}' folder, put it in @{folder_for(*kind, rules)}/" if kind else ""
     return Finding("outside-at-folder", path, "not inside an @ folder" + tip)
 
 

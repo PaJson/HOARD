@@ -1,3 +1,4 @@
+import re
 from contextlib import closing
 
 import pytest
@@ -162,4 +163,7 @@ def check_lookup(web, conn, app, libs):
     assert "An alien lives with a family." in web.get(f"/tv/{items['ALF']}").text
     assert web.get("/covers/tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg").content.startswith(b"poster")
     admin = web.get("/admin").text
-    assert "Movies: 1 matched &middot; 1 not found" in admin and "TMDB_TOKEN" in admin
+    movies = admin[admin.index("<td>Movies</td>"):]
+    # Movies: 1 matched, no unsure column for TMDB, 1 not found.
+    cells = re.findall(r"<td[^>]*>([^<]*)</td>", movies[:movies.index("</tr>")])
+    assert cells[:4] == ["Movies", "1", "", "1"] and "TMDB_TOKEN" in admin
