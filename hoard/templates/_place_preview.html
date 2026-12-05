@@ -1,0 +1,25 @@
+{# What the place form's settings would make of the place's last scan (trees.preview); nothing is saved. #}
+{% set role_name = {'main': 'Game', 'dlc': 'DLC', 'update': 'Update', 'extra': 'Extra'} %}
+{% macro what(d) %}{% if d %}{{ role_name.get(d[0], d[0]) }}{% if d[1] %} ({{ d[1] }}){% endif %} &middot; origin {{ d[2] or '-' }}{% else %}<em>none</em>{% endif %}{% endmacro %}
+<div class="warn-box preview-box">
+  {% if not preview.ok %}
+  <p class="warn-text">{{ preview.why }}</p>
+  {% else %}
+  <p><strong>Preview</strong> <span class="meta">from the scan of {{ preview.scanned|utc }}; nothing is saved until you press Save</span></p>
+  <p>Games {{ preview['items'][0] }} &rarr; {{ preview['items'][1] }} &middot; releases {{ preview.releases[0] }} &rarr; {{ preview.releases[1] }}
+    ({% for role, n in preview.roles|dictsort %}{{ role_name.get(role, role) }} {{ n }}{{ ', ' if not loop.last }}{% endfor %})
+    &middot; Folder check notes {{ preview.notes[0] }} &rarr; {{ preview.notes[1] }}</p>
+  {% if not preview.new_count and not preview.gone_count and not preview.changed_count %}
+  <p class="ok">Nothing would change.</p>
+  {% endif %}
+  {% if preview.new_count %}<details class="check"><summary>New games <span class="sum">{{ preview.new_count }}</span></summary>
+    <p class="preview-list">{{ preview.new|join(' · ') }}{% if preview.new_count > preview.new|length %} &hellip;{% endif %}</p></details>{% endif %}
+  {% if preview.gone_count %}<details class="check"><summary>Games that would go <span class="sum">{{ preview.gone_count }}</span></summary>
+    <p class="preview-list">{{ preview.gone|join(' · ') }}{% if preview.gone_count > preview.gone|length %} &hellip;{% endif %}</p></details>{% endif %}
+  {% if preview.changed_count %}<details class="check" open><summary>Releases that would change <span class="sum">{{ preview.changed_count }}</span></summary>
+    <table class="adm">
+      <thead><tr><th>Game</th><th>Release</th><th>Now</th><th>Then</th></tr></thead>
+      <tbody>{% for c in preview.changed %}<tr><td>{{ c.title }}</td><td>{% if c.folder %}<span class="meta">@{{ c.folder }}/</span>{% endif %}{{ c.label }}</td><td>{{ what(c.before) }}</td><td>{{ what(c.after) }}</td></tr>{% endfor %}</tbody>
+    </table>{% if preview.changed_count > preview.changed|length %}<p class="meta">The first {{ preview.changed|length }} are listed.</p>{% endif %}</details>{% endif %}
+  {% endif %}
+</div>

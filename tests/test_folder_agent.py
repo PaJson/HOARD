@@ -552,3 +552,68 @@ def test_the_scan_notes_folders_it_skips_for_holding_no_files(tmp_path):
     assert sorted(n["path"] for n in snapshot["notes"]) == [
         "Bundled/@GOG", "Game/@Xtra/Setup Video", "Game/Old release"]
     assert [i["title"] for i in snapshot["items"]] == ["Game"]
+
+
+def test_new_settings_are_previewed_on_the_last_scan_then_applied_without_a_rescan(tmp_path, server):
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "lib/Game A/@GOG/setup.exe", 100)
+    make(tmp_path, "lib/Game A/@GOG/setup-1.bin", 100)
+    make(tmp_path, "lib/Game B/@P2P/Game.B.v1/game.exe", 100)
+    client, conn = server["client"], server["conn"]
+    path = str(tmp_path / "lib")
+    add_place(client, library="Games", path=path, layout="at-folders")
+    assert run_once(server["agent"]) is True
+    assert conn.execute("SELECT COUNT(*) FROM trees").fetchone()[0] == 1
+    fields = {"action": "edit", "id": "1", "library": "Games", "path": path, "layout": "at-folders", "origin": ""}
+
+    # Reading @GOG whole: its two files become one release. The preview says so and saves nothing.
+    page = client.post("/admin/places/preview", data={**fields, "bundle": "GOG"}).text
+    assert "Games 2 &rarr; 2" in page and "releases 3 &rarr; 2" in page and "Releases that would change" in page
+    assert "setup-1.bin" in page and conn.execute("SELECT bundle FROM sources").fetchone()[0] == "[]"
+    # Unchanged settings change nothing; a layout that needs a deeper scan, or a new folder, cannot be previewed.
+    assert "Nothing would change." in client.post("/admin/places/preview", data=fields).text
+    assert "not list folders deep enough" in client.post("/admin/places/preview",
+                                                         data={**fields, "layout": "shows"}).text
+    other = tmp_path / "other"
+    other.mkdir()
+    assert "no scan of it to preview yet" in client.post("/admin/places/preview",
+                                                         data={**fields, "path": str(other)}).text
+
+    # Saving applies it to the kept tree at once: no rescan asked, no news.
+    conn.execute("DELETE FROM rescans")
+    conn.commit()
+    r = client.post("/admin/places", data={**fields, "bundle": "GOG"}, follow_redirects=False)
+    assert r.headers["location"] == "/admin?done=reread#libraries"
+    labels = sorted(row[0] for row in conn.execute("SELECT label FROM releases"))
+    assert labels == ["GOG", "Game.B.v1"]
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+    # A new folder drops the kept tree and asks the agent for a scan instead.
+    r = client.post("/admin/places", data={**fields, "bundle": "GOG", "path": str(other)}, follow_redirects=False)
+    assert r.headers["location"] == "/admin?done=rescan#libraries"
+    assert conn.execute("SELECT COUNT(*) FROM trees").fetchone()[0] == 0
+
+
+def test_the_tree_endpoint_refuses_what_it_cannot_read(tmp_path, server):
+    import gzip
+    import json
+
+    client = server["client"]
+    make(tmp_path, "lib/Game A/@P2P/setup.exe", 100)
+    add_place(client, library="Games", path=str(tmp_path / "lib"), layout="shows")
+    headers = {"Authorization": f"Bearer {server['agent'].token}"}
+    tree = {"name": "lib", "created": None, "folders": [], "files": []}
+
+    def put(body, gz=False):
+        data = json.dumps(body).encode()
+        extra = {"Content-Encoding": "gzip"} if gz else {}
+        return client.put("/api/v1/sources/1/tree", content=gzip.compress(data) if gz else data,
+                          headers={**headers, **extra})
+
+    # The shows layout needs everything listed; a tree cut at 3 levels is refused, as is an empty one.
+    assert "needs folders listed" in put({"generated_at": "2026-12-05T00:00:00Z", "depth": 3, "tree": tree}).text
+    assert put({"generated_at": "2026-12-05T00:00:00Z", "depth": None, "tree": tree}, gz=True).status_code == 422
+    assert put({"tree": tree}).status_code == 422
+    assert client.put("/api/v1/sources/1/tree", content=b"not gzip", headers={**headers, "Content-Encoding": "gzip"}
+                      ).status_code == 422

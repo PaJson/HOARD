@@ -146,10 +146,11 @@ def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, st
 
 def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, delete: int | None = None,
            done: str = "", fields: dict[str, str] | None = None, errors: list[str] | None = None,
-           rename: str = "") -> HTMLResponse:
+           rename: str = "", preview: dict[str, Any] | None = None) -> HTMLResponse:
     """Render the Admin page, with the place form filled in for an edit or after a refused change.
 
-    `rename` names a library whose rename form is shown (with `errors` after a refused rename).
+    `rename` names a library whose rename form is shown (with `errors` after a refused rename); `preview` is what
+    the place form's settings would make of the place's last scan (trees.preview).
     """
     covers = request.app.state.covers
     doomed = conn.execute("SELECT s.id, s.label, s.root_path, COUNT(i.id) AS items FROM sources s"
@@ -164,6 +165,7 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
         "errors": errors or [],
         "done": DONE.get(done.removesuffix("-slow"), "") + (SLOW_NOTE if done.endswith("-slow") else ""),
         "doomed": doomed,
+        "preview": preview,
         "rename": rename if conn.execute("SELECT 1 FROM sources WHERE label = ?", (rename,)).fetchone() else "",
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
         "catalogs": catalogs(conn),
@@ -182,6 +184,31 @@ def admin(request: Request, edit: int | None = None, delete: int | None = None, 
           conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the Admin page (?edit=ID fills the place form, ?delete=ID asks first, ?rename=NAME renames a library)."""
     return render(request, conn, edit, delete, done, rename=rename)
+
+
+@router.post("/admin/places/preview", include_in_schema=False, dependencies=ADMIN)
+async def preview_place(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Show what the edited place's settings would make of its last scan, with the form still filled in; saves nothing.
+
+    A new folder cannot be previewed: the server only has the old folder's tree until the agent scans the new one.
+    """
+    from .review import form
+
+    fields = await form(request)
+    place, errors = places.from_form(fields)
+    source_id = int(fields["id"]) if fields.get("id", "").isdigit() else None
+    before = places.read(conn, source_id) if source_id is not None else None
+    if before is None:
+        errors.append("Only a place that is already there can be previewed.")
+    if errors:
+        return render(request, conn, fields=fields, errors=errors)
+    assert before is not None and source_id is not None  # an error above otherwise
+    if before.path != place.path:
+        found = {"ok": False, "why": "The folder changes: the agent scans the new folder after you save, so there is "
+                                     "no scan of it to preview yet."}
+    else:
+        found = await asyncio.to_thread(trees.preview, conn, source_id, place, request.app.state.rules)
+    return render(request, conn, fields=fields, preview=found)
 
 
 @router.post("/admin/libraries/rename", include_in_schema=False, dependencies=ADMIN)

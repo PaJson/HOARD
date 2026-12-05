@@ -58,6 +58,7 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
 </table>
 
 <h3 id="place">{% if form.id %}Change the place {{ form.path }}{% else %}Add a place{% endif %}</h3>
+{% if preview %}{% include '_place_preview.html' %}{% endif %}
 {% if errors and not rename %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
 {% if agents %}
 <form method="post" action="/admin/places" class="rule-add">
@@ -72,7 +73,7 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   <label>layout <select name="layout">{% for key, (category, text) in layouts.items() %}<option value="{{ key }}" title="{{ text }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ category }})</option>{% endfor %}</select></label>
   <label>origin <input name="origin" maxlength="100" size="8" placeholder="GOG" value="{{ form.origin }}"></label>
   <label title="@ folders whose files are one release (GOG's installer and its .bin parts)">read whole <input name="bundle" maxlength="200" size="8" placeholder="GOG" value="{{ form.bundle }}"></label>
-  <button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <a href="/admin#libraries">Cancel</a>{% endif %}
+  <button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <button type="submit" formaction="/admin/places/preview#place" title="What these settings would make of the place's last scan, before saving">Preview</button> <a href="/admin#libraries">Cancel</a>{% endif %}
 </form>
 <div id="pick"></div>
 <datalist id="library-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
