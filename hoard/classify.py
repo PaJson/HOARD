@@ -87,8 +87,12 @@ class Rule:
 
     @cached_property
     def plain(self) -> tuple[str, ...]:
-        """Return the alternatives without wildcards: the names this rule spells out (for suggestions)."""
-        return tuple(a for a in self.alternatives if not any(c in a for c in "*?["))
+        """Return the alternatives without wildcards, as written: the names this rule spells out (for suggestions).
+
+        The Folder check suggests the first one as a folder's name, so its case is kept even where matching ignores it.
+        """
+        parts = (p.strip() for p in self.pattern.split("|"))
+        return tuple(p for p in parts if p and not any(c in p for c in "*?["))
 
     def matches_name(self, name: str) -> bool:
         """Say whether a whole name matches (@ names: case matters; others: any case, runs of spaces as one)."""

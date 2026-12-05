@@ -1,7 +1,9 @@
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
-from hoard import db, events, own_rules
+from hoard import db, events, own_rules, rule_set
 from hoard.admin import create_source
 from hoard.main import create_app
 from hoard.rule_set import load_template
@@ -201,6 +203,35 @@ def test_the_template_s_new_changed_and_gone_rules_are_offered(env):
     env["client"].post("/admin/rules/ignore", data={"key": "release:word:old"})
     assert conn.execute("SELECT template_key FROM rules WHERE pattern = 'cover'").fetchone()[0] is None
     assert "The template offers" not in env["client"].get("/admin/rules").text
+
+
+def test_all_suggestions_can_be_taken_at_once(env):
+    conn = env["conn"]
+    with conn:
+        conn.execute("DELETE FROM rules WHERE template_key IN ('release:word:trainer', 'release:word:cheat')")
+        conn.execute("DELETE FROM template_seen WHERE key IN ('release:word:trainer', 'release:word:cheat')")
+    app = env["client"].app
+    app.state.rules = own_rules.read_rules(conn, app.state.rules.layouts)
+    page = env["client"].get("/admin/rules").text
+    assert "The template offers 2 changes" in page and "Take all 2" in page
+    preview, applied = change(env, action="take", key="release:word:trainer|release:word:cheat")
+    assert "Take all 2 of the template&#39;s suggestions" in preview.text and applied.status_code == 303
+    assert "The template offers" not in env["client"].get("/admin/rules").text
+    assert len(own_rules.read_rules(conn).rules) == len(load_template().rules) + 1  # the admin's @Tools rule
+
+
+def test_a_database_from_the_first_template_is_offered_the_respelled_xtra_rules_as_changes(env):
+    conn = env["conn"]
+    with conn:
+        # Version 1 wrote the @Xtra rules in lower case; their keys stay, so they are offered as changed rules.
+        for rule in own_rules.read_rules(conn).rules:
+            if rule.scope == "xtra":
+                old = rule_set.content(replace(rule, pattern=rule.pattern.lower()))
+                conn.execute("UPDATE rules SET pattern = ? WHERE id = ?", (rule.pattern.lower(), rule.id))
+                conn.execute("UPDATE template_seen SET content = ? WHERE key = ?", (old, rule.template_key))
+    offered = own_rules.suggestions(conn, own_rules.read_rules(conn))
+    assert len(offered) == 14 and {s.kind for s in offered} == {"changed"}
+    assert {s.key for s in offered} >= {"xtra:name:patch", "xtra:name:cover", "xtra:name:map"}
 
 
 def test_tags_are_named_on_the_rules_page_and_shown_with_the_releases(env):

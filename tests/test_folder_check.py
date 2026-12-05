@@ -2,7 +2,9 @@ import pytest
 
 from agents.folder_agent import __main__ as cli
 from agents.folder_agent.scanner import Library, scan_library
-from hoard.folder_check import squash
+from hoard.classify import Rule, Rules
+from hoard.folder_check import folder_for, judge_entry, kind_of, squash
+from hoard.rule_set import template_rules
 
 
 def make(root, rel, size=10):
@@ -131,6 +133,22 @@ def test_a_bundled_gog_folder_is_not_searched_and_spellings_are_compared(tmp_pat
                          Library("Games", str(tmp_path / "p2p")))
     assert set(found) == {"spelling"}
     assert "'GEE' in Games; 'Gee' in Games (GOG)" in next(iter(found["spelling"].values())).message
+
+
+def test_where_a_misplaced_folder_belongs_comes_from_the_rules():
+    rules = Rules(template_rules())
+    assert kind_of("Key-Gens", rules) == ("extra", "crack") and kind_of("updates", rules) == ("update", None)
+    assert kind_of("Xtras", rules) == ("extra", None) and kind_of("P2P", rules) is None
+    assert kind_of("Zork", rules) is None
+    # Spelled as the first alternative of the rule that gives the tag or role.
+    assert folder_for("extra", "patch", rules) == "Xtra/Patches" and folder_for("extra", "ost", rules) == "Xtra/OST"
+    assert folder_for("update", None, rules) == "Update" and folder_for("dlc", None, rules) == "DLC"
+    assert folder_for("extra", None, rules) == "Xtra" and folder_for("extra", "odd", rules) == "Xtra/Odd"
+    # A rule of the admin's own counts too, before the template's.
+    own = Rules((Rule(999, "xtra", "Walkthroughs|walkthrough", "extra", "doc"), *template_rules()))
+    found = judge_entry("G/@P2P/walkthrough", "walkthrough", "P2P", "G", own)
+    assert found is not None and found.rule == "role-in-origin" and "@Xtra/Walkthroughs/ next to @P2P" in found.message
+    assert folder_for("extra", "doc", rules) == "Xtra/Dox"
 
 
 def test_squash():

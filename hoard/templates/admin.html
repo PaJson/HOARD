@@ -53,20 +53,30 @@ scans</span></p>
 </table>
 {% endif %}
 
-<h2>Catalog lookup (IGDB)</h2>
-{% if igdb %}
-<p>{{ lookup.matched }} matched &middot; <a href="/review">{{ lookup.review }} unsure &middot; {{ lookup.not_found }} not found</a>
-  {% if lookup.pending %}&middot; {{ lookup.pending }} waiting{% endif %}</p>
-<p class="meta">{{ cached }} cached answers &middot; {{ covers }} covers on disk</p>
-{% else %}
-<p class="warn">Off: put IGDB_CLIENT_ID and IGDB_CLIENT_SECRET in the server's .env and restart it.</p>
-{% endif %}
-
-<h2>Movies and shows (TMDB)</h2>
-<p>{% for cat, n in media.items() %}{{ cat }}: {{ n.matched }} matched &middot; {{ n.not_found }} not found{% if n.pending %} &middot; {{ n.pending }} waiting{% endif %}{{ '' if loop.last else ' / ' }}{% endfor %}</p>
-{% if not tmdb %}
-<p class="warn">Off: put TMDB_TOKEN (the API Read Access Token from themoviedb.org/settings/api) in the server's .env and restart it.</p>
-{% endif %}
+<h2>Catalogs <span class="sum">{{ catalogs|length }}</span></h2>
+<p class="meta">Outside catalogs HOARD looks titles up in, for descriptions, genres, years and covers. They are not
+sources: nothing is listed because of them. IGDB is searched by title, so an unsure match waits for your review;
+TMDB is asked by the id in the folder's name, so nothing is guessed.</p>
+<table class="adm">
+  <thead><tr><th>Catalog</th><th>Serves</th><th class="num">Matched</th><th class="num">Unsure</th>
+    <th class="num">Not found</th><th class="num">Waiting</th></tr></thead>
+  <tbody>
+  {% for cat in catalogs %}
+  {% for c in cat.categories %}
+  <tr{% if not loop.first %} class="more"{% endif %}>
+    <td>{% if loop.first %}{{ cat.name }}{% if not cat.on %} <span class="warn-text">off</span>{% endif %}{% endif %}</td>
+    <td>{{ c.name }}</td>
+    <td class="num">{{ c.matched }}</td>
+    <td class="num">{% if cat.review and c.review %}<a href="/review">{{ c.review }}</a>{% elif cat.review %}0{% endif %}</td>
+    <td class="num">{% if cat.review and c.not_found %}<a href="/review">{{ c.not_found }}</a>{% else %}{{ c.not_found }}{% endif %}</td>
+    <td class="num">{{ c.pending or '' }}</td>
+  </tr>
+  {% endfor %}
+  {% if not cat.on %}<tr class="more"><td></td><td colspan="5" class="warn-text">Off: put {{ cat.off }} in the server's .env and restart it.</td></tr>{% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+<p class="meta">{{ cached }} cached answers &middot; {{ covers }} covers and posters on disk</p>
 {% include '_tmdb.html' %}
 
 <h2>Updates</h2>

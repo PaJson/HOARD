@@ -311,7 +311,7 @@ def check_game(title: str, rows: list[sqlite3.Row], layout: str, rules: Rules) -
         found.append(Finding("no-at-folder", title, "no @ folder; it holds: "
                              + ", ".join(r["label"] for r in plain[:4])))
     else:
-        found += [judge_outside(f"{title}/{r['label']}", r["label"]) for r in plain]
+        found += [judge_outside(f"{title}/{r['label']}", r["label"], rules) for r in plain]
     return [f for f in found if f is not None]
 
 

@@ -193,7 +193,8 @@ def parse_change(form: dict[str, str], rules: Rules) -> Change:
         rule_set.parse(form.get("text", ""))
         return Change(action, text=form.get("text", ""), fields=fields)
     if action == "take":
-        if _offered(form.get("key", ""), rules) is None:
+        # Several keys split by | take them all (no key holds a |: it is the first alternative of a pattern).
+        if not all(_offered(key, rules) is not None for key in form.get("key", "").split("|")):
             raise ValueError("The template offers no such rule.")
         return Change(action, key=form.get("key", ""), fields=fields)
     return Change(action, rule_id=rule_id, fields=fields)
@@ -264,7 +265,8 @@ def changed(rules: Rules, change: Change) -> list[Rule]:
     elif action == "empty":
         out = []
     elif action == "take":
-        out = _taken(out, change.key)
+        for key in change.key.split("|"):
+            out = _taken(out, key)
     return out
 
 
@@ -295,6 +297,9 @@ def describe(change: Change, rules: Rules) -> str:
         return f"Replace every rule with the template's {len(found.rules)} rules (template version {found.version})."
     if change.action == "empty":
         return "Delete every rule: every release becomes the game itself (an entry of @Xtra an extra)."
+    keys = change.key.split("|")
+    if len(keys) > 1:
+        return f"Take all {len(keys)} of the template's suggestions, as listed under “The template offers”."
     rule, in_template = _offered(change.key, rules) or (None, False)
     if rule is None:
         return "Take a rule the template no longer offers."
@@ -338,13 +343,14 @@ def apply_change(conn: sqlite3.Connection, change: Change, rules: Rules) -> Rule
         elif change.action == "import":
             _add_tags(conn, rule_set.parse(change.text).tags, replace_names=True)
         elif change.action == "take":
-            offered = _offered(change.key, rules)
-            if offered is not None and offered[1]:
-                # Seen as it is now, so it is offered again only when the template changes it.
-                conn.execute("INSERT OR REPLACE INTO template_seen (key, content) VALUES (?, ?)",
-                             (change.key, rule_set.content(offered[0])))
-            else:
-                conn.execute("DELETE FROM template_seen WHERE key = ?", (change.key,))
+            for key in change.key.split("|"):
+                offered = _offered(key, rules)
+                if offered is not None and offered[1]:
+                    # Seen as it is now, so it is offered again only when the template changes it.
+                    conn.execute("INSERT OR REPLACE INTO template_seen (key, content) VALUES (?, ?)",
+                                 (key, rule_set.content(offered[0])))
+                else:
+                    conn.execute("DELETE FROM template_seen WHERE key = ?", (key,))
     return read_rules(conn, rules.layouts)
 
 

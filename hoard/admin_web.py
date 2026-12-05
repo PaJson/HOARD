@@ -1,4 +1,4 @@
-"""The Admin page (sources, clients, lookups, events, notifications) and signing in and out as admin.
+"""The Admin page (sources, clients, catalogs, events, notifications) and signing in and out as admin.
 
 It shows, tests and asks for rescans; tokens are made on the command line (python -m hoard.admin), where they are
 shown once.
@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import admin_auth, db, enrich, events, notify, tmdb
 from .admin_auth import ADMIN
+from .categories import CATEGORIES
 from .deps import get_conn
 from .igdb import credentials
 from .web import badge_color, templates
@@ -72,6 +73,24 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
     return list(found.values())
 
 
+# The outside catalogs: name, whether a person reviews unsure matches, and the .env settings that switch it on.
+CATALOGS = {
+    "igdb": ("IGDB", True, "IGDB_CLIENT_ID and IGDB_CLIENT_SECRET"),
+    "tmdb": ("TMDB", False, "TMDB_TOKEN (the API Read Access Token from themoviedb.org/settings/api)"),
+}
+
+
+def catalogs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Return each outside catalog, whether it is on, and the lookup counts of each category it serves."""
+    on = {"igdb": credentials() is not None, "tmdb": tmdb.token() is not None}
+    found = []
+    for key, (name, review, off) in CATALOGS.items():
+        served = [{"name": c.name, **enrich.counts(conn, c.key)} for c in CATEGORIES.values() if c.lookup == key]
+        if served:
+            found.append({"name": name, "on": on[key], "review": review, "off": off, "categories": served})
+    return found
+
+
 def _when(stamp: str) -> datetime:
     """Read a stored UTC time (2026-12-03T21:21:25Z)."""
     return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
@@ -100,9 +119,7 @@ def admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTM
     return templates.TemplateResponse(request, "admin.html", {
         "libraries": libraries(conn),
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
-        "lookup": enrich.counts(conn), "igdb": credentials() is not None,
-        "tmdb": tmdb.token() is not None,
-        "media": {"Movies": enrich.counts(conn, "movies"), "TV shows": enrich.counts(conn, "tv")},
+        "catalogs": catalogs(conn),
         "cached": conn.execute("SELECT COUNT(*) FROM api_cache").fetchone()[0],
         "covers": sum(1 for _ in covers.glob("*.jpg")) if covers.is_dir() else 0,
         "events": dict(conn.execute(

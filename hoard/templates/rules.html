@@ -21,6 +21,7 @@ rules.</p>
 <h2 id="template">The template offers {{ suggestions|length }} change{{ 's' if suggestions|length != 1 }} <span class="sum">template version {{ template_version }}</span></h2>
 <p class="meta">This version of HOARD brings rules your list does not have, or has differently. Nothing changes until you
 take one (after a preview); an ignored one is offered again only when a later template changes it.</p>
+{% if suggestions|length > 1 %}<p>{{ change('take', 'Take all ' ~ suggestions|length, key=suggestions|map(attribute='key')|join('|')) }}</p>{% endif %}
 <table class="adm rules">
   <thead><tr><th>What</th><th>The template's rule</th><th>Yours now</th><th></th></tr></thead>
   <tbody>
