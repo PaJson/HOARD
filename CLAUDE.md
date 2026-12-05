@@ -107,6 +107,20 @@ Split in two by Claude on 2026-12-05, each deployed and approved on its own: 6a 
 - What `bundle` does today (the whole `@GOG` folder is one release) becomes a layout or rule option.
 - Today (checked 2026-12-05): `Game/Version/` already scans (a folder without `@` is a release); files straight in a game folder and installers at the top of a library are only noted as loose files and not scanned.
 
+#### Step 6b part 2: layouts as patterns (design by Claude, 2026-12-06 night, to confirm; the preview is built)
+
+- A layout becomes a named record (table `layouts`: name, kind, patterns, check), started from a template like the rules (`at-folders`, `children`, `movies`, `shows` as today) and edited on the Admin page; a place picks one by name (`sources.layout` keeps the name). Editing a layout previews it on every place that uses it (the place preview, built), then applies it to their kept trees at once (no rescan, no news).
+- Kind `games`: the layout is a list of path patterns below the place, tried in order for each entry of a game folder; the first that matches decides. Segments: `{game}` (a folder; its name is the title and the item key), `@{group}` (a folder whose name starts with the marker written before `{group}`, `@` today; the rest is the release's `folder`), `{release}` (a folder or a file: one release named by itself), `{file}` (a file only), `{folder}` (a folder only). Today's game layouts, written so:
+  - `at-folders`: `{game}/@{group}/{release}` (expected), `{game}/{folder}` (read, the Folder check calls it misplaced).
+  - `children`: `{game}/{folder}` (expected), `{game}/@{group}/{release}` (expected too: `@Xtra` next to Scene releases).
+  - New, from the plan: `{game}/{file}` (files straight in a game folder, each a release); today such a file is a loose-file note.
+  - Not yet: `{file}` at the top with the title read from the name (`setup_{title}_{version}_({build}).exe`, parts like `-1.bin` grouped): it belongs with the GOG agent's version parsing.
+- The depth the agent lists is the longest pattern's (3 for both game layouts, as now).
+- `bundle` (read whole) stays a place setting: it is about one place's folders (`@GOG` in `Games (GOG)`), not about a way of laying out folders.
+- Kinds `movies` and `shows` stay built-in (ids in braces, quality labels, seasons and episode counts are rules of their own); their layouts show their pattern read-only (`{title} ({year}) {tmdb-N}`, `{show}/Season NN`).
+- The Folder check takes what to expect from each pattern's check mark (expected / misplaced) instead of from the layout's name.
+- To confirm: named, shared layouts (not a pattern per place); this pattern syntax; the check marks; `bundle` staying per place; movies and shows staying built-in.
+
 Open questions for the two steps, answered in part 1 (Claude, 2026-12-05, to confirm): the depth is the layout's (games and movies 3 levels, shows all of it); no deltas (optiplex's biggest tree, `Games (Scene)`, is 5.6 MB of JSON, 0.42 MB gzipped); the server keeps the last tree per place (table `trees`) and events still compare items; the tree has its own endpoint (`PUT /api/v1/sources/{id}/tree`) next to the items snapshot, which store agents keep using.
 
 ## Data model
