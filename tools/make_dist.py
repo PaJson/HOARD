@@ -2,7 +2,7 @@
 
 The zip holds the files the app needs at run time (the same list as the release workflow) with no top
 folder, so it unpacks straight into the server's HOARD folder: unzip -o HOARD-x.zip, then ./update.sh.
-Server-only files (.env, config/folder-agent.toml, data/) are never in it, so unpacking cannot overwrite them.
+Server-only files (.env, data/) are never in it, so unpacking cannot overwrite them.
 """
 import argparse
 import subprocess
@@ -16,7 +16,7 @@ from modules.app_info import __version__
 
 # Keep in step with the "Build the zip" step of .github/workflows/release.yml.
 FILES = [
-    "hoard", "agents", "modules", "tools", "samples", "config",
+    "hoard", "agents", "modules", "tools", "samples",
     "requirements.txt", ".env.example", "README.md", "LICENSE",
     "Dockerfile", "compose.yaml", "update.sh", ".dockerignore", "deploy",
 ]

@@ -9,14 +9,31 @@ DEFAULT_DB_PATH = "data/hoard.sqlite3"
 # Before v1.0 there are no migrations: change the schema here, delete data/hoard.sqlite3*,
 # create the source again with hoard.admin and rescan.
 SCHEMA = """
+-- The programs that send snapshots. kind: folder (the folder agent: scans the places set on the Admin page) or single
+-- (one source, made with hoard.admin create-source: a store agent). An agent's token may replace the items of its
+-- own sources and list them; only the token's hash is stored.
+CREATE TABLE IF NOT EXISTS agents (
+    id         INTEGER PRIMARY KEY,
+    kind       TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+
+-- One place a library is read from (label = the library's name, a tab). A folder place has its path, its layout
+-- (at-folders, children, movies, shows), the origin of its releases and the @ folders read whole (bundle, a JSON
+-- list); the Admin page edits them and the agent asks for them (GET /api/v1/agents/me/places).
 CREATE TABLE IF NOT EXISTS sources (
     id                INTEGER PRIMARY KEY,
+    agent_id          INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
     kind              TEXT NOT NULL,
     label             TEXT NOT NULL,
     badge_text        TEXT,
     badge_color       TEXT,
     root_path         TEXT,
-    token_hash        TEXT NOT NULL UNIQUE,
+    layout            TEXT,
+    origin            TEXT,
+    bundle            TEXT NOT NULL DEFAULT '[]',
     last_snapshot_at  TEXT,
     last_heartbeat_at TEXT
 );
@@ -191,6 +208,7 @@ CREATE TABLE IF NOT EXISTS rescans (
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
+CREATE INDEX IF NOT EXISTS idx_sources_agent ON sources(agent_id);
 CREATE INDEX IF NOT EXISTS idx_events_read ON events(read);
 CREATE INDEX IF NOT EXISTS idx_works_status ON works(status);
 CREATE INDEX IF NOT EXISTS idx_releases_item ON releases(item_id);

@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from hoard import db
 from hoard.admin import create_source
-from hoard.classify import Rule, Rules, classify, load_layouts, release_words
+from hoard.classify import Rule, Rules, classify, release_words
 from hoard.main import create_app
 from hoard.rule_set import template_rules
 from hoard.schemas import ReleaseIn
@@ -123,17 +123,6 @@ def test_the_first_enabled_rule_that_matches_decides():
 def test_an_at_rule_that_makes_the_game_itself_gives_the_origin():
     rules = Rules((Rule(1, "at", "Tools", "main"),))
     assert decide(rules, folder="Tools", origin="P2P")[:3] == ("main", None, "Tools")
-
-
-def test_layouts_come_from_the_config_and_the_old_tables_are_refused(tmp_path):
-    assert load_layouts(None) == load_layouts(str(tmp_path / "nope.toml")) == {}
-    cfg = tmp_path / "a.toml"
-    cfg.write_text('[folders]\n\n[[library]]\nname = "S"\npath = "/s"\nlayout = "children"\n\n'
-                   '[[library]]\nname = "G"\npath = "/g"\n', encoding="utf-8")
-    assert load_layouts(str(cfg)) == {"/s": "children", "/g": "at-folders"}
-    cfg.write_text('[words]\nfix = "ignore"\n', encoding="utf-8")
-    with pytest.raises(ValueError, match="Rules page"):
-        load_layouts(str(cfg))
 
 
 def test_a_new_database_starts_from_the_template_and_keeps_the_admin_s_list(tmp_path):

@@ -4,7 +4,7 @@ It reports what it sees (the @ folder a release sits in, the release's name); th
 is. Any unreadable path raises ScanError, so the caller sends nothing and the server keeps the old catalog. A share
 that hangs is caught by watched_snapshot. The folder layouts and the link-file rule are described just below.
 """
-# Layouts (see the config example). Both game layouts are read the same way: every entry (file or folder) under
+# Layouts (set per place on the server's Admin page). Both game layouts are read the same way: every entry (file or folder) under
 # an @ folder is one release (names in `bundle` make the whole @ folder one release: GOG installers + .bin parts),
 # and so is every folder without @ (it takes the library's origin). The layout says which the check expects:
 #
@@ -53,7 +53,7 @@ PROGRESS = _Progress()
 
 @dataclass
 class Library:
-    """One configured library root and how its folders are laid out."""
+    """One place of a library, as the server lists it: its folder, how the folder is laid out, its source."""
     name: str
     path: str
     # Empty: from the layout (movies for "movies", tv for "shows", else games).
@@ -63,13 +63,15 @@ class Library:
     # an @ folder take the folder's name instead (@GOG, @P2P). Empty: the library's name.
     origin: str | None = None
     bundle: list[str] = field(default_factory=list)
+    # The source its snapshot replaces (0: not from the server, a test).
+    source_id: int = 0
 
     def __post_init__(self) -> None:
         """Take the category from the layout when the config does not name one."""
         self.category = self.category or LAYOUT_CATEGORY.get(self.layout, "games")
 
 
-# The category a library holds when its config does not say.
+# The category a library holds when the server does not say.
 LAYOUT_CATEGORY = {"movies": "movies", "shows": "tv"}
 MEDIA_LAYOUTS = tuple(LAYOUT_CATEGORY)
 # Game folders are read alike; the layout says what the folder check expects in them (see the top of the file).
@@ -276,41 +278,32 @@ def scan_library(lib: Library, notes: list[dict[str, str]] | None = None) -> lis
     return items
 
 
-def build_snapshot(libraries: list[Library], now: datetime | None = None) -> dict[str, Any]:
-    """Scan all libraries into one snapshot dict.
+def build_snapshot(lib: Library, now: datetime | None = None) -> dict[str, Any]:
+    """Scan one place into a snapshot dict for its source.
 
-    An item's key is its folder name, unique within one library block (one source), so renaming a library changes
-    nothing but its tab. Several blocks in one snapshot (the agent run by hand, one source) get the library name too.
+    An item's key is its folder name, unique within one place (one source), so renaming a library changes nothing
+    but its tab.
     """
-    items = []
     notes: list[dict[str, str]] = []
-    for lib in libraries:
-        found_notes: list[dict[str, str]] = []
-        found = scan_library(lib, found_notes)
-        if len(libraries) > 1:
-            for item in found:
-                item["key"] = f"folder:{lib.name}/{item['key'].removeprefix('folder:')}"
-            for note in found_notes:
-                note["path"] = f"{lib.name}/{note['path']}"
-        items.extend(found)
-        notes.extend(found_notes)
+    items = scan_library(lib, notes)
     stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"generated_at": stamp, "items": items, "notes": notes}
 
 
-# The threads of scans that hung, per key (a library's path), with the path each hung on. A read stuck in the kernel
-# (a CIFS share with the "hard" option) cannot be cancelled, so the thread stays; while it does, later rounds with
-# that key are refused instead of piling up more stuck threads. Other libraries go on.
+# The threads of scans that hung, per place (its path), with the path each hung on. A read stuck in the kernel
+# (a CIFS share with the "hard" option) cannot be cancelled, so the thread stays; while it does, later rounds of
+# that place are refused instead of piling up more stuck threads. Other places go on.
 _stuck: dict[str, tuple[threading.Thread, str]] = {}
 
 
-def watched_snapshot(libraries: list[Library], stall_seconds: float, key: str = "") -> dict[str, Any]:
-    """Build the snapshot in a thread and raise ScanError if it reads nothing new for stall_seconds.
+def watched_snapshot(lib: Library, stall_seconds: float) -> dict[str, Any]:
+    """Build the place's snapshot in a thread and raise ScanError if it reads nothing new for stall_seconds.
 
     A big library is fine as long as it keeps moving; only a read that hangs (a share that stops answering)
-    trips it. The stuck thread is left behind (daemon) and the next call with the same key (the library) refuses
-    to start until it ends.
+    trips it. The stuck thread is left behind (daemon) and the next call for the same place refuses to start until
+    it ends.
     """
+    key = lib.path
     if key in _stuck:
         thread, path = _stuck[key]
         if thread.is_alive():
@@ -321,7 +314,7 @@ def watched_snapshot(libraries: list[Library], stall_seconds: float, key: str = 
     def work() -> None:
         """Run the scan and keep its snapshot or its error for the caller."""
         try:
-            result["snapshot"] = build_snapshot(libraries)
+            result["snapshot"] = build_snapshot(lib)
         except BaseException as e:  # noqa: BLE001 - handed to the caller, which raises it again
             result["error"] = e
 

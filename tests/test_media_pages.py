@@ -38,12 +38,14 @@ def site(tmp_path, monkeypatch):
     app = create_app(path)
     with TestClient(app) as web:
         conn = db.connect(path)
-        sid, tok = create_source(conn, "folder", "Local")
+        # One source per place, as the Admin page makes them.
+        sources = [(lib, *create_source(conn, "folder", lib.name, root_path=lib.path)) for lib in libs]
 
         def scan():
-            r = web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"},
-                        json=build_snapshot(libs))
-            assert r.status_code == 200, r.text
+            for lib, sid, tok in sources:
+                r = web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"},
+                            json=build_snapshot(lib))
+                assert r.status_code == 200, r.text
 
         scan()
         items = {}

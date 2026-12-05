@@ -17,12 +17,12 @@ ACTIONS = ("add", "edit", "delete", "move", "off", "on", "import", "reset", "emp
 ROLE_WORDS = {"main": "the game itself", "dlc": "DLC", "update": "an update", "extra": "an extra"}
 
 
-def read_rules(conn: sqlite3.Connection, layouts: dict[str, str] | None = None) -> Rules:
-    """Return the rule list stored in the database, with the libraries' layouts from the config."""
+def read_rules(conn: sqlite3.Connection) -> Rules:
+    """Return the rule list stored in the database."""
     rules = tuple(Rule(r["id"], r["scope"], r["pattern"], r["role"], r["tag"], r["match"], bool(r["confirm"]),
                        r["advice"], bool(r["enabled"]), r["template_key"], bool(r["entries"]))
                   for r in conn.execute("SELECT * FROM rules ORDER BY position, id"))
-    return Rules(rules, dict(layouts or {}))
+    return Rules(rules)
 
 
 def tag_names(conn: sqlite3.Connection) -> dict[str, str]:
@@ -352,7 +352,7 @@ def apply_change(conn: sqlite3.Connection, change: Change, rules: Rules) -> Rule
                                  (key, rule_set.content(offered[0])))
                 else:
                     conn.execute("DELETE FROM template_seen WHERE key = ?", (key,))
-    return read_rules(conn, rules.layouts)
+    return read_rules(conn)
 
 
 def reclassify(conn: sqlite3.Connection, rules: Rules) -> int:

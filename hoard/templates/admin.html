@@ -3,18 +3,27 @@
 {% block content %}
 <h1>Admin</h1>
 
-<h2>Libraries <span class="sum">{{ libraries|length }}</span></h2>
+<h2 id="libraries">Libraries <span class="sum">{{ libraries|length }}</span></h2>
 <p class="meta">Each library is a tab on the category pages. A library can be spread over several places (folders,
-disks, shares, later store accounts); each place is a source, scanned on its own with its own token, and keeps its
-last state while it cannot be read. The grey text says what reads a place (<em>folder</em>: the folder agent) and its
-source id, which <code>python -m hoard.admin list-sources</code> and <code>delete-source --id N</code> use.</p>
+disks, shares, later store accounts); each place is a source, scanned on its own, and keeps its last state while it
+cannot be read. The folder agent asks for its places before every scan, so a change here needs no restart. The grey
+text says what reads a place (<em>folder</em>: the folder agent) and its source id.</p>
+{% if done %}<p class="ok">{{ done }}</p>{% endif %}
+{% if doomed %}
+<form method="post" action="/admin/places" class="adm-test warn-box">
+  <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ doomed.id }}">
+  Delete the place {{ doomed.root_path }} of {{ doomed.label }} with its {{ doomed['items']|plural('item') }}, their
+  releases and events? Catalog matches and review choices stay. The folders themselves are not touched.
+  <button type="submit">Delete</button> <a href="/admin#libraries">Cancel</a>
+</form>
+{% endif %}
 <form method="post" action="/admin/rescan" class="adm-test">
   <input type="hidden" name="source" value="all">
   <button type="submit" {{ 'disabled' if not libraries }}>Rescan all</button>
   <span class="meta">The agents check for a rescan every half minute; reload this page to see the new scan time.</span>
 </form>
 <table class="adm">
-  <thead><tr><th>Library</th><th>Where</th><th class="num">Items</th><th class="num">Missing</th>
+  <thead><tr><th>Library</th><th>Where</th><th>Layout</th><th class="num">Items</th><th class="num">Missing</th>
     <th>Last scan</th><th></th></tr></thead>
   <tbody>
   {% for lib in libraries %}
@@ -22,20 +31,48 @@ source id, which <code>python -m hoard.admin list-sources</code> and <code>delet
   <tr{% if not loop.first %} class="more"{% endif %}>
     <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>{% endif %}</td>
     <td>{{ p.where }} <span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
+    <td>{% if p.layout %}{{ p.layout }}{% if p.origin %} <span class="meta">origin {{ p.origin }}</span>{% endif %}{% if p.bundle %} <span class="meta">whole: {% for b in p.bundle %}@{{ b }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}{% endif %}</td>
     <td class="num">{{ p.current }}</td>
     <td class="num">{{ p.missing or '' }}</td>
     <td>{{ p.snapshot|utc if p.snapshot else 'never' }}{% if p.behind %} <span class="warn-text">behind the others: missed a scan?</span>{% endif %}
       {% if p.rescan %}<br><span class="meta">rescan asked {{ p.rescan|utc }}, waiting for the agent</span>
       {% if p.quiet %}<span class="warn-text">it has not checked in {{ 'since ' ~ p.heartbeat|utc if p.heartbeat else 'yet' }}: is it running?</span>{% endif %}{% endif %}</td>
-    <td><form method="post" action="/admin/rescan" class="rule-btn"><input type="hidden" name="source" value="{{ p.id }}">
-      <button type="submit" {{ 'disabled' if p.rescan }}>Rescan</button></form></td>
+    <td class="rule-acts"><form method="post" action="/admin/rescan" class="rule-btn"><input type="hidden" name="source" value="{{ p.id }}">
+      <button type="submit" {{ 'disabled' if p.rescan }}>Rescan</button></form>{% if p.kind == 'folder' %}<a class="rule-link" href="/admin?edit={{ p.id }}#place">Edit</a><a class="rule-link" href="/admin?delete={{ p.id }}#libraries">Delete</a>{% endif %}</td>
   </tr>
   {% endfor %}
   {% else %}
-  <tr><td colspan="6" class="empty">No libraries yet.</td></tr>
+  <tr><td colspan="7" class="empty">No libraries yet: add a place below.</td></tr>
   {% endfor %}
   </tbody>
 </table>
+
+<h3 id="place">{% if form.id %}Change the place {{ form.path }}{% else %}Add a place{% endif %}</h3>
+{% if errors %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if agents %}
+<form method="post" action="/admin/places" class="rule-add">
+  <input type="hidden" name="action" value="{{ 'edit' if form.id else 'add' }}">
+  {% if form.id %}<input type="hidden" name="id" value="{{ form.id }}">{% endif %}
+  {% if agents|length > 1 and not form.id %}<label>read by <select name="agent">{% for a in agents %}<option value="{{ a.id }}"{{ ' selected' if form.agent == a.id|string }}>{{ a.label }} (agent {{ a.id }})</option>{% endfor %}</select></label>{% endif %}
+  <label>library <input name="library" required maxlength="100" size="18" list="library-names" placeholder="Games (GOG)" value="{{ form.library }}"></label>
+  <label>folder <input name="path" required maxlength="1000" size="34" placeholder="/srv/Storage1/Games (GOG)" value="{{ form.path }}"></label>
+  <label>layout <select name="layout">{% for key, (category, text) in layouts.items() %}<option value="{{ key }}" title="{{ text }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ category }})</option>{% endfor %}</select></label>
+  <label>origin <input name="origin" maxlength="100" size="10" placeholder="GOG" value="{{ form.origin }}"></label>
+  <label title="@ folders whose files are one release (GOG's installer and its .bin parts)">read whole <input name="bundle" maxlength="200" size="10" placeholder="GOG" value="{{ form.bundle }}"></label>
+  <button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <a href="/admin#libraries">Cancel</a>{% endif %}
+</form>
+<datalist id="library-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
+<p class="meta"><em>Library</em>: the tab's name; a second place with the same name joins that tab. <em>Folder</em>:
+the path as the folder agent sees it. <em>Layout</em>:
+{% for key, (category, text) in layouts.items() %}<code>{{ key }}</code> {{ text }}{{ '; ' if not loop.last else '.' }}{% endfor %}
+<em>Origin</em>: where the releases came from (Scene), shown as a badge; empty: the library's name. In game libraries
+the game itself in an @ folder takes the folder's name instead (@GOG, @P2P). <em>Read whole</em>: @ folder names,
+comma-separated, whose content is one release. A new folder, layout, origin or read-whole list makes the next scan a
+baseline, so it reports no news.</p>
+{% else %}
+<p class="meta">There is no folder agent yet. In Docker the server makes it when it starts
+(<code>python -m hoard.admin ensure-agent</code>).</p>
+{% endif %}
 
 <h2>Folder rules</h2>
 <p><a href="/admin/rules">Rules</a> <span class="meta">what decides each release's section and tag, with what each

@@ -20,27 +20,33 @@ Needs Docker with compose. The shares are expected at `/srv/Storage1`, `/srv/Sto
 
 ```
 cp .env.example .env                                   # optional settings, see the file
-cp config/folder-agent.example.toml config/folder-agent.toml   # then edit the libraries (see config/README.md)
 install -d -o 10001 -g 10001 data                      # database and the agent's token live here
 docker compose up -d --build
 ```
 
-The server listens on `127.0.0.1:7777`; put nginx in front (`deploy/nginx.example.conf`). On start the server makes a source for each `[[library]]` block of the folder agent's config and keeps their tokens in `data/folder-agent.json`; the agent then scans every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
+The server listens on `127.0.0.1:7777`; put nginx in front (`deploy/nginx.example.conf`). On start the server makes the folder agent and keeps its token in `data/folder-agent.json`. Sign in as admin and add your libraries on the Admin page (`/admin`, see below); the agent asks the server for them before every scan, scans a new one within half a minute and then every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
 
 Set `HOARD_ADMIN_PASSWORD` in `.env` and sign in at `/login`: the Review and Admin pages, every change to the catalog and the folder paths need it. Browsing, downloads and the Updates page stay open to anyone who can reach HOARD. Without a password nobody is admin.
 
 ### Libraries and sources
 
-A library is a name, and a tab on the category pages (Games, Games (GOG), Movies...). A source is one place a library is read from: a folder, disk or share now, a store account later. Each source has its own token and is scanned on its own, so a share that cannot be read keeps its last state without holding up the others. One library can have several sources: give two `[[library]]` blocks the same `name` and different paths. The Admin page lists each library with a row per source; the grey text there says what reads it (`folder`: the folder agent) and its source id.
+A library is a name, and a tab on the category pages (Games, Games (GOG), Movies...). A source is one place a library is read from: a folder, disk or share now, a store account later. Each place is scanned on its own, so a share that cannot be read keeps its last state without holding up the others. One library can have several places: give two places the same library name.
 
-A source is found by its path, and its items by their folder names, so renaming a library in the config only renames its tab: no news, nothing missing. A new path is a new source; its first scan only sets what it has, so it gives no news either. A block removed from the config keeps its items until you delete the source:
+Places are added, changed and deleted on the Admin page (`/admin`, Libraries). A place has:
+
+- a library name (its tab) and a folder, the path as the folder agent sees it (`/srv/Storage1/Games (GOG)`);
+- a layout: `at-folders` (`<game>/@Folder/<entry>`: the game in an `@` folder named after where it came from, `@Update`, `@DLC`, `@Xtra/<Name>`), `children` (`<game>/<release>`: Scene release folders), `movies` (`<Title (Year) {tmdb-123}>`) or `shows` (`<Show {tvdb-456}>/Season 01`);
+- an origin (where its releases came from, shown as a badge; empty: the library's name);
+- for games, the `@` folders whose whole content is one release (`GOG`: an installer and its `.bin` parts).
+
+The agent asks for its places before every scan (`GET /api/v1/agents/me/places`), so a change needs no restart. Items are keyed by their folder names, so renaming a library only renames its tab: no news, nothing missing. A new place's first scan only sets what it has, and so does the next scan after its folder, layout, origin or `@` folders changed, so neither floods the Updates page. Deleting a place takes its items, releases and events with it; catalog matches and review choices belong to titles, not places, so they stay. On the command line:
 
 ```
-docker compose exec hoard python -m hoard.admin list-sources              # id, kind, library, path
+docker compose exec hoard python -m hoard.admin list-sources              # id, kind, library, path, layout
 docker compose exec hoard python -m hoard.admin delete-source --id 4      # its items, releases and events go
 ```
 
-Catalog matches and review choices belong to titles, not sources, so they stay. A new source gets the highest id plus one, so after deleting every source the numbering starts at 1 again.
+A new source gets the highest id plus one, so after deleting every source the numbering starts at 1 again.
 
 ### Covers and descriptions (IGDB)
 

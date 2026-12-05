@@ -1,6 +1,3 @@
-import pytest
-
-from agents.folder_agent import __main__ as cli
 from agents.folder_agent.scanner import Library, scan_library
 from hoard.classify import Rule, Rules
 from hoard.folder_check import folder_for, judge_entry, kind_of, squash
@@ -153,23 +150,3 @@ def test_where_a_misplaced_folder_belongs_comes_from_the_rules():
 
 def test_squash():
     assert squash("Key-Gens") == "keygens" and squash("How To") == "howto"
-
-
-TWO_DISKS = """
-[[library]]
-name = "Games (GOG)"
-path = "/srv/Storage1/Games (GOG)"
-[[library]]
-name = "Games (GOG)"
-path = "/srv/Storage2/Games (GOG)"
-"""
-
-
-def test_load_config_allows_a_library_in_two_places_but_not_a_path_twice(tmp_path):
-    cfg = tmp_path / "c.toml"
-    cfg.write_text(TWO_DISKS)
-    _, libraries = cli.load_config(str(cfg))
-    assert [lib.name for lib in libraries] == ["Games (GOG)", "Games (GOG)"]
-    cfg.write_text(TWO_DISKS.replace("Storage2", "Storage1"))
-    with pytest.raises(SystemExit, match="appears more than once"):
-        cli.load_config(str(cfg))

@@ -73,6 +73,7 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .adm-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; color: #fff; font-size: 11px;
   font-weight: 700; }
 .adm-test { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-top: 12px; }
+.warn-box { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 12px; }
 .ok { color: #1d7a3a; }
 @media (max-width: 700px) { .adm { display: block; overflow-x: auto; } }
 .adm.rules tr.zero td { color: var(--muted); }

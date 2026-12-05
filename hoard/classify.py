@@ -6,9 +6,8 @@ looks at one name (its scope) and gives a role and, for an extra, a tag. Nothing
 """
 import fnmatch
 import re
-import tomllib
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import cached_property
 from typing import NamedTuple
 
@@ -117,13 +116,8 @@ class Hit(NamedTuple):
 
 @dataclass(frozen=True)
 class Rules:
-    """The rule list in use, in order (switched-off rules included), and each library's layout.
-
-    `layouts` maps a library's path to its layout (from the folder agent's [[library]] blocks), for the Folder
-    check page.
-    """
+    """The rule list in use, in order (switched-off rules included)."""
     rules: tuple[Rule, ...] = ()
-    layouts: dict[str, str] = field(default_factory=dict)
 
     @cached_property
     def by_scope(self) -> dict[str, tuple[Rule, ...]]:
@@ -165,26 +159,6 @@ class Decision(NamedTuple):
     decided_by: str
     rule: str | None
     rule_id: int | None = None
-
-
-def load_layouts(path: str | None) -> dict[str, str]:
-    """Return each library's layout by its path, from the folder agent's config ({} without one).
-
-    A block without a layout is at-folders, as in the agent. The [folders] and [words] tables are gone (the Rules
-    page replaced them); a config that still has entries is refused, so they are not silently lost.
-    """
-    if not path:
-        return {}
-    try:
-        with open(path, "rb") as f:
-            cfg = tomllib.load(f)
-    except FileNotFoundError:
-        return {}
-    for table in ("folders", "words"):
-        if cfg.get(table):
-            raise ValueError(f"{path}: the [{table}] table is no longer read; add those rules on the Rules page "
-                             "(/admin/rules) and remove the table")
-    return {lib["path"]: lib.get("layout", "at-folders") for lib in cfg.get("library", []) if "path" in lib}
 
 
 def scope_of(folder: str | None, label: str, rules: Rules) -> tuple[str, str]:

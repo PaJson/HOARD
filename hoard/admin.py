@@ -1,44 +1,57 @@
-"""Command line admin: create sources and clients and their tokens (a token is shown once)."""
+"""Command line admin: create agents, sources and clients and their tokens (a token is shown once)."""
 import argparse
 import json
 import os
 import sqlite3
-import tomllib
 from contextlib import closing
 from pathlib import Path
 from typing import Any
-
-from modules.sources import library_places
 
 from . import db, notify
 from .auth import hash_token, new_token
 
 USAGE = """
-python -m hoard.admin create-source --kind folder --label Local --badge-text LOCAL
+python -m hoard.admin create-source --kind gog --label GOG --badge-text GOG
 python -m hoard.admin list-sources
 python -m hoard.admin create-client --label "Desktop"
 python -m hoard.admin list-clients
 python -m hoard.admin test-notify
-python -m hoard.admin ensure-sources --config /config/folder-agent.toml --credentials /data/folder-agent.json
+python -m hoard.admin ensure-agent --credentials /data/folder-agent.json
 python -m hoard.admin delete-source --id 1
 
-The token is printed once; only its hash is stored. ensure-sources is for container start-up: it makes every
-[[library]] block of the folder agent's config a source of kind folder (named after the library, found by its
-path), writing the tokens to the credentials file when one is missing or no longer matches the database.
-delete-source removes a source with its items, releases and events (catalog matches and review choices stay).
+The token is printed once; only its hash is stored. create-source makes a source with an agent of its own (a store
+agent sends to it with that token). ensure-agent is for container start-up: it makes the folder agent and writes
+its token to the credentials file when the file is missing or no longer matches the database. The folder agent's
+places (libraries) are edited on the Admin page. delete-source removes a source with its items, releases and events
+(catalog matches and review choices stay).
 """
+
+# The folder agent compose starts: found by its kind, so a lost credentials file only gives it a new token.
+FOLDER_AGENT = ("folder", "Folder agent")
+
+
+def create_agent(conn: sqlite3.Connection, kind: str, label: str) -> tuple[int, str]:
+    """Add an agent and return (id, token); only the token's hash is stored."""
+    token = new_token()
+    with conn:
+        cur = conn.execute("INSERT INTO agents (kind, label, token_hash, created_at) VALUES (?,?,?,?)",
+                           (kind, label, hash_token(token), db.utcnow_iso()))
+    assert cur.lastrowid is not None  # an INSERT always sets it
+    return cur.lastrowid, token
 
 
 def create_source(conn: sqlite3.Connection, kind: str, label: str,
                   badge_text: str | None = None, badge_color: str | None = None,
                   root_path: str | None = None) -> tuple[int, str]:
-    """Add a source and return (id, token); only the token's hash is stored."""
-    token = new_token()
+    """Add a source with an agent of its own and return (source id, the agent's token).
+
+    The agent is of kind "single" (it sends this one source), so it is never taken for the folder agent.
+    """
+    agent_id, token = create_agent(conn, "single", label)
     with conn:
         cur = conn.execute(
-            "INSERT INTO sources (kind, label, badge_text, badge_color, root_path, token_hash)"
-            " VALUES (?,?,?,?,?,?)",
-            (kind, label, badge_text, badge_color, root_path, hash_token(token)),
+            "INSERT INTO sources (agent_id, kind, label, badge_text, badge_color, root_path) VALUES (?,?,?,?,?,?)",
+            (agent_id, kind, label, badge_text, badge_color, root_path),
         )
     assert cur.lastrowid is not None  # an INSERT always sets it
     return cur.lastrowid, token
@@ -54,61 +67,47 @@ def create_client(conn: sqlite3.Connection, label: str) -> tuple[int, str]:
     return cur.lastrowid, token
 
 
-def write_credentials(path: Path, sources: dict[str, dict[str, Any]]) -> None:
-    """Write the agent's tokens per source as JSON, readable only by the owner, replacing any old file."""
+def write_credentials(path: Path, credentials: dict[str, Any]) -> None:
+    """Write an agent's id and token as JSON, readable only by the owner, replacing any old file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    # Create the file private from the start, so the tokens are never briefly world-readable.
+    # Create the file private from the start, so the token is never briefly world-readable.
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"sources": sources}, f)
+        json.dump(credentials, f)
     os.replace(tmp, path)
 
 
-def _saved_sources(credentials: Path) -> dict[str, Any]:
-    """Return the sources in a credentials file, or {} when it is missing or not in the expected shape."""
+def _saved(credentials: Path) -> dict[str, Any]:
+    """Return the agent id and token in a credentials file, or {} when it is missing or not in the expected shape."""
     try:
-        saved = json.loads(credentials.read_text(encoding="utf-8"))["sources"]
-    except (OSError, ValueError, KeyError, TypeError):
+        saved = json.loads(credentials.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {}
     return saved if isinstance(saved, dict) else {}
 
 
-def ensure_sources(conn: sqlite3.Connection, kind: str, places: list[tuple[str, str]],
-                   credentials: Path) -> list[str]:
-    """Make sure each (library name, path) has a source and the file a working token; return the paths fixed.
+def ensure_agent(conn: sqlite3.Connection, kind: str, label: str, credentials: Path) -> bool:
+    """Make sure an agent of this kind exists and the file holds its working token; return True when it was written.
 
-    A source is found by its kind and path (root_path): it keeps its id and items when its token was lost, and takes
-    a new library name from the config. Places no longer in the config are left alone (delete-source removes one);
-    their tokens leave the file.
+    The agent is found by its kind (the oldest one), so a lost or stale file gives it a new token and its places
+    stay its own.
     """
-    saved = _saved_sources(credentials)
-    tokens: dict[str, dict[str, Any]] = {}
-    fixed = []
-    for label, root in places:
-        row = conn.execute("SELECT id, label FROM sources WHERE kind = ? AND root_path = ? ORDER BY id",
-                           (kind, root)).fetchone()
-        if row is not None and row["label"] != label:
-            with conn:
-                conn.execute("UPDATE sources SET label = ? WHERE id = ?", (label, row["id"]))
-        entry = saved.get(root)
-        if (row is not None and isinstance(entry, dict) and entry.get("source_id") == row["id"]
-                and isinstance(entry.get("token"), str) and conn.execute(
-                    "SELECT 1 FROM sources WHERE id = ? AND token_hash = ?",
-                    (row["id"], hash_token(entry["token"]))).fetchone()):
-            tokens[root] = entry
-            continue
-        if row is None:
-            source_id, token = create_source(conn, kind, label, root_path=root)
-        else:
-            source_id, token = row["id"], new_token()
-            with conn:
-                conn.execute("UPDATE sources SET token_hash = ? WHERE id = ?", (hash_token(token), source_id))
-        tokens[root] = {"source_id": source_id, "token": token}
-        fixed.append(root)
-    if fixed or set(saved) != set(tokens):
-        write_credentials(credentials, tokens)
-    return fixed
+    row = conn.execute("SELECT id FROM agents WHERE kind = ? ORDER BY id", (kind,)).fetchone()
+    saved = _saved(credentials)
+    token = saved.get("token")
+    if (row is not None and saved.get("agent_id") == row["id"] and isinstance(token, str)
+            and conn.execute("SELECT 1 FROM agents WHERE id = ? AND token_hash = ?",
+                             (row["id"], hash_token(token))).fetchone()):
+        return False
+    if row is None:
+        agent_id, token = create_agent(conn, kind, label)
+    else:
+        agent_id, token = row["id"], new_token()
+        with conn:
+            conn.execute("UPDATE agents SET token_hash = ? WHERE id = ?", (hash_token(token), agent_id))
+    write_credentials(credentials, {"agent_id": agent_id, "token": token})
+    return True
 
 
 def delete_source(conn: sqlite3.Connection, source_id: int) -> int:
@@ -151,9 +150,8 @@ def main() -> None:
     c.add_argument("--badge-text")
     c.add_argument("--badge-color")
     c.add_argument("--root-path")
-    e = sub.add_parser("ensure-sources", help="the folder agent's sources, from its config")
-    e.add_argument("--config", required=True, help="the folder agent's TOML config")
-    e.add_argument("--credentials", required=True, help="JSON file the agent reads its tokens from")
+    e = sub.add_parser("ensure-agent", help="the folder agent and its token, at container start")
+    e.add_argument("--credentials", required=True, help="JSON file the agent reads its token from")
     d = sub.add_parser("delete-source", help="a source with its items, releases and events")
     d.add_argument("--id", type=int, required=True)
     sub.add_parser("list-sources")
@@ -172,11 +170,9 @@ def main() -> None:
             sid, token = create_source(conn, args.kind, args.label, args.badge_text,
                                        args.badge_color, args.root_path)
             print(f"Source {sid} created. Token (shown once, store it safely):\n{token}")
-        elif args.cmd == "ensure-sources":
-            with open(args.config, "rb") as f:
-                places = library_places(tomllib.load(f))
-            fixed = ensure_sources(conn, "folder", places, Path(args.credentials))
-            print(f"New tokens for: {', '.join(fixed)}." if fixed else f"Tokens are up to date ({len(places)} sources).")
+        elif args.cmd == "ensure-agent":
+            written = ensure_agent(conn, *FOLDER_AGENT, Path(args.credentials))
+            print("The folder agent has a new token." if written else "The folder agent's token is up to date.")
         elif args.cmd == "delete-source":
             row = conn.execute("SELECT label FROM sources WHERE id = ?", (args.id,)).fetchone()
             if row is None:
@@ -189,9 +185,10 @@ def main() -> None:
             for r in conn.execute("SELECT id, label, created_at FROM clients"):
                 print(f"{r['id']}\t{r['label']}\tcreated: {r['created_at']}")
         else:
-            for r in conn.execute("SELECT id, kind, label, root_path, last_snapshot_at FROM sources ORDER BY id"):
-                print(f"{r['id']}\t{r['kind']}\t{r['label']}\t{r['root_path'] or '-'}\t"
-                      f"last snapshot: {r['last_snapshot_at']}")
+            for r in conn.execute("SELECT id, agent_id, kind, label, root_path, layout, last_snapshot_at"
+                                  " FROM sources ORDER BY id"):
+                print(f"{r['id']}\t{r['kind']}\t{r['label']}\t{r['root_path'] or '-'}\t{r['layout'] or '-'}\t"
+                      f"agent {r['agent_id']}\tlast snapshot: {r['last_snapshot_at']}")
 
 
 if __name__ == "__main__":

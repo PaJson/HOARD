@@ -102,7 +102,7 @@ def test_admin_page_groups_the_places_of_a_library_and_flags_one_behind(env):
         conn.execute("UPDATE sources SET last_snapshot_at = ? WHERE id = ?", (stamp, sid))
     conn.commit()
     page = env["client"].get("/admin").text
-    table = page.split("<h2>Libraries")[1].split("</table>")[0]
+    table = page.split(">Libraries <span")[1].split("</table>")[0]
     assert table.count(">Games (GOG)</span>") == 1 and 'class="more"' in table
     first, second = table.index("/srv/Storage1/GOG"), table.index("/srv/Storage2/GOG")
     assert first < second and "behind the others" in table[second:]
@@ -149,3 +149,87 @@ def test_rescan_warns_when_the_agent_has_not_checked_in(env):
     place = libraries(env["conn"], now=beat_at + timedelta(minutes=1))[0]["places"][0]
     assert place["rescan"] and not place["quiet"]
     assert libraries(env["conn"], now=beat_at + timedelta(minutes=3))[0]["places"][0]["quiet"]
+
+
+def places_env(env, tmp_path):
+    from hoard.admin import FOLDER_AGENT, ensure_agent
+
+    ensure_agent(env["conn"], *FOLDER_AGENT, tmp_path / "folder-agent.json")
+    return env["client"]
+
+
+def change(client, **fields):
+    return client.post("/admin/places", data=fields, follow_redirects=False)
+
+
+def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
+    client, conn = places_env(env, tmp_path), env["conn"]
+    page = client.get("/admin").text
+    assert "Add a place" in page and "at-folders (games)" in page and "shows (tv)" in page
+    r = change(client, action="add", library=" Games  (GOG) ", path="/srv/Storage1/Games (GOG)", layout="at-folders",
+               origin="GOG", bundle="@GOG, Patches")
+    assert r.status_code == 303 and r.headers["location"] == "/admin?done=added#libraries"
+    row = conn.execute("SELECT * FROM sources WHERE root_path = '/srv/Storage1/Games (GOG)'").fetchone()
+    assert (row["label"], row["layout"], row["origin"], row["bundle"]) == ("Games (GOG)", "at-folders", "GOG",
+                                                                           '["GOG", "Patches"]')
+    sid = row["id"]
+    # Its first scan is asked for at once; the agent's list says how to scan it.
+    assert conn.execute("SELECT 1 FROM rescans WHERE source_id = ?", (sid,)).fetchone()
+    assert "first scan reports no news" in client.get("/admin?done=added").text
+    page = client.get(f"/admin?edit={sid}").text
+    assert "Change the place /srv/Storage1/Games (GOG)" in page and 'value="GOG, Patches"' in page
+
+    # A new name only renames the tab; a new origin makes the next scan a baseline and asks for it.
+    conn.execute("UPDATE sources SET last_snapshot_at = '2026-12-05T10:00:00Z' WHERE id = ?", (sid,))
+    conn.execute("DELETE FROM rescans")
+    conn.commit()
+    fields = {"action": "edit", "id": str(sid), "library": "GOG", "path": "/srv/Storage1/Games (GOG)",
+              "layout": "at-folders", "origin": "GOG", "bundle": "GOG, Patches"}
+    assert change(client, **fields).headers["location"] == "/admin?done=saved#libraries"
+    row = conn.execute("SELECT label, last_snapshot_at FROM sources WHERE id = ?", (sid,)).fetchone()
+    assert tuple(row) == ("GOG", "2026-12-05T10:00:00Z")
+    assert change(client, **{**fields, "origin": "Good Old Games"}).headers["location"] == "/admin?done=rescan#libraries"
+    row = conn.execute("SELECT origin, last_snapshot_at FROM sources WHERE id = ?", (sid,)).fetchone()
+    assert tuple(row) == ("Good Old Games", None)
+    assert conn.execute("SELECT 1 FROM rescans WHERE source_id = ?", (sid,)).fetchone()
+
+    # Deleting asks first, then takes the place with its items.
+    page = client.get(f"/admin?delete={sid}").text
+    assert "Delete the place /srv/Storage1/Games (GOG) of GOG with its 0 items" in page
+    assert change(client, action="delete", id=str(sid)).headers["location"] == "/admin?done=deleted#libraries"
+    assert conn.execute("SELECT 1 FROM sources WHERE id = ?", (sid,)).fetchone() is None
+
+
+@pytest.mark.parametrize(("fields", "reason"), [
+    ({"library": "", "path": "/srv/x", "layout": "at-folders"}, "Give the library a name."),
+    ({"library": "Games", "path": "", "layout": "at-folders"}, "Give the folder&#39;s path"),
+    ({"library": "Games", "path": "/srv/x", "layout": "nope"}, "Unknown layout"),
+    ({"library": "Movies", "path": "/srv/m", "layout": "movies", "bundle": "GOG"}, "Only game libraries"),
+    ({"library": "Games", "path": "/srv/Taken", "layout": "at-folders"}, "/srv/Taken is already a place."),
+])
+def test_a_bad_place_is_refused_with_a_reason(env, tmp_path, fields, reason):
+    client = places_env(env, tmp_path)
+    assert change(client, action="add", library="Games", path="/srv/Taken", layout="at-folders").status_code == 303
+    r = change(client, action="add", **fields)
+    assert r.status_code == 400 and reason in r.text
+    assert env["conn"].execute("SELECT COUNT(*) FROM sources WHERE kind = 'folder' AND agent_id = 2").fetchone()[0] == 1
+
+
+def test_a_library_may_have_two_places_and_the_agent_lists_them(env, tmp_path):
+    client = places_env(env, tmp_path)
+    for disk in ("Storage1", "Storage2"):
+        change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="at-folders")
+    change(client, action="add", library="TV Shows", path="/srv/Media/TV", layout="shows", origin="Sorted")
+    token = (tmp_path / "folder-agent.json").read_text()
+    import json
+
+    r = client.get("/api/v1/agents/me/places", headers={"Authorization": f"Bearer {json.loads(token)['token']}"})
+    assert [(p["library"], p["path"], p["category"]) for p in r.json()["places"]] == [
+        ("Games (GOG)", "/srv/Storage1/Games (GOG)", "games"), ("Games (GOG)", "/srv/Storage2/Games (GOG)", "games"),
+        ("TV Shows", "/srv/Media/TV", "tv")]
+
+
+def test_places_are_changed_by_the_admin_only(env, tmp_path, visitor):
+    client = places_env(env, tmp_path)
+    assert change(client, action="add", library="Games", path="/srv/x", layout="at-folders").status_code == 403
+    assert env["conn"].execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 1

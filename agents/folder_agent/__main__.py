@@ -1,35 +1,54 @@
-"""Scan the configured libraries and PUT one snapshot per [[library]] block to the server (once, or every N minutes).
+"""Ask the server which places to scan, scan each and PUT its snapshot to the server (once, or every N minutes).
 
-Each block is its own source on the server. If its folder cannot be read, nothing is sent for it and it keeps its
-old data; the other blocks go on.
+Each place is its own source on the server. If its folder cannot be read, nothing is sent for it and it keeps its
+old data; the other places go on.
 """
 import argparse
 import json
 import os
 import sys
 import time
-import tomllib
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
+
+import requests
 
 from .scanner import Library, ScanError, watched_snapshot
 
 USAGE = """
-python -m agents.folder_agent --config config/folder-agent.toml [--dry-run]
-python -m agents.folder_agent --config /config/folder-agent.toml --credentials /data/folder-agent.json --every 360
+python -m agents.folder_agent --server http://127.0.0.1:7777 [--dry-run [--json]]
+python -m agents.folder_agent --credentials /data/folder-agent.json --every 360
 
-Blocks with the same name are one library (one tab), spread over several folders, disks or shares. Each block is
-sent on its own with its own token, from a credentials file (--credentials) holding {"sources": {path:
-{"source_id", "token"}}}, which the server writes on start for the blocks in this config. Without --credentials
-all blocks go to one source in one snapshot: source_id from the config and HOARD_AGENT_TOKEN (environment or .env).
-With --every N it keeps running and scans every N minutes; a failed round is logged and retried
-after at most 5 minutes. Meanwhile it sends a heartbeat every 30 seconds, and scans a place at once when the
-answer says the Admin page asked for it (the Rescan buttons). A share that stops answering fails the round once nothing new was read for
-stall_seconds (config, default 120); while that read stays stuck, later rounds fail at once.
-HOARD_SERVER_URL overrides server_url from the config.
+The places (each library's folders, their layouts and origins) are set on the server's Admin page (/admin); the
+agent asks for them before every round, so it needs only the server's address and its token. The address: --server,
+else HOARD_SERVER_URL. The token: from the credentials file the server writes when it starts in Docker
+(--credentials, {"agent_id", "token"}), else HOARD_AGENT_TOKEN (environment or .env).
+With --every N it keeps running and scans every N minutes; a failed round is logged and retried after at most 5
+minutes. Meanwhile it sends a heartbeat every 30 seconds per place, and scans a place at once when the answer says
+the Admin page asked for it (the Rescan buttons, a new or changed place). A share that stops answering fails the
+round once nothing new was read for --stall-seconds (default 120); while that read stays stuck, later rounds of that
+place fail at once.
 The agent reports what it sees and decides nothing: the server's rules (Rules page, /admin/rules) say what each
 folder is, and its Folder check page (/admin/folders) lists the folders that do not follow them.
 """
+
+# How long a scan may go without reading anything new before the share counts as hanging.
+DEFAULT_STALL_SECONDS = 120
+
+
+@dataclass(frozen=True)
+class Agent:
+    """Where to send, with which token, and how (--dry-run prints instead of sending)."""
+    server: str
+    token: str
+    stall_seconds: float = DEFAULT_STALL_SECONDS
+    dry_run: bool = False
+    json: bool = False
+
+    def headers(self) -> dict[str, str]:
+        """Return the request headers with the agent's token."""
+        return {"Authorization": f"Bearer {self.token}"}
 
 
 def load_dotenv(path: str = ".env") -> None:
@@ -44,18 +63,32 @@ def load_dotenv(path: str = ".env") -> None:
                 os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
-def load_config(path: str) -> tuple[dict[str, Any], list[Library]]:
-    """Load the TOML config and build the Library list; exit if it has no libraries."""
-    with open(path, "rb") as f:
-        cfg = tomllib.load(f)
-    libraries = [Library(**lib) for lib in cfg.get("library", [])]
-    if not libraries:
-        sys.exit("The config has no [[library]] sections.")
-    # A block is found by its path (its source's token is filed under it), so a path may appear once.
-    paths = [lib.path for lib in libraries]
-    if twice := sorted({p for p in paths if paths.count(p) > 1}):
-        sys.exit(f"A library path appears more than once: {', '.join(twice)}.")
-    return cfg, libraries
+def read_token(credentials: str | None) -> str:
+    """Return the agent's token from the credentials file, else from HOARD_AGENT_TOKEN; raise RuntimeError if none."""
+    if credentials:
+        with open(credentials, encoding="utf-8") as f:
+            token = json.load(f).get("token")
+        if not isinstance(token, str) or not token:
+            raise RuntimeError(f"No token in {credentials}; restart the server to write one")
+        return token
+    token = os.environ.get("HOARD_AGENT_TOKEN")
+    if not token:
+        raise RuntimeError("Set HOARD_AGENT_TOKEN (environment or .env) or pass --credentials.")
+    return token
+
+
+def fetch_places(agent: Agent) -> list[Library]:
+    """Ask the server for this agent's places; raise requests.RequestException, ValueError or KeyError on failure."""
+    r = requests.get(f"{agent.server}/api/v1/agents/me/places", headers=agent.headers(), timeout=30)
+    r.raise_for_status()
+    return [Library(name=str(p["library"]), path=str(p["path"]), category=str(p.get("category") or ""),
+                    layout=str(p["layout"]), origin=p.get("origin"), bundle=list(p.get("bundle") or []),
+                    source_id=int(p["source_id"]))
+            for p in r.json()["places"]]
+
+
+# What fetch_places can raise when the server is down, refuses the token or answers something else.
+FETCH_ERRORS = (requests.RequestException, ValueError, KeyError, TypeError)
 
 
 def print_summary(snapshot: dict[str, Any]) -> None:
@@ -72,72 +105,46 @@ def print_summary(snapshot: dict[str, Any]) -> None:
     print(f"\n{len(snapshot['items'])} items")
 
 
-def read_credentials(path: str | None, cfg: dict[str, Any], place: str | None = None) -> tuple[int, str]:
-    """Return (source_id, token) of a library block (by its path) from the credentials file, else from the config."""
-    if path:
-        with open(path, encoding="utf-8") as f:
-            saved = json.load(f)["sources"]
-        if place not in saved:
-            raise RuntimeError(f"No token for {place} yet; restart the server to make one")
-        return int(saved[place]["source_id"]), str(saved[place]["token"])
-    token = os.environ.get("HOARD_AGENT_TOKEN")
-    if not token:
-        raise RuntimeError("Set HOARD_AGENT_TOKEN (environment or .env) or pass --credentials.")
-    return int(cfg["source_id"]), token
-
-
-# How long a scan may go without reading anything new before the share counts as hanging.
-DEFAULT_STALL_SECONDS = 120
-
-
-def run_once(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace) -> bool:
-    """Scan and send (or print, --dry-run) each library block in turn; return False if any of them failed.
-
-    Without --credentials there is one token, so every block goes to that one source in one snapshot.
-    """
-    if not args.credentials and not args.dry_run:
-        names = [lib.name for lib in libraries]
-        if len(set(names)) < len(names):
-            # One snapshot would hold a game that is in two blocks of one library twice, under one key.
-            print("Libraries spread over several folders need --credentials (one source each).", file=sys.stderr)
-            return False
-        return run_place(cfg, libraries, args, None)
+def run_once(agent: Agent) -> bool:
+    """Ask for the places, then scan and send (or print, --dry-run) each in turn; return False if any failed."""
+    try:
+        libraries = fetch_places(agent)
+    except FETCH_ERRORS as e:
+        # The server may still be starting.
+        print(f"Could not ask the server for the places: {e}", file=sys.stderr, flush=True)
+        return False
+    if not libraries:
+        print("No places to scan yet: add one on the server's Admin page (/admin).", flush=True)
     ok = True
     for lib in libraries:
-        ok = run_place(cfg, [lib], args, lib.path) and ok
+        ok = run_place(agent, lib) and ok
     return ok
 
 
-def run_place(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace, place: str | None) -> bool:
-    """Scan one library block (or, with place None, all of them), then print or send it; False if the round failed.
+def run_place(agent: Agent, lib: Library) -> bool:
+    """Scan one place, then print or send it; False if the round failed.
 
     Nothing is sent when its folder cannot be read or stops answering, so its source keeps its old data.
     """
-    tag = f"[{place}] " if place else ""
+    tag = f"[{lib.path}] "
     try:
-        snapshot = watched_snapshot(libraries, float(cfg.get("stall_seconds", DEFAULT_STALL_SECONDS)), place or "")
+        snapshot = watched_snapshot(lib, agent.stall_seconds)
     except ScanError as e:
         print(f"{tag}Scan failed, nothing sent: {e}", file=sys.stderr, flush=True)
         return False
 
-    if args.dry_run:
-        if tag and not args.json:
-            print(f"== {libraries[0].name}: {place}")
-        if args.json:
+    if agent.dry_run:
+        if agent.json:
             print(json.dumps(snapshot, indent=2))
         else:
+            print(f"== {lib.name}: {lib.path}")
             print_summary(snapshot)
         return True
 
-    import requests
-
     try:
-        source_id, token = read_credentials(args.credentials, cfg, place)
-        base = os.environ.get("HOARD_SERVER_URL") or cfg["server_url"]
-        r = requests.put(f"{base.rstrip('/')}/api/v1/sources/{source_id}/snapshot", json=snapshot,
-                         headers={"Authorization": f"Bearer {token}"}, timeout=60)
-    except (OSError, RuntimeError, ValueError, KeyError, requests.RequestException) as e:
-        # The server may still be starting, or the credentials file not written yet.
+        r = requests.put(f"{agent.server}/api/v1/sources/{lib.source_id}/snapshot", json=snapshot,
+                         headers=agent.headers(), timeout=60)
+    except requests.RequestException as e:
         print(f"{tag}Could not send the snapshot: {e}", file=sys.stderr, flush=True)
         return False
     print(f"{tag}HTTP {r.status_code}: {r.text}", flush=True)
@@ -145,68 +152,75 @@ def run_place(cfg: dict[str, Any], libraries: list[Library], args: argparse.Name
 
 
 def main() -> None:
-    """Run one scan, or with --every keep scanning until stopped."""
+    """Run one round, or with --every keep scanning until stopped."""
     ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", required=True)
+    ap.add_argument("--server", help="the server's address (default: HOARD_SERVER_URL)")
+    ap.add_argument("--credentials", help="JSON file with the agent's token, written by the server")
     ap.add_argument("--dry-run", action="store_true", help="scan and print, do not send")
     ap.add_argument("--json", action="store_true", help="with --dry-run: print the raw JSON")
-    ap.add_argument("--credentials", help="JSON file with source_id and token")
     ap.add_argument("--every", type=float, metavar="MINUTES", help="repeat the scan until stopped")
+    ap.add_argument("--stall-seconds", type=float, default=DEFAULT_STALL_SECONDS,
+                    help="give up on a place that reads nothing new for this long (default 120)")
     args = ap.parse_args()
 
     load_dotenv()
-    cfg, libraries = load_config(args.config)
+    server = (args.server or os.environ.get("HOARD_SERVER_URL") or "").rstrip("/")
+    if not server:
+        sys.exit("Give the server's address: --server or HOARD_SERVER_URL.")
+    try:
+        token = read_token(args.credentials)
+    except (OSError, ValueError, RuntimeError) as e:
+        sys.exit(str(e))
+    agent = Agent(server, token, args.stall_seconds, args.dry_run, args.json)
     if args.every is None:
-        sys.exit(0 if run_once(cfg, libraries, args) else 1)
-    run_forever(cfg, libraries, args)
+        sys.exit(0 if run_once(agent) else 1)
+    run_forever(agent, args.every)
 
 
 # Between scans the agent asks the server this often whether the admin wants a place scanned now (the heartbeat).
 POLL_SECONDS = 30
 
 
-def run_forever(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace,
-                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> None:
-    """Scan every args.every minutes until stopped; a failed round is tried again after at most 5 minutes.
+def run_forever(agent: Agent, every: float, sleep: Callable[[float], None] = time.sleep,
+                clock: Callable[[], float] = time.monotonic) -> None:
+    """Scan every `every` minutes until stopped; a failed round is tried again after at most 5 minutes.
 
     While it waits it sends a heartbeat every POLL_SECONDS and scans at once each place the Admin page asked for.
     """
     while True:
-        ok = run_once(cfg, libraries, args)
+        ok = run_once(agent)
         # After a failed round try again sooner (but not in a tight loop) than the normal interval.
-        due = clock() + 60 * (args.every if ok else min(args.every, 5))
+        due = clock() + 60 * (every if ok else min(every, 5))
         while (left := due - clock()) > 0:
             sleep(min(POLL_SECONDS, left))
-            for place in asked_places(cfg, libraries, args):
-                print(f"[{place or 'all'}] Rescan asked on the Admin page", flush=True)
-                if place is None:
-                    run_once(cfg, libraries, args)
-                else:
-                    run_place(cfg, [lib for lib in libraries if lib.path == place], args, place)
+            for lib in asked_places(agent):
+                print(f"[{lib.path}] Rescan asked on the Admin page", flush=True)
+                run_place(agent, lib)
 
 
-def asked_places(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace) -> list[str | None]:
-    """Send each source's heartbeat; return the places whose answer asks for a rescan (None: the one source).
+def asked_places(agent: Agent) -> list[Library]:
+    """Ask for the places and send each one's heartbeat; return those whose answer asks for a scan now.
 
     Quiet on errors: the server may be restarting, and a line per place every half minute would flood the log.
     """
-    if args.dry_run:
+    if agent.dry_run:
         return []
-    import requests
-
-    base = (os.environ.get("HOARD_SERVER_URL") or cfg.get("server_url") or "").rstrip("/")
-    wanted: list[str | None] = []
-    for place in [lib.path for lib in libraries] if args.credentials else [None]:
+    try:
+        libraries = fetch_places(agent)
+    except FETCH_ERRORS:
+        return []
+    wanted = []
+    for lib in libraries:
         try:
-            source_id, token = read_credentials(args.credentials, cfg, place)
-            r = requests.post(f"{base}/api/v1/sources/{source_id}/heartbeat",
-                              headers={"Authorization": f"Bearer {token}"}, timeout=10)
+            r = requests.post(f"{agent.server}/api/v1/sources/{lib.source_id}/heartbeat", headers=agent.headers(),
+                              timeout=10)
             if r.ok and r.json().get("rescan") is True:
-                wanted.append(place)
-        except (OSError, RuntimeError, ValueError, KeyError, AttributeError, requests.RequestException):
+                wanted.append(lib)
+        except (requests.RequestException, ValueError, AttributeError):
             continue
     return wanted
+
 
 if __name__ == "__main__":
     main()

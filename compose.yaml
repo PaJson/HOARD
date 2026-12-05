@@ -1,6 +1,7 @@
 # HOARD: the server and the folder agent. Start with: ./update.sh (or docker compose up -d --build)
 # Settings come from .env next to this file (see .env.example); nothing secret is needed here:
-# the folder agent's token is made on first start and kept in the data folder.
+# the folder agent's token is made on first start and kept in the data folder. The libraries (which folders the
+# agent scans) are set on the Admin page.
 name: hoard
 
 services:
@@ -9,14 +10,12 @@ services:
     restart: unless-stopped
     # Set HOARD_UID/HOARD_GID to the owner the shares are mounted with if the default cannot read them.
     user: "${HOARD_UID:-10001}:${HOARD_GID:-10001}"
-    # Make a source and token for every [[library]] block of the folder agent's config if one is missing, then
-    # start the server. A new block (a new path) in the config needs a restart of this service.
+    # Make the folder agent and its token if either is missing, then start the server.
     command:
       - sh
       - -c
       - >-
-        python -m hoard.admin ensure-sources --config /config/folder-agent.toml
-        --credentials /data/folder-agent.json &&
+        python -m hoard.admin ensure-agent --credentials /data/folder-agent.json &&
         exec python -m uvicorn hoard.main:app --factory --host 0.0.0.0 --port 7777
     environment:
       # IGDB look-ups (covers, descriptions, genres): set both in .env to turn them on. Only the names are
@@ -35,15 +34,11 @@ services:
       HOARD_URL: ${HOARD_URL:-}
       # The admin password (Review and Admin pages, catalog changes); nobody is admin without it.
       HOARD_ADMIN_PASSWORD: ${HOARD_ADMIN_PASSWORD:-}
-      # The folder agent's config (mounted below): its [folders] and [words] change how releases are sorted.
-      HOARD_RULES_CONFIG: /config/folder-agent.toml
     ports:
       # Only this machine by default: put nginx in front. Use HOARD_BIND=0.0.0.0 only on a trusted LAN.
       - "${HOARD_BIND:-127.0.0.1}:${HOARD_PORT:-7777}:7777"
     volumes:
       - ${HOARD_DATA:-./data}:/data
-      # The folder agent's config, for its [[library]] blocks.
-      - ${HOARD_FOLDER_AGENT_CONFIG:-./config/folder-agent.toml}:/config/folder-agent.toml:ro
       # /srv, read-only, at the same path as on the host. The shares are NOT mounted one by one: Docker
       # cannot bind-mount an idle autofs share while the stack starts at boot ("no such device"), and
       # the containers then stay down. With the parent folder the shares are only touched when read;
@@ -72,15 +67,12 @@ services:
       - python
       - -m
       - agents.folder_agent
-      - --config
-      - /config/folder-agent.toml
       - --credentials
       - /data/folder-agent.json
       - --every
       - "${HOARD_SCAN_EVERY_MINUTES:-360}"
     volumes:
       - ${HOARD_DATA:-./data}:/data:ro
-      - ${HOARD_FOLDER_AGENT_CONFIG:-./config/folder-agent.toml}:/config/folder-agent.toml:ro
       - *srv
 
   # Optional: a private ntfy server for phone notifications (https://ntfy.sh). Not started unless asked:
