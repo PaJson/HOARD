@@ -272,22 +272,24 @@ def build_snapshot(libraries: list[Library], now: datetime | None = None) -> dic
     return {"generated_at": stamp, "items": items}
 
 
-# The thread of a scan that hung. A read stuck in the kernel (a CIFS share with the "hard" option) cannot be
-# cancelled, so the thread stays; while it does, later rounds are refused instead of piling up more stuck threads.
-_stuck: threading.Thread | None = None
+# The threads of scans that hung, per key (a library's path), with the path each hung on. A read stuck in the kernel
+# (a CIFS share with the "hard" option) cannot be cancelled, so the thread stays; while it does, later rounds with
+# that key are refused instead of piling up more stuck threads. Other libraries go on.
+_stuck: dict[str, tuple[threading.Thread, str]] = {}
 
 
-def watched_snapshot(libraries: list[Library], stall_seconds: float) -> dict[str, Any]:
+def watched_snapshot(libraries: list[Library], stall_seconds: float, key: str = "") -> dict[str, Any]:
     """Build the snapshot in a thread and raise ScanError if it reads nothing new for stall_seconds.
 
     A big library is fine as long as it keeps moving; only a read that hangs (a share that stops answering)
-    trips it. The stuck thread is left behind (daemon) and the next call refuses to start until it ends.
+    trips it. The stuck thread is left behind (daemon) and the next call with the same key (the library) refuses
+    to start until it ends.
     """
-    global _stuck
-    if _stuck is not None:
-        if _stuck.is_alive():
-            raise ScanError(f"The previous scan is still stuck reading {PROGRESS.path}; nothing scanned")
-        _stuck = None
+    if key in _stuck:
+        thread, path = _stuck[key]
+        if thread.is_alive():
+            raise ScanError(f"The previous scan is still stuck reading {path}; nothing scanned")
+        del _stuck[key]
     result: dict[str, Any] = {}
 
     def work() -> None:
@@ -304,7 +306,7 @@ def watched_snapshot(libraries: list[Library], stall_seconds: float) -> dict[str
         thread.join(min(1.0, stall_seconds))
         idle = time.monotonic() - PROGRESS.at
         if thread.is_alive() and idle > stall_seconds:
-            _stuck = thread
+            _stuck[key] = (thread, PROGRESS.path)
             raise ScanError(f"No answer for {idle:.0f} s while reading {PROGRESS.path}; the share may hang")
     if "error" in result:
         raise result["error"]

@@ -177,11 +177,11 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
 class ListQuery:
     """The filters, search, sort order and layout of a list page, read from the address."""
 
-    def __init__(self, source: int | None = None, sub: str | None = None, has: str | None = None,
+    def __init__(self, library: str | None = None, sub: str | None = None, has: str | None = None,
                  genre: str | None = None, sort: str = "title", order: str = Query("", alias="dir"), q: str = "",
                  view: str | None = None) -> None:
         """Keep the query parameters as they came; browse() checks them."""
-        self.source, self.sub, self.has, self.genre = source, sub, has, genre
+        self.library, self.sub, self.has, self.genre = library or None, sub, has, genre
         self.sort, self.order, self.q, self.view = sort, order, q, view
 
 
@@ -204,11 +204,12 @@ def shows(request: Request, f: ListQuery = Depends(), conn: sqlite3.Connection =
 
 
 def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connection) -> HTMLResponse:
-    """Render a category's grid or list: one entry per game or movie, with source tabs, filters, search and sorting.
+    """Render a category's grid or list: one entry per game or movie, with library tabs, filters, search and sorting.
 
-    Copies of one entry (the same name or id in several libraries) are merged into it.
+    Copies of one entry (the same name or id in several libraries) are merged into it. A library is the sources
+    with its name (a folder library spread over two disks is two sources, scanned on their own): one tab.
     """
-    source, sub, has, genre, q = f.source, f.sub, f.has, f.genre, f.q
+    library, sub, has, genre, q = f.library, f.sub, f.has, f.genre, f.q
     sort = f.sort if f.sort in SORTS else "title"
     order, view = f.order, f.view
     order = order if order in ("asc", "desc") else DEFAULT_ORDER[sort]
@@ -221,29 +222,28 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
 
     # Every current game folder, with what the list shows; folders with the same name are merged below.
     rows = conn.execute(
-        "SELECT i.id, i.title, i.source_id, i.subcategory, i.fields, i.external_ids, i.category, s.badge_text,"
+        "SELECT i.id, i.title, s.label AS library, i.subcategory, i.fields, i.external_ids, i.category, s.badge_text,"
         " (SELECT COUNT(*) FROM versions v WHERE v.item_id = i.id) AS version_count,"
         " (SELECT GROUP_CONCAT(DISTINCT v.role) FROM versions v WHERE v.item_id = i.id) AS roles,"
         " (SELECT SUM(v.size_bytes) FROM versions v WHERE v.item_id = i.id) AS total_size,"
         f" {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {base} ORDER BY i.id").fetchall()
     copies: dict[GameKey, list[sqlite3.Row]] = {}
-    in_source: dict[int, set[GameKey]] = {}
+    in_library: dict[str, set[GameKey]] = {}
     keys = game_keys(conn) if cat.key == "games" else {}
     for r in rows:
         key = copy_key(keys, cat.key, r["title"], r["external_ids"])
         copies.setdefault(key, []).append(r)
-        in_source.setdefault(r["source_id"], set()).add(key)
-    # A tab per source that has something in this category (or is the one chosen).
-    tabs = [{"id": s["id"], "label": s["label"], "n": len(in_source.get(s["id"], ()))}
-            for s in conn.execute("SELECT id, label FROM sources ORDER BY label COLLATE NOCASE")
-            if s["id"] in in_source or s["id"] == source]
+        in_library.setdefault(r["library"], set()).add(key)
+    # A tab per library that has something in this category (or is the one chosen).
+    names = sorted(set(in_library) | ({library} if library else set()), key=str.casefold)
+    tabs = [{"label": name, "n": len(in_library.get(name, ()))} for name in names]
     total = len(copies)
 
     where, params = [base], []
-    if source is not None:
-        where.append("i.source_id = ?")
-        params.append(source)
+    if library is not None:
+        where.append("i.source_id IN (SELECT id FROM sources WHERE label = ?)")
+        params.append(library)
     if q.strip():
         where.append("i.title LIKE ?")
         params.append(f"%{q.strip()}%")
@@ -311,7 +311,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
 
     def link(**changes: str | int | None) -> str:
         """URL of this page with some filters changed; empty ones are left out."""
-        params = {"source": source, "sub": sub, "has": has, "genre": genre, "q": q.strip() or None,
+        params = {"library": library, "sub": sub, "has": has, "genre": genre, "q": q.strip() or None,
                   "sort": None if sort == "title" else sort,
                   "dir": None if order == DEFAULT_ORDER[sort] else order, **changes}
         query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
@@ -326,7 +326,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
 
     response = templates.TemplateResponse(request, "games.html", {
         "cat": cat, "items": entries, "tabs": tabs, "total": total, "subs": subs,
-        "source": source, "sub": sub, "has": has, "has_options": has_options, "q": q,
+        "library": library, "sub": sub, "has": has, "has_options": has_options, "q": q,
         "genre": genre, "genres": genres,
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "view": view, "views": VIEWS, "letters": letters,

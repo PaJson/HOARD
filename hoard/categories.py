@@ -21,16 +21,16 @@ class Category:
     sections: tuple[tuple[str, str], ...]
     # Which outside catalog the server looks items up in: "igdb" by title (with a review), "tmdb" by the folder's id.
     lookup: str = ""
-    # What the list calls the sub-category: where the files came from (games) or which library they are in.
+    # What the list calls the sub-category: where the files came from (games) or which folder of the library.
     origin_label: str = "Origin"
 
 
 CATEGORIES = {c.key: c for c in (
     Category("games", "Games", "/games", "game", GAME_SECTIONS, lookup="igdb"),
     Category("movies", "Movies", "/movies", "movie", (("main", "Movie"), ("extra", "Extras")), lookup="tmdb",
-             origin_label="Library"),
+             origin_label="Folder"),
     Category("tv", "TV Shows", "/tv", "show", (("main", "Seasons"), ("extra", "Extras")), lookup="tmdb",
-             origin_label="Library"),
+             origin_label="Folder"),
 )}
 
 # Ids that name a movie or a show for sure, in the order they are trusted for joining copies.

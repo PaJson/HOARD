@@ -3,7 +3,7 @@
 It only shows and tests; tokens are made on the command line (python -m hoard.admin), where they are shown once.
 """
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -26,16 +26,38 @@ def utc(stamp: str) -> str:
 templates.env.filters["utc"] = utc
 
 
-def sources(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Describe every source with its current and missing item counts and when it last reported."""
+# A place whose last scan is this far behind the newest scan of its kind missed a round (a share that was down).
+BEHIND = timedelta(hours=1)
+
+
+def libraries(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Describe every library with its places (one source each): where, item counts, last scan, whether it lags.
+
+    A library is the sources with one name: a folder library spread over two disks is two places under one name.
+    """
     rows = conn.execute(
         "SELECT s.*, SUM(i.id IS NOT NULL AND i.missing_since IS NULL) AS current,"
         " SUM(i.missing_since IS NOT NULL) AS missing FROM sources s LEFT JOIN items i ON i.source_id = s.id"
-        " GROUP BY s.id ORDER BY s.id")
-    return [{"id": r["id"], "label": r["label"], "kind": r["kind"], "badge": r["badge_text"],
-             "color": badge_color(r["badge_text"] or r["label"], r["badge_color"]), "current": r["current"] or 0,
-             "missing": r["missing"] or 0, "snapshot": r["last_snapshot_at"], "heartbeat": r["last_heartbeat_at"]}
-            for r in rows]
+        " GROUP BY s.id ORDER BY s.label COLLATE NOCASE, s.id").fetchall()
+    newest: dict[str, str] = {}
+    for r in rows:
+        if r["last_snapshot_at"]:
+            newest[r["kind"]] = max(newest.get(r["kind"], ""), r["last_snapshot_at"])
+    found: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        lib = found.setdefault(r["label"], {"name": r["label"], "color": badge_color(r["label"], r["badge_color"]),
+                                            "places": []})
+        last = r["last_snapshot_at"]
+        lib["places"].append({
+            "id": r["id"], "kind": r["kind"], "where": r["root_path"] or r["kind"], "current": r["current"] or 0,
+            "missing": r["missing"] or 0, "snapshot": last,
+            "behind": bool(last) and _when(newest[r["kind"]]) - _when(last) > BEHIND})
+    return list(found.values())
+
+
+def _when(stamp: str) -> datetime:
+    """Read a stored UTC time (2026-12-03T21:21:25Z)."""
+    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
 def notifications() -> dict[str, Any]:
@@ -57,7 +79,7 @@ def admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTM
     """Render the Admin page."""
     covers = request.app.state.covers
     return templates.TemplateResponse(request, "admin.html", {
-        "sources": sources(conn),
+        "libraries": libraries(conn),
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
         "lookup": enrich.counts(conn), "igdb": credentials() is not None,
         "tmdb": tmdb.token() is not None,

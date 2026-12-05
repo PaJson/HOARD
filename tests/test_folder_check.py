@@ -190,3 +190,25 @@ def test_load_config_applies_the_folders_table(tmp_path):
 
 def test_squash():
     assert squash("Key-Gens") == "keygens" and squash("How To") == "howto"
+
+
+
+
+TWO_DISKS = """
+[[library]]
+name = "Games (GOG)"
+path = "/srv/Storage1/Games (GOG)"
+[[library]]
+name = "Games (GOG)"
+path = "/srv/Storage2/Games (GOG)"
+"""
+
+
+def test_load_config_allows_a_library_in_two_places_but_not_a_path_twice(tmp_path):
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(TWO_DISKS)
+    _, libraries = cli.load_config(str(cfg))
+    assert [lib.name for lib in libraries] == ["Games (GOG)", "Games (GOG)"]
+    cfg.write_text(TWO_DISKS.replace("Storage2", "Storage1"))
+    with pytest.raises(SystemExit, match="appears more than once"):
+        cli.load_config(str(cfg))

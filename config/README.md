@@ -8,10 +8,11 @@ One file per agent, all in this folder.
 | `folder-agent.toml` | Your copy of it: the libraries, `[folders]` and `[words]`. Not in git, never overwritten by an update. |
 
 Copy the example to `folder-agent.toml` and edit that. Docker mounts it read-only into the folder
-agent's container; after changing it, run `docker compose restart folder-agent` (`./check-folders.sh`
-reads it fresh every time).
+agent's container and the server's (which makes a token for each `[[library]]` block). After changing
+it, run `docker compose restart folder-agent`, or `docker compose restart hoard folder-agent` when a
+block (a path) is new (`./check-folders.sh` reads it fresh every time).
 
 Elsewhere, on purpose:
 
 - `.env` stays in the project folder: Docker Compose reads it from there (see `.env.example`).
-- `data/` holds the database and the folder agent's token. It is runtime data, not configuration.
+- `data/` holds the database and the folder agent's tokens. It is runtime data, not configuration.

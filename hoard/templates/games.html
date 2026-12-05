@@ -14,16 +14,16 @@
 {# The header and the toolbar stay put; the entries scroll in their own panel, with the A-Z bar beside the scrollbar. #}
 <div class="chrome"><div class="chrome-in">
   <nav class="tabs">
-    <a href="{{ link(source=none, sub=none) }}"
-       class="{{ 'on' if source is none }}">All <span>{{ total }}</span></a>
+    <a href="{{ link(library=none, sub=none) }}"
+       class="{{ 'on' if library is none }}">All <span>{{ total }}</span></a>
     {% for t in tabs %}
-    <a href="{{ link(source=t.id, sub=none) }}"
-       class="{{ 'on' if source == t.id }}">{{ t.label }} <span>{{ t.n }}</span></a>
+    <a href="{{ link(library=t.label, sub=none) }}"
+       class="{{ 'on' if library == t.label }}">{{ t.label }} <span>{{ t.n }}</span></a>
     {% endfor %}
   </nav>
 
   <form class="toolbar" method="get" action="{{ cat.url }}">
-    {% if source is not none %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
+    {% if library is not none %}<input type="hidden" name="library" value="{{ library }}">{% endif %}
     <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
     <label>{{ cat.origin_label }}
       <select name="sub">

@@ -97,10 +97,10 @@ def test_titles_are_escaped(web):
     assert "&lt;script&gt;" in html
 
 
-def test_filter_by_source_sub_and_search(web):
-    client, _, sid, sid2 = web
-    assert "Zeta Game" not in client.get(f"/games?source={sid}").text
-    only = client.get(f"/games?source={sid2}").text
+def test_filter_by_library_sub_and_search(web):
+    client, _, _sid, _sid2 = web
+    assert "Zeta Game" not in client.get("/games?library=Local").text
+    only = client.get("/games?library=Other").text
     assert "Zeta Game" in only and "Alpha Quest" not in only
     gog = client.get("/games?sub=GOG").text
     assert "Alpha Quest" in gog and "Zeta Game" not in gog
@@ -371,3 +371,22 @@ def test_view_cookie_can_be_written_by_the_page_script(web):
     r = web[0].get("/games?view=list")
     cookie = r.headers["set-cookie"]
     assert cookie.startswith("hoard_layout=list") and "httponly" not in cookie.lower()
+
+
+def test_a_library_in_two_places_is_one_tab(tmp_path):
+    path = str(tmp_path / "t.sqlite3")
+    client = TestClient(create_app(path))
+    conn = db.connect(path)
+    try:
+        for root, title in (("/srv/Storage1/GOG", "Alpha Quest"), ("/srv/Storage2/GOG", "Beta Quest")):
+            sid, token = create_source(conn, "folder", "Games (GOG)", root_path=root)
+            r = client.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {token}"},
+                           json={"generated_at": "2026-12-05T00:00:00Z", "items": [item(title, title, "GOG")]})
+            assert r.status_code == 200
+        page = client.get("/games").text
+        tabs = page.split('<nav class="tabs">')[1].split("</nav>")[0]
+        assert tabs.count("Games (GOG)") == 1 and "Games (GOG) <span>2</span>" in tabs
+        one = client.get("/games?library=Games (GOG)").text
+        assert "Alpha Quest" in one and "Beta Quest" in one
+    finally:
+        conn.close()

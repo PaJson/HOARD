@@ -59,6 +59,9 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .adm th, .adm td { text-align: left; padding: 7px 12px; border-top: 1px solid var(--line); vertical-align: baseline; }
 .adm thead th { border-top: 0; color: var(--muted); font-weight: 600; font-size: 12px; }
 .adm .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* Further places of the same library: no line between them, so the library reads as one block. */
+.adm tr.more td { border-top-color: transparent; }
+.warn-text { color: var(--warn); }
 .adm-kv th { width: 120px; color: var(--muted); font-weight: 600; }
 .adm-kv tr:first-child th, .adm-kv tr:first-child td { border-top: 0; }
 .adm-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; color: #fff; font-size: 11px;

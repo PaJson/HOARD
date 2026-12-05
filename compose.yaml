@@ -9,12 +9,13 @@ services:
     restart: unless-stopped
     # Set HOARD_UID/HOARD_GID to the owner the shares are mounted with if the default cannot read them.
     user: "${HOARD_UID:-10001}:${HOARD_GID:-10001}"
-    # Create the folder agent's source and token if they are missing, then start the server.
+    # Make a source and token for every [[library]] block of the folder agent's config if one is missing, then
+    # start the server. A new block (a new path) in the config needs a restart of this service.
     command:
       - sh
       - -c
       - >-
-        python -m hoard.admin ensure-source --kind folder --label Local --badge-text LOCAL
+        python -m hoard.admin ensure-sources --config /config/folder-agent.toml
         --credentials /data/folder-agent.json &&
         exec python -m uvicorn hoard.main:app --factory --host 0.0.0.0 --port 7777
     environment:
@@ -37,6 +38,8 @@ services:
       - "${HOARD_BIND:-127.0.0.1}:${HOARD_PORT:-7777}:7777"
     volumes:
       - ${HOARD_DATA:-./data}:/data
+      # The folder agent's config, for its [[library]] blocks.
+      - ${HOARD_FOLDER_AGENT_CONFIG:-./config/folder-agent.toml}:/config/folder-agent.toml:ro
       # /srv, read-only, at the same path as on the host. The shares are NOT mounted one by one: Docker
       # cannot bind-mount an idle autofs share while the stack starts at boot ("no such device"), and
       # the containers then stay down. With the parent folder the shares are only touched when read;
