@@ -2,7 +2,7 @@
 import os
 import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -19,6 +19,7 @@ from . import (
     files,
     media_lookup,
     notify,
+    own_rules,
     review,
     rules_web,
     web,
@@ -28,18 +29,22 @@ from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
 from .snapshot import apply_snapshot
 
-# The folder agent's config: its [folders] and [words] tables change the rules that sort releases (classify.py).
+# The folder agent's config: its [[library]] blocks give each library's layout (for the Folder check page).
 DEFAULT_RULES_CONFIG = "config/folder-agent.toml"
 
 
 def create_app(db_path: str | None = None, rules: classify.Rules | None = None) -> FastAPI:
     """Build the app: database, static files, web pages, file downloads and the agent API.
 
-    Without `rules` they come from HOARD_RULES_CONFIG (default config/folder-agent.toml; the defaults if missing).
+    Without `rules` they come from the database (the Rules page), with the layouts from HOARD_RULES_CONFIG
+    (default config/folder-agent.toml; none if it is missing).
     """
     db_path = db_path or os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH)
     db.init_db(db_path)
-    rules = rules or classify.load_rules(os.environ.get("HOARD_RULES_CONFIG", DEFAULT_RULES_CONFIG))
+    if rules is None:
+        layouts = classify.load_layouts(os.environ.get("HOARD_RULES_CONFIG", DEFAULT_RULES_CONFIG))
+        with closing(db.connect(db_path)) as conn:
+            rules = own_rules.read_rules(conn, layouts)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

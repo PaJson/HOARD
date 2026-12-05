@@ -3,9 +3,8 @@ import pytest
 from agents.folder_agent import __main__ as cli
 from agents.folder_agent.check import check_library, print_library, run_check
 from agents.folder_agent.scanner import Library, ScanError, scan_library
-from hoard.classify import Rules
+from hoard.classify import OwnRule, Rules
 from modules.folder_check import squash
-from modules.folder_names import merge_kinds
 
 
 def make(root, rel, size=10):
@@ -62,8 +61,8 @@ def test_unknown_at_names_get_a_suggestion(tmp_path):
     assert set(unknown) == {"A/@Updatez", "B/@p2p", "C/@Docs", "D/@Zzz"}
     assert "did you mean @Update?" in unknown["A/@Updatez"]
     assert "case-sensitive" in unknown["B/@p2p"]
-    assert 'Docs = "doc"' in unknown["C/@Docs"]
-    assert "[folders]" in unknown["D/@Zzz"]
+    assert "rename it to @Xtra/Dox" in unknown["C/@Docs"]
+    assert "add a rule for @Zzz on the Rules page" in unknown["D/@Zzz"]
     assert sorted(chk.names) == ["Docs", "P2P", "Updatez", "Zzz", "p2p"]
 
 
@@ -205,25 +204,8 @@ def test_crack_and_doc_roles_and_configured_names(tmp_path, decide):
     # A name nobody has classified is the game itself until the config says otherwise.
     assert roles["z.bin"] == ("main", None, "Zzz")
 
-    kinds = merge_kinds({"Zzz": "doc"})
-    assert decide(game, Rules(kinds=kinds))["z.bin"] == ("extra", "doc", None)
-    assert findings(check_library(Library("Games", str(tmp_path), kinds=kinds)), "unknown-folder") == {}
-
-
-def test_bad_kind_in_the_config_is_rejected():
-    with pytest.raises(ValueError, match="kind must be one of"):
-        merge_kinds({"Dox": "documents"})
-
-
-def test_load_config_applies_the_folders_table(tmp_path):
-    cfg = tmp_path / "c.toml"
-    cfg.write_text(f'server_url = "http://x"\nsource_id = 1\n[folders]\nDox = "doc"\n'
-                   f'[[library]]\nname = "G"\npath = "{tmp_path.as_posix()}"\n', encoding="utf-8")
-    _, libraries = cli.load_config(str(cfg))
-    assert libraries[0].kinds["Dox"] == "doc" and libraries[0].kinds["P2P"] == "origin"
-    cfg.write_text(cfg.read_text(encoding="utf-8").replace('"doc"', '"nope"'), encoding="utf-8")
-    with pytest.raises(SystemExit):
-        cli.load_config(str(cfg))
+    own = Rules(own=(OwnRule(1, "at", "Zzz", "extra", "doc"),))
+    assert decide(game, own)["z.bin"] == ("extra", "doc", None)
 
 
 def test_squash():

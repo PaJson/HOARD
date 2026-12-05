@@ -82,7 +82,7 @@ def test_a_changed_rule_is_no_news(env):
     first = {"label": "Game.Fix-GRP", "delivery": "files", "origin": "Scene"}
     apply_snapshot(conn, sid, snap({"key": "a", "category": "games", "title": "A", "releases": [first]}))
     # The same release, now read differently (the word switched off): the same folder, origin and label.
-    rules = Rules(words={"fix": "ignore"})
+    rules = Rules(off=frozenset({"word:fix"}))
     apply_snapshot(conn, sid, snap({"key": "a", "category": "games", "title": "A", "releases": [first]}), rules=rules)
     assert all_events(conn) == []
     assert conn.execute("SELECT role, rule FROM releases").fetchone()[:] == ("main", "no word")

@@ -1,9 +1,8 @@
 import pytest
 
-from agents.folder_agent import __main__ as cli
 from agents.folder_agent.check import check_library, run_check
 from agents.folder_agent.scanner import Library, scan_library
-from modules.release_words import guess_kind, merge_words
+from modules.release_words import guess_kind
 
 # Real release names from the Scene library -> (kind, weak).
 STRONG_CASES = {
@@ -73,13 +72,9 @@ def test_dox_group_without_a_known_word_is_flagged():
     assert not guess_kind("Some.Game.v1.0-DOX").dox
 
 
-def test_config_words_add_override_and_ignore():
-    words = merge_words({"Savefile": "extra", "cracked": "ignore", "Trainer": "doc"})
-    assert guess_kind("Diablo_II_Savefile_Editor-FLTDOX", words=words).kind == "extra"
-    assert guess_kind("Peggle_Deluxe_v1.0_Cracked-TNT", words=words).kind is None
-    assert guess_kind("Peggle.Plus.7.TRAINER-X", words=words).kind == "doc"
-    with pytest.raises(ValueError, match="kind must be one of"):
-        merge_words({"x": "nonsense"})
+def test_a_switched_off_word_counts_for_nothing():
+    assert guess_kind("Peggle_Deluxe_v1.0_Cracked-TNT", words={"cracked": "ignore"}).kind is None
+    assert guess_kind("Peggle_Deluxe_v1.0_Cracked-TNT").kind == "crack"
 
 
 def make(root, rel):
@@ -111,7 +106,7 @@ def test_scene_check_counts_kinds_and_asks_about_the_unsure_ones(tmp_path, capsy
     assert chk.release_kinds == {"main": 2, "update": 1, "extra": 1, "crack": 1, "patch": 1}
     hints = {f.path: f.message for f in chk.findings if f.rule == "name-hint"}
     assert set(hints) == {"Game/Game.Final.FIX-GRPDOX", "Game/Mystery.Pack-ABCDOX"}
-    assert 'fix = "ignore"' in hints["Game/Game.Final.FIX-GRPDOX"] and "DOX" in hints["Game/Mystery.Pack-ABCDOX"]
+    assert "switch the word off" in hints["Game/Game.Final.FIX-GRPDOX"] and "DOX" in hints["Game/Mystery.Pack-ABCDOX"]
 
     assert run_check([lib]) is True  # hints alone are not problems
     out = capsys.readouterr().out
@@ -127,14 +122,3 @@ def test_origin_entries_use_the_same_words(tmp_path):
     assert "@Update/" in hints["The.Sims.3.Update.1.67.2.0240xx.iNTERNAL-Zio"]
     assert "@Xtra/" in hints["The.Sims.3.Create-a-World.Tool.iNTERNAL-Zio"]
     assert "The.Sims.3.Store.Items.iNTERNAL-Zio" not in hints
-
-
-def test_load_config_applies_the_words_table(tmp_path):
-    cfg = tmp_path / "c.toml"
-    cfg.write_text(f'server_url = "http://x"\nsource_id = 1\n[words]\nSavefile = "extra"\n'
-                   f'[[library]]\nname = "G"\npath = "{tmp_path.as_posix()}"\n', encoding="utf-8")
-    _, libraries = cli.load_config(str(cfg))
-    assert libraries[0].words == {"savefile": "extra"}
-    cfg.write_text(cfg.read_text(encoding="utf-8").replace('"extra"', '"nope"'), encoding="utf-8")
-    with pytest.raises(SystemExit):
-        cli.load_config(str(cfg))

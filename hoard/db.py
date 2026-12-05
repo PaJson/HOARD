@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS releases (
     tag        TEXT,
     -- where the files came from (GOG, Scene, P2P); the item's badges
     origin     TEXT,
+    -- the origin the agent sent (the rules may replace it with the @ folder's name); kept so a changed rule can
+    -- decide again without a rescan
+    sent_origin TEXT,
     -- the @ folder the release sits in, without the @ (as the agent saw it; the rules read it)
     folder     TEXT,
     -- who decided role and tag: "agent" (it said so) or "rule" (the server, from folder and name), and which rule
@@ -135,6 +138,23 @@ CREATE TABLE IF NOT EXISTS notes (
     path       TEXT NOT NULL,
     kind       TEXT NOT NULL,
     message    TEXT
+);
+
+-- The admin's own rules (Rules page): tried in `position` order before the built-in ones; the first match decides.
+-- scope: at (an @ folder's name), xtra (a name in @Xtra) or release (a release name without @); pattern: a glob.
+CREATE TABLE IF NOT EXISTS rules (
+    id         INTEGER PRIMARY KEY,
+    position   INTEGER NOT NULL,
+    scope      TEXT NOT NULL,
+    pattern    TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    tag        TEXT,
+    created_at TEXT NOT NULL
+);
+
+-- Built-in rules the admin switched off: at:<name>, xtra:<name> or word:<word>.
+CREATE TABLE IF NOT EXISTS rules_off (
+    key TEXT PRIMARY KEY
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);

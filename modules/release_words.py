@@ -26,20 +26,9 @@ WEAK_WORDS = {
 # When several kinds match, the first one in this list wins (an update that is also cracked is an update).
 PRIORITY = ["update", "patch", "crack", "dlc", "extra", "doc", "requirement", "installer"]
 
-# What a config [words] entry may say; "ignore" switches a word off.
-WORD_KINDS = (*PRIORITY, "ignore")
-
 # "Incl.DLC" means the game comes with its DLC, so those words say nothing about the folder's kind.
 INCLUDING = re.compile(r"incl(?:uding|uded)?[._ \-]+(?:all[._ \-]+)?dlcs?", re.IGNORECASE)
 GROUP = re.compile(r"-([A-Za-z0-9]+)$")
-
-
-def merge_words(configured: dict[str, str]) -> dict[str, str]:
-    """Return the config's [words] table with lower-case keys; ValueError on a kind that does not exist."""
-    for word, kind in configured.items():
-        if kind not in WORD_KINDS:
-            raise ValueError(f"[words] {word} = \"{kind}\": the kind must be one of {', '.join(WORD_KINDS)}")
-    return {word.lower(): kind for word, kind in configured.items()}
 
 
 @dataclass
@@ -74,8 +63,8 @@ def _split(name: str) -> tuple[str, str]:
 def guess_kind(name: str, title: str = "", words: dict[str, str] | None = None) -> Guess:
     """Guess the kind of a release folder name; kind None means it looks like the game itself.
 
-    `title` is the game's folder name, whose words are ignored. `words` (the config's [words]
-    table) adds or overrides single words; "ignore" switches one off.
+    `title` is the game's folder name, whose words are ignored. `words` changes single words
+    (word -> kind); "ignore" switches one off (a default the admin switched off).
     """
     group = _split(name)[1]
     dox = group.upper().endswith("DOX") and len(group) > 3

@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from modules.folder_names import (
     ALIASES,
     CANONICAL,
-    DEFAULT_KINDS,
     KIND_ROLE,
+    XTRA_TAGS,
     belongs_in_xtra,
     xtra_tag,
 )
@@ -67,11 +67,8 @@ def squash(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
-def folder_for(kind: str, kinds: dict[str, str]) -> str:
-    """Return the @ folder to use for a kind: a name the config added, else @Xtra/<Name> for extras, else the usual."""
-    own = [name for name, k in kinds.items() if k == kind and name not in DEFAULT_KINDS and name not in ALIASES]
-    if own:
-        return own[0]
+def folder_for(kind: str) -> str:
+    """Return the @ folder to use for a kind: @Xtra/<Name> for extras, else the usual name (@Update, @DLC)."""
     return XTRA_FOLDER[kind] if KIND_ROLE[kind][0] == "extra" else CANONICAL[kind]
 
 
@@ -85,10 +82,10 @@ def suggest_name(origin: str, kinds: dict[str, str]) -> str:
     close = difflib.get_close_matches(origin, standard, n=1, cutoff=0.75)
     word_kind = WORD_KIND.get(squash(origin))
     if close:
-        return f"did you mean @{close[0]}? Rename it, or add {origin} = \"{kinds[close[0]]}\" under [folders] in the config"
+        return f"did you mean @{close[0]}? Rename it, or add a rule for @{origin} on the Rules page"
     if word_kind:
-        return f"looks like a '{word_kind}' folder: add {origin} = \"{word_kind}\" under [folders] in the config"
-    return f"add {origin} = \"<kind>\" under [folders] in the config (origin, patch, update, dlc, crack, extra, doc, requirement or installer)"
+        return f"looks like a '{word_kind}' folder: rename it to @{folder_for(word_kind)}, or add a rule on the Rules page"
+    return f"add a rule for @{origin} on the Rules page (it is read as the game itself until then)"
 
 
 def judge_at_name(path: str, name: str, kinds: dict[str, str]) -> Finding | None:
@@ -103,25 +100,24 @@ def judge_at_name(path: str, name: str, kinds: dict[str, str]) -> Finding | None
     return None
 
 
-def judge_xtra_entry(path: str, name: str) -> Finding | None:
-    """Judge an entry of @Xtra: its name should say what it is, as that gives the tag."""
-    if xtra_tag(name) is not None:
+def judge_xtra_entry(path: str, name: str, tags: dict[str, str] = XTRA_TAGS) -> Finding | None:
+    """Judge an entry of @Xtra: its name should say what it is, as that gives the tag (`tags`: the table in use)."""
+    if xtra_tag(name, tags) is not None:
         return None
     return Finding("unknown-xtra", path, "no tag: put it in a folder named for what it is (Dox, Maps, Patches, "
                    "Trainer...)", hint=True)
 
 
-def judge_entry(path: str, name: str, parent: str, game: str, kinds: dict[str, str],
-                words: dict[str, str]) -> Finding | None:
+def judge_entry(path: str, name: str, parent: str, game: str, words: dict[str, str]) -> Finding | None:
     """Judge one entry inside an origin folder: a role-named folder, or a release name that reads as a kind."""
     word_kind = WORD_KIND.get(squash(name))
     if word_kind:
         return Finding("role-in-origin", path, f"'{name}' looks like a '{word_kind}' folder: move it to "
-                       f"@{folder_for(word_kind, kinds)}/ next to @{parent}")
+                       f"@{folder_for(word_kind)}/ next to @{parent}")
     guess = guess_kind(name, game, words)
     if guess.kind:
         return Finding("name-hint", path, f"reads as '{guess.kind}' (word '{guess.word}'): then it belongs in "
-                       f"@{folder_for(guess.kind, kinds)}/", hint=True)
+                       f"@{folder_for(guess.kind)}/", hint=True)
     if guess.dox:
         return Finding("name-hint", path, "a DOX release (documentation or extras) with no word that says which: "
                        "move it to the right @ folder", hint=True)
@@ -136,18 +132,18 @@ def judge_release(path: str, name: str, game: str, words: dict[str, str]) -> tup
     guess = guess_kind(name, game, words)
     if guess.kind and guess.weak:
         return guess.kind, Finding("name-hint", path, f"read as '{guess.kind}' only because of the word "
-                                   f"'{guess.word}'; if that is wrong add {guess.word} = \"ignore\" under [words] in "
-                                   "the config", hint=True)
+                                   f"'{guess.word}'; if that is wrong, switch the word off or add a rule on the "
+                                   "Rules page", hint=True)
     if guess.kind is None and guess.dox:
         return "main", Finding("name-hint", path, "a DOX release (documentation or extras) with no word that says "
-                               "which: add the word under [words] in the config", hint=True)
+                               "which: add a rule for it on the Rules page", hint=True)
     return guess.kind or "main", None
 
 
-def judge_outside(path: str, name: str, kinds: dict[str, str]) -> Finding:
+def judge_outside(path: str, name: str) -> Finding:
     """Report a folder next to the @ folders of a game, with the @ folder it seems to belong in."""
     word_kind = WORD_KIND.get(squash(name))
-    tip = f"; it looks like a '{word_kind}' folder, put it in @{folder_for(word_kind, kinds)}/" if word_kind else ""
+    tip = f"; it looks like a '{word_kind}' folder, put it in @{folder_for(word_kind)}/" if word_kind else ""
     return Finding("outside-at-folder", path, "not inside an @ folder" + tip)
 
 

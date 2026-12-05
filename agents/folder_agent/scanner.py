@@ -26,7 +26,6 @@ from datetime import UTC, datetime
 from typing import Any, NoReturn
 
 from modules.folder_check import IGNORED_FILES
-from modules.folder_names import default_kinds
 
 LOOSE_SUFFIXES = (".url", ".htm", ".html")
 
@@ -64,10 +63,6 @@ class Library:
     # an @ folder take the folder's name instead (@GOG, @P2P). Empty: the library's name.
     origin: str | None = None
     bundle: list[str] = field(default_factory=list)
-    # @ folder name -> kind and word -> kind (the config's [folders] and [words]), for --check; the server has its
-    # own copy of the rules and decides what each release is.
-    kinds: dict[str, str] = field(default_factory=default_kinds)
-    words: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Take the category from the layout when the config does not name one."""

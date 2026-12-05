@@ -1,7 +1,7 @@
 #!/bin/bash
 # Check the library folders against HOARD's folder rules and save the report (default: folder_report.txt).
 # Reads folder names only, never changes a file. Run it from this folder: ./check-folders.sh [report-file]
-# ./check-folders.sh --rules prints instead what each @ name and release word means (defaults plus the config).
+# ./check-folders.sh --rules prints instead what each @ name and release word means (the built-in rules).
 
 # Use plain docker if this user may, else sudo.
 docker=(docker)

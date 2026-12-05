@@ -12,9 +12,6 @@ import tomllib
 from collections.abc import Callable
 from typing import Any
 
-from modules.folder_names import merge_kinds
-from modules.release_words import merge_words
-
 from .check import run_check
 from .rules import format_rules
 from .scanner import Library, ScanError, watched_snapshot
@@ -37,8 +34,9 @@ HOARD_SERVER_URL overrides server_url from the config.
 update or DLC folders inside @P2P, release names that read as something other than the game...); it needs no token and sends nothing. Exit code 1
 means problems were found. In Docker: docker compose run --rm --no-deps folder-agent python -m
 agents.folder_agent --config /config/folder-agent.toml --check
---show-rules prints what each @ folder name and each word in a release name means: the built-in defaults with the
-config's [folders] and [words] on top, and where each rule comes from. It reads no folders and sends nothing.
+--show-rules prints what each @ folder name and each word in a release name means: the built-in rules. Your own
+rules and the built-in ones you switched off live on the server's Rules page (/admin/rules), which --check and
+--show-rules do not see. They read no folders (--show-rules) and send nothing.
 """
 
 
@@ -65,14 +63,6 @@ def load_config(path: str) -> tuple[dict[str, Any], list[Library]]:
     paths = [lib.path for lib in libraries]
     if twice := sorted({p for p in paths if paths.count(p) > 1}):
         sys.exit(f"A library path appears more than once: {', '.join(twice)}.")
-    try:
-        kinds = merge_kinds(cfg.get("folders", {}))
-        words = merge_words(cfg.get("words", {}))
-    except ValueError as e:
-        sys.exit(str(e))
-    for lib in libraries:
-        lib.kinds = kinds
-        lib.words = words
     return cfg, libraries
 
 
@@ -171,7 +161,7 @@ def main() -> None:
     ap.add_argument("--json", action="store_true", help="with --dry-run: print the raw JSON")
     ap.add_argument("--check", action="store_true", help="check the folder names, print a report, send nothing")
     ap.add_argument("--show-rules", action="store_true",
-                    help="print what @ names and release words mean (defaults plus the config), send nothing")
+                    help="print what @ names and release words mean (the built-in rules), send nothing")
     ap.add_argument("--credentials", help="JSON file with source_id and token")
     ap.add_argument("--every", type=float, metavar="MINUTES", help="repeat the scan until stopped")
     args = ap.parse_args()
@@ -179,7 +169,7 @@ def main() -> None:
     load_dotenv()
     cfg, libraries = load_config(args.config)
     if args.show_rules:
-        print(format_rules(cfg.get("folders", {}), cfg.get("words", {})))
+        print(format_rules())
         return
     if args.check:
         sys.exit(0 if run_check(libraries) else 1)
