@@ -6,6 +6,7 @@ alike, see _game), `movies` and `shows`. A layout also says how deep the agent m
 """
 import os
 import re
+from dataclasses import dataclass
 from typing import Any
 
 # How many folder levels below the place the agent lists; the folders at that level come as totals. None: all of
@@ -90,13 +91,54 @@ def _stray(node: dict[str, Any]) -> bool:
 
 
 # --- Games ----------------------------------------------------------------------------------------------------------
+# A game layout is a list of path patterns below the place (step 6b part 2 makes them editable, see CLAUDE.md):
+# `{game}` a game folder, `@{group}` a folder whose name starts with the marker before `{group}` (its entries are
+# releases), `{release}` a folder or file that is one release, `{file}` / `{folder}` only a file / a folder. Both
+# of today's game layouts read the same patterns; they differ in what the Folder check expects.
+GAME_PATTERNS = {
+    "at-folders": ("{game}/@{group}/{release}", "{game}/{folder}"),
+    "children": ("{game}/@{group}/{release}", "{game}/{folder}"),
+}
+TAKES = {"{release}": "release", "{file}": "file", "{folder}": "folder"}
 
-def _game(place: Any, game: dict[str, Any], path: str, notes: list[dict[str, str]]) -> list[dict[str, Any]]:
-    """Read one game folder into releases: every entry of an @ folder, and every folder without @.
 
-    Both game layouts are read alike; the layout only tells the Folder check which of the two to expect. A folder
-    without @ takes the place's origin (Scene in a Scene library) and the rules read the words in its name. Empty
-    folders (or with no files: no release) and stray files go to `notes`, for the Folder check page.
+@dataclass(frozen=True)
+class Pattern:
+    """One parsed game pattern: the group marker (None without a group level) and what its last level takes."""
+    marker: str | None
+    takes: str
+
+    def fits(self, node: dict[str, Any]) -> bool:
+        """Say whether a node is what the last level takes (a release is either a folder or a file)."""
+        return self.takes == "release" or (self.takes == "folder") == is_folder(node)
+
+
+def parse_pattern(text: str) -> Pattern:
+    """Read `{game}/@{group}/{release}` or `{game}/{folder}`; raise ValueError for anything else."""
+    parts = text.strip().split("/")
+    if parts[0] != "{game}" or len(parts) not in (2, 3) or parts[-1] not in TAKES:
+        raise ValueError(f"not a game pattern: {text!r}")
+    marker = None
+    if len(parts) == 3:
+        if not parts[1].endswith("{group}") or len(parts[1]) == len("{group}") or "{" in parts[1][:-7]:
+            raise ValueError(f"the middle level must be a marker and {{group}}, like @{{group}}: {text!r}")
+        marker = parts[1][:-len("{group}")]
+    return Pattern(marker, TAKES[parts[-1]])
+
+
+def game_patterns(layout: str) -> list[Pattern]:
+    """Return a game layout's patterns, group patterns first (a marked folder is a group before it is a release)."""
+    found = [parse_pattern(t) for t in GAME_PATTERNS[layout]]
+    return sorted(found, key=lambda p: p.marker is None)
+
+
+def _game(place: Any, game: dict[str, Any], path: str, patterns: list[Pattern],
+          notes: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Read one game folder into releases with the layout's patterns: the first that takes an entry decides.
+
+    A release straight in the game folder takes the place's origin (Scene in a Scene library) and the rules read
+    the words in its name. Empty folders (or with no files: no release) and stray files go to `notes`, for the
+    Folder check page; a file no pattern takes is a stray file.
     """
     name = game["name"]
     releases = []
@@ -104,56 +146,63 @@ def _game(place: Any, game: dict[str, Any], path: str, notes: list[dict[str, str
     if not children:
         notes.append({"path": name, "kind": "empty"})
     for entry in children:
-        if _stray(entry):
-            notes.append({"path": f"{name}/{entry['name']}", "kind": "loose-file"})
-        if not is_folder(entry):
-            continue
         where = os.path.join(path, entry["name"])
-        if entry["name"].startswith("@"):
-            releases += _at_folder(place, entry, where, notes, name)
+        pattern = next((p for p in patterns if (p.marker is not None and is_folder(entry)
+                                                 and entry["name"].startswith(p.marker))
+                        or (p.marker is None and p.fits(entry)
+                            and not any(q.marker and entry["name"].startswith(q.marker) for q in patterns))), None)
+        if pattern is None:
+            # No pattern takes it: a file is a stray (unless a link file or desktop.ini), a folder is skipped.
+            if _stray(entry):
+                notes.append({"path": f"{name}/{entry['name']}", "kind": "loose-file"})
+            continue
+        if pattern.marker is not None:
+            releases += _group(place, entry, where, pattern, notes, name)
+            continue
+        release = _release(entry["name"], entry, where, place.origin or place.library)
+        if release["file_count"]:
+            releases.append(release)
         else:
-            release = _release(entry["name"], entry, where, place.origin or place.library)
-            if release["file_count"]:
-                releases.append(release)
-            else:
-                notes.append({"path": f"{name}/{entry['name']}", "kind": "empty"})
+            notes.append({"path": f"{name}/{entry['name']}", "kind": "empty"})
     return releases
 
 
-def _at_folder(place: Any, at: dict[str, Any], path: str, notes: list[dict[str, str]],
-               game: str) -> list[dict[str, Any]]:
-    """Read <game>/@Folder/<entry>: one release per entry, or the whole folder for a `bundle` name (@GOG).
+def _group(place: Any, group: dict[str, Any], path: str, pattern: Pattern, notes: list[dict[str, str]],
+           game: str) -> list[dict[str, Any]]:
+    """Read <game>/@Group/<entry>: one release per entry the pattern takes, or the whole folder for a `bundle` name.
 
-    The rules read the @ name (GOG is the game, Update an update) and, in @Xtra, the entry's name (Dox, Maps).
+    The rules read the group's name (GOG is the game, Update an update) and, in an extras folder, the entry's name.
     """
-    folder = at["name"][1:]
-    children = entries(at)
+    folder = group["name"][len(pattern.marker or ""):]
+    children = entries(group)
     if not children:
-        notes.append({"path": f"{game}/{at['name']}", "kind": "empty"})
+        notes.append({"path": f"{game}/{group['name']}", "kind": "empty"})
     whole = folder in place.bundle
     releases = []
-    for entry in [at] if whole else children:
-        if not whole and _loose_file(entry):
+    for entry in [group] if whole else children:
+        if not whole and (_loose_file(entry) or not pattern.fits(entry)):
             continue
         where = path if whole else os.path.join(path, entry["name"])
         release = _release(folder if whole else entry["name"], entry, where, place.origin or None, folder)
         if release["file_count"]:
             releases.append(release)
         elif children:
-            # Holds no files (only empty folders): no release, but worth a note. An empty @ folder is noted above.
-            notes.append({"path": f"{game}/{at['name']}" + ("" if whole else f"/{entry['name']}"), "kind": "empty"})
+            # Holds no files (only empty folders): no release, but worth a note. An empty group is noted above.
+            notes.append({"path": f"{game}/{group['name']}" + ("" if whole else f"/{entry['name']}"),
+                          "kind": "empty"})
     return releases
 
 
 def _games(place: Any, tree: dict[str, Any], notes: list[dict[str, str]]) -> list[dict[str, Any]]:
     """Read a game library: one item per game folder that holds a release; stray files at the top are noted."""
+    patterns = game_patterns(place.layout)
     items = []
     for game in entries(tree):
         if not is_folder(game):
             if _stray(game):
                 notes.append({"path": game["name"], "kind": "loose-file"})
             continue
-        releases = _game(place, game, os.path.join(place.path, game["name"]), notes)
+        releases = _game(place, game, os.path.join(place.path, game["name"]), patterns, notes)
         if releases:
             items.append({"key": f"folder:{game['name']}", "category": place.category, "title": game["name"],
                           "releases": releases})

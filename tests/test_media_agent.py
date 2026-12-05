@@ -85,3 +85,30 @@ def test_the_category_comes_from_the_layout():
     assert Library("x", "/x", layout="movies").category == "movies"
     assert Library("x", "/x", layout="shows").category == "tv"
     assert Library("x", "/x").category == "games"
+
+
+def test_game_patterns_are_read_and_a_file_pattern_takes_loose_files(tmp_path, monkeypatch):
+    import pytest
+
+    from hoard import layouts
+
+    assert layouts.parse_pattern("{game}/@{group}/{release}") == layouts.Pattern("@", "release")
+    assert layouts.parse_pattern("{game}/{folder}") == layouts.Pattern(None, "folder")
+    for bad in ("{game}", "{title}/{release}", "{game}/{group}/{release}", "{game}/@{group}/{x}", "{game}/a/b/c"):
+        with pytest.raises(ValueError):
+            layouts.parse_pattern(bad)
+    for f in ("Game/setup.exe", "Game/@GOG/setup.exe", "Game/Game.v1-GRP/a.rar"):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    lib = Library("Games", str(tmp_path))
+    notes = []
+    (game,) = scan_library(lib, notes)
+    assert sorted(r["label"] for r in game["releases"]) == ["Game.v1-GRP", "setup.exe"]
+    assert notes == [{"path": "Game/setup.exe", "kind": "loose-file"}]
+    # With a pattern for files straight in a game folder, the file is a release and no longer a stray.
+    monkeypatch.setitem(layouts.GAME_PATTERNS, "at-folders",
+                        ("{game}/@{group}/{release}", "{game}/{folder}", "{game}/{file}"))
+    notes = []
+    (game,) = scan_library(lib, notes)
+    assert sorted(r["label"] for r in game["releases"]) == ["Game.v1-GRP", "setup.exe", "setup.exe"]
+    assert notes == []
