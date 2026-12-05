@@ -25,7 +25,22 @@ install -d -o 10001 -g 10001 data                      # database and the agent'
 docker compose up -d --build
 ```
 
-The server listens on `127.0.0.1:7777`; put nginx in front (`deploy/nginx.example.conf`). On first start the server creates the folder agent's source and token in `data/folder-agent.json`; the agent then scans every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
+The server listens on `127.0.0.1:7777`; put nginx in front (`deploy/nginx.example.conf`). On start the server makes a source for each `[[library]]` block of the folder agent's config and keeps their tokens in `data/folder-agent.json`; the agent then scans every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
+
+Set `HOARD_ADMIN_PASSWORD` in `.env` and sign in at `/login`: the Review and Admin pages, every change to the catalog and the folder paths need it. Browsing, downloads and the Updates page stay open to anyone who can reach HOARD. Without a password nobody is admin.
+
+### Libraries and sources
+
+A library is a name, and a tab on the category pages (Games, Games (GOG), Movies...). A source is one place a library is read from: a folder, disk or share now, a store account later. Each source has its own token and is scanned on its own, so a share that cannot be read keeps its last state without holding up the others. One library can have several sources: give two `[[library]]` blocks the same `name` and different paths. The Admin page lists each library with a row per source; the grey text there says what reads it (`folder`: the folder agent) and its source id.
+
+A source is found by its path, and its items by their folder names, so renaming a library in the config only renames its tab: no news, nothing missing. A new path is a new source; its first scan only sets what it has, so it gives no news either. A block removed from the config keeps its items until you delete the source:
+
+```
+docker compose exec hoard python -m hoard.admin list-sources              # id, kind, library, path
+docker compose exec hoard python -m hoard.admin delete-source --id 4      # its items, versions and events go
+```
+
+Catalog matches and review choices belong to titles, not sources, so they stay. A new source gets the highest id plus one, so after deleting every source the numbering starts at 1 again.
 
 ### Covers and descriptions (IGDB)
 

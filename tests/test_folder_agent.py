@@ -26,7 +26,7 @@ def test_gog_library_bundles_installer_parts_into_one_version(tmp_path):
     items = by_title(scan_library(lib))
 
     zwei = items["Zwei- The Arges Adventure"]
-    assert zwei["key"] == "folder:Games (GOG)/Zwei- The Arges Adventure"
+    assert zwei["key"] == "folder:Zwei- The Arges Adventure"
     assert zwei["subcategory"] == "GOG"
     (v,) = zwei["versions"]
     assert (v["label"], v["role"], v["size_bytes"], v["file_count"]) == ("GOG", "main", 500, 2)
@@ -147,6 +147,30 @@ def test_scan_result_is_accepted_by_the_server(tmp_path):
     roles = sorted(x[0] for x in conn.execute("SELECT role FROM versions"))
     assert roles == ["main", "main", "patch"]
     conn.close()
+
+
+def test_renaming_a_library_is_no_news(tmp_path):
+    make(tmp_path / "lib", "qomp/@GOG/setup_qomp_1.0_(60610).exe", 50)
+    path = str(tmp_path / "t.sqlite3")
+    client = TestClient(create_app(path))
+    conn = db.connect(path)
+    try:
+        sid, token = create_source(conn, "folder", "Games (GOG)")
+        for name in ("Games (GOG)", "GOG games"):  # the first scan is the baseline, then the config renames it
+            r = client.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {token}"},
+                           json=build_snapshot([Library(name, str(tmp_path / "lib"), bundle=["GOG"])]))
+            assert r.status_code == 200
+        assert r.json()["added"] == 0 and r.json()["marked_missing"] == 0
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_blocks_sharing_one_snapshot_keep_the_library_in_the_key(tmp_path):
+    make(tmp_path / "a", "Same Game/@P2P/setup.exe")
+    make(tmp_path / "b", "Same Game/@GOG/setup.exe")
+    snapshot = build_snapshot([Library("Games", str(tmp_path / "a")), Library("Games (GOG)", str(tmp_path / "b"))])
+    assert sorted(i["key"] for i in snapshot["items"]) == ["folder:Games (GOG)/Same Game", "folder:Games/Same Game"]
 
 
 def test_read_credentials_prefers_the_file_then_the_environment(tmp_path, monkeypatch):

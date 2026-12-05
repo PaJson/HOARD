@@ -189,8 +189,8 @@ def main() -> None:
             for r in conn.execute("SELECT id, label, created_at FROM clients"):
                 print(f"{r['id']}\t{r['label']}\tcreated: {r['created_at']}")
         else:
-            for r in conn.execute("SELECT id, kind, label, last_snapshot_at FROM sources"):
-                print(f"{r['id']}\t{r['kind']}\t{r['label']}\t"
+            for r in conn.execute("SELECT id, kind, label, root_path, last_snapshot_at FROM sources ORDER BY id"):
+                print(f"{r['id']}\t{r['kind']}\t{r['label']}\t{r['root_path'] or '-'}\t"
                       f"last snapshot: {r['last_snapshot_at']}")
 
 
