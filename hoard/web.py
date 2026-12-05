@@ -123,16 +123,27 @@ templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the start page: one tile per category that has a page, with how much it holds."""
-    folders: dict[str, int] = {}
-    entries: dict[str, set[GameKey]] = {}
+    # Copies per title: folders that hold the game itself (not only its extras), in any library or on any disk.
+    copies: dict[str, dict[GameKey, int]] = {}
     keys = game_keys(conn)
-    for r in conn.execute("SELECT category, title, external_ids FROM items WHERE missing_since IS NULL"):
-        folders[r["category"]] = folders.get(r["category"], 0) + 1
-        entries.setdefault(r["category"], set()).add(copy_key(keys, r["category"], r["title"], r["external_ids"]))
-    categories = [{"cat": c, "folders": folders.get(c.key, 0), "entries": len(entries.get(c.key, ()))}
+    for r in conn.execute("SELECT category, title, external_ids, EXISTS (SELECT 1 FROM versions v"
+                          " WHERE v.item_id = i.id AND v.role = 'main') AS has_game"
+                          " FROM items i WHERE missing_since IS NULL"):
+        per_title = copies.setdefault(r["category"], {})
+        key = copy_key(keys, r["category"], r["title"], r["external_ids"])
+        per_title[key] = per_title.get(key, 0) + r["has_game"]
+    categories = [{"cat": c, "entries": len(copies.get(c.key, {})),
+                   "copies": sum(1 for n in copies.get(c.key, {}).values() if n > 1)}
                   for c in shown_categories(conn)]
     return templates.TemplateResponse(request, "home.html", {"categories": categories})
 
+
+# The "Has" filter's own choices, worked out on the merged entries: titles whose game itself is in more than one
+# folder (several libraries, or two disks of one library: possible duplicates), and titles with folders in more
+# than one place whatever they hold (an @Xtra next to the GOG copy counts too). The game page shows them all.
+COPIES = "copies"
+PLACES = "places"
+PLACE_FILTERS = {COPIES: ("Several copies", "game_copies"), PLACES: ("Several places", "folders")}
 
 # Roles shown as tags and filters (the game itself is not a tag): role -> (tag, filter label)
 EXTRA_ROLES = {"patch": ("PATCH", "Patches"), "update": ("UPD", "Updates"),
@@ -197,6 +208,8 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
             "year": next((y for y in years if isinstance(y, int)), None),
             "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
             "no_game": "main" not in roles, "folders": len(copies),
+            # A copy is a folder that holds the game itself, not only its extras, updates or DLC.
+            "game_copies": sum(1 for r in copies if "main" in (r["roles"] or "").split(",")),
             "version_count": sum(r["version_count"] for r in copies),
             "total_size": sum(sizes) if sizes else None,
             "added": added, "updated": updated, "day": added[:10], "updated_day": updated[:10]}
@@ -294,7 +307,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
     if has in EXTRA_ROLES:
         where.append("EXISTS (SELECT 1 FROM versions v WHERE v.item_id = i.id AND v.role = ?)")
         params.append(has)
-    else:
+    elif has not in PLACE_FILTERS:
         has = None
 
     # A game is listed when any of its folders passes the filters; the entry then describes all of them.
@@ -304,6 +317,13 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         if any(r["id"] in matched for r in group):
             entries.append(entry_of(group))
             entries[-1]["key"] = key
+    # Offered when some title here qualifies (or it is the one chosen); listed before the roles.
+    for value, (label, field) in reversed(PLACE_FILTERS.items()):
+        if has == value or any(e[field] > 1 for e in entries):
+            has_options.insert(0, (value, label))
+    if has in PLACE_FILTERS:
+        field = PLACE_FILTERS[has][1]
+        entries = [e for e in entries if e[field] > 1]
     # What the catalog lookup knows: cover, release year and genres (only for matched works).
     works: dict[GameKey, sqlite3.Row] = {}
     for r in conn.execute("SELECT group_key, cover, release_year, genres FROM works"
@@ -360,7 +380,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         "genre": genre, "genres": genres,
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "view": view, "views": VIEWS, "letters": letters,
-        "n_games": len(entries), "n_folders": sum(e["folders"] for e in entries),
+        "n_games": len(entries), "n_copies": sum(1 for e in entries if e["game_copies"] > 1),
     })
     if chosen:
         # Not HttpOnly on purpose: the page script writes the same cookie when it switches the layout.

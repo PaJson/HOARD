@@ -21,8 +21,10 @@
        class="{{ 'on' if library == t.label }}">{{ t.label }} <span>{{ t.n }}</span></a>
     {% endfor %}
     {# On the tab row, so it never wraps onto a line of its own when the toolbar is full. #}
-    <div class="counts" title="A {{ cat.noun }} found in several libraries is listed once; folders counts every copy.">
-      {{ n_games|plural(cat.noun) }} &middot; {{ n_folders|plural('folder') }}
+    {# The second number lists those titles: a click filters to them (the same as Has: Several copies). #}
+    <div class="counts" title="A {{ cat.noun }} found in several folders (libraries, disks) is listed once. A copy is a folder that holds the {{ cat.noun }} itself, not only its extras or updates.">
+      {{ n_games|plural(cat.noun) }}{% if n_copies %} &middot;
+      {% if has == 'copies' %}{{ n_copies }} with more than one copy{% else %}<a href="{{ link(has='copies') }}">{{ n_copies }} with more than one copy</a>{% endif %}{% endif %}
     </div>
   </nav>
 

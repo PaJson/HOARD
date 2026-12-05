@@ -478,10 +478,10 @@ def test_titles_matched_to_the_same_igdb_game_are_one_game(site):
     items = {r["title"]: r["id"] for r in conn.execute("SELECT id, title FROM items")}
     listing = web.get("/games?view=grid").text
     assert re.findall(r'<div class="ptitle">([^<]+)<', listing) == ["Halo- Reach", "Prey", "Unknown Thing"]
-    assert "3 games &middot; 4 folders" in listing  # the second Halo spelling left in this snapshot
+    assert "3 games &middot;" in listing and "1 with more than one copy" in listing  # the two Halo spellings
     page = web.get(f"/games/{items['Halo Reach GOTY']}").text
     assert "2 folders" in page
-    assert "3 games &middot; 4 folders" in web.get("/").text
+    assert "3 games &middot; 1 with more than one copy" in web.get("/").text
     # Picking another game for one of them splits it off again.
     conn.execute("UPDATE works SET candidates = ? WHERE folder_title = 'Halo Reach GOTY'",
                  (json.dumps([cand(1, "Halo: Reach"), cand(9, "Halo Reach GOTY Edition")]),))

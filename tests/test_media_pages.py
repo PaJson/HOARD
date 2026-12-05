@@ -61,7 +61,7 @@ def test_movies_with_the_same_id_are_one_and_the_same_name_with_another_id_is_no
     web, _conn, *_ = site
     page = web.get("/movies?view=grid").text
     assert titles(page) == ["8 Mile (2002)", "Dune (1984)", "Dune (2021)"]
-    assert "3 movies &middot; 4 folders" in page
+    assert "3 movies &middot;" in page and "1 with more than one copy" in page
     assert '<option value="year"' in page and "<label>Folder" in page
     # The release year comes from the folder name.
     assert titles(web.get("/movies?view=grid&sort=year").text) == ["Dune (2021)", "8 Mile (2002)", "Dune (1984)"]
@@ -100,7 +100,7 @@ def test_a_section_zip_works_for_movies(site):
 def test_the_start_page_and_the_top_bar_show_the_categories_with_something_in_them(site):
     web, *_ = site
     home = web.get("/").text
-    assert "3 movies &middot; 4 folders" in home and "1 show &middot; 1 folder" in home
+    assert "3 movies &middot; 1 with more than one copy" in home and "1 show</span>" in home
     nav = home.split("<nav>")[1].split("</nav>")[0]
     assert nav.index(">Games<") < nav.index(">Movies<") < nav.index(">TV Shows<")
 

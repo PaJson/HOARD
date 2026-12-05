@@ -49,25 +49,42 @@ def test_home_is_a_start_page_with_a_tile_per_category(web):
     r = web[0].get("/", follow_redirects=False)
     assert r.status_code == 200
     assert 'class="tile" href="/games"' in r.text and "Games" in r.text
-    assert "5 games" in r.text and "5 folders" in r.text
+    assert "5 games</span>" in r.text  # no title has two copies here
     assert 'class="brand" href="/"' in r.text
 
 
-def test_games_toolbar_counts_games_and_folders(web):
+def test_games_toolbar_counts_copies_and_filters_titles_in_several_places(web):
     client = web[0]
     conn = db.connect(client.app.state.db_path)
     sid, token = create_source(conn, "folder", "Copies")
     conn.close()
-    r = client.put(f"/api/v1/sources/{sid}/snapshot",
-                   json={"generated_at": "2026-10-24T18:00:00Z", "items": [item("dup", "ALPHA QUEST")]},
-                   headers={"Authorization": f"Bearer {token}"})
-    assert r.status_code == 200
+
+    def put(*items):
+        r = client.put(f"/api/v1/sources/{sid}/snapshot", json={"generated_at": "2026-10-24T18:00:00Z",
+                                                                "items": list(items)},
+                       headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 200
+
     html = client.get("/games").text
-    # The same game in two places is two folders but one game, listed once.
-    assert "5 games" in html and "6 folders" in html
-    assert html.count('class="ptitle"') == 5
+    assert "more than one copy" not in html and "Several places" not in html
+    # A second folder with only extras (an @Xtra next to the GOG copy): in several places, but no second copy.
+    put(item("dup", "ALPHA QUEST", versions=[{"label": "Xtra", "kind": "files", "role": "extra"}]))
+    html = client.get("/games").text
+    assert html.count('class="ptitle"') == 5  # still listed once
+    assert "more than one copy" not in html
+    assert '<option value="places" >Several places</option>' in html
+    only = client.get("/games?has=places").text
+    assert '<div class="ptitle">Alpha Quest' in only and only.count('class="ptitle"') == 1
+    # A second folder that holds the game itself is a second copy.
+    put(item("dup", "ALPHA QUEST", versions=[{"label": "P2P", "kind": "files"}]))
+    html = client.get("/games").text
+    assert '<a href="/games?has=copies">1 with more than one copy</a>' in html
+    assert html.index('value="copies"') < html.index('value="places"') < html.index('value="extra"')
+    only = client.get("/games?has=copies").text
+    assert '<div class="ptitle">Alpha Quest' in only and only.count('class="ptitle"') == 1
+    assert '<option value="copies" selected>' in only and "1 with more than one copy" in only
     one = " ".join(client.get("/games?q=zeta").text.split())
-    assert "1 game &middot; 1 folder" in one
+    assert "1 game </div>" in one
 
 
 def test_games_toolbar_uses_selects_and_keeps_the_choice(web):
