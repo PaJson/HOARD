@@ -4,12 +4,12 @@ It reports what it sees (the @ folder a release sits in, the release's name); th
 is. Any unreadable path raises ScanError, so the caller sends nothing and the server keeps the old catalog. A share
 that hangs is caught by watched_snapshot. The folder layouts and the link-file rule are described just below.
 """
-# Layouts (see the config example):
+# Layouts (see the config example). Both game layouts are read the same way: every entry (file or folder) under
+# an @ folder is one release (names in `bundle` make the whole @ folder one release: GOG installers + .bin parts),
+# and so is every folder without @ (it takes the library's origin). The layout says which the check expects:
 #
-#   at-folders   <game>/@Folder/<entry>   every entry (file or folder) under an @ folder is
-#                                         one release; names in `bundle` make the whole @
-#                                         folder one release (GOG installers + .bin parts)
-#   children     <game>/<release>         every sub-folder is one release (Scene)
+#   at-folders   <game>/@Folder/<entry>   the game in an @ folder named after its origin, @Update, @DLC, @Xtra/<Name>
+#   children     <game>/<release>         Scene release folders (an @Xtra next to them is fine too)
 #   movies       <Title (Year) {tmdb-N}>  the movie folder is one release (see media.py)
 #   shows        <Show {tvdb-N}>/<Season> every season folder is one release (see media.py)
 #
@@ -76,6 +76,8 @@ class Library:
 # The category a library holds when its config does not say.
 LAYOUT_CATEGORY = {"movies": "movies", "shows": "tv"}
 MEDIA_LAYOUTS = tuple(LAYOUT_CATEGORY)
+# Game folders are read alike; the layout says what the folder check expects in them (see the top of the file).
+GAME_LAYOUTS = ("at-folders", "children")
 
 
 def _raise(err: OSError) -> NoReturn:
@@ -192,34 +194,39 @@ def _release(label: str, path: str, origin: str | None = None, folder: str | Non
     }
 
 
-def _scan_at_folders(lib: Library, game: os.DirEntry[str]) -> list[dict[str, Any]]:
-    """Scan <game>/@Folder/<entry> into releases; the server reads the @ name (GOG is the game, Update an update)."""
+def _scan_game(lib: Library, game: os.DirEntry[str]) -> list[dict[str, Any]]:
+    """Scan one game folder into releases: every entry of an @ folder, and every folder without @.
+
+    Both game layouts are read alike; the layout only tells the folder check which of the two to expect. A folder
+    without @ takes the library's origin (Scene in a Scene library) and the server reads the words in its name.
+    """
     releases = []
-    for at in _listdir(game.path):
-        if not (at.name.startswith("@") and at.is_dir()):
+    for entry in _listdir(game.path):
+        if not entry.is_dir():
             continue
-        folder = at.name[1:]
-        entries = [at] if folder in lib.bundle else _listdir(at.path)
-        for entry in entries:
-            if entry is not at and _loose_file(entry):
-                continue
-            release = _release(entry.name if entry is not at else folder, entry.path, lib.origin, folder)
+        if entry.name.startswith("@"):
+            releases += _scan_at_folder(lib, entry)
+        else:
+            release = _release(entry.name, entry.path, lib.origin or lib.name)
             if release["file_count"]:
                 releases.append(release)
     return releases
 
 
-def _scan_children(lib: Library, game: os.DirEntry[str]) -> list[dict[str, Any]]:
-    """Scan <game>/<release> folders into releases (the Scene layout); the server reads the words in the names.
+def _scan_at_folder(lib: Library, at: os.DirEntry[str]) -> list[dict[str, Any]]:
+    """Scan <game>/@Folder/<entry>: one release per entry, or the whole folder for a `bundle` name (@GOG).
 
-    There are no @ folders, so the library says where the releases came from.
+    The server reads the @ name (GOG is the game, Update an update) and, in @Xtra, the entry's name (Dox, Maps).
     """
+    folder = at.name[1:]
+    entries = [at] if folder in lib.bundle else _listdir(at.path)
     releases = []
-    for child in _listdir(game.path):
-        if child.is_dir():
-            release = _release(child.name, child.path, lib.origin or lib.name)
-            if release["file_count"]:
-                releases.append(release)
+    for entry in entries:
+        if entry is not at and _loose_file(entry):
+            continue
+        release = _release(entry.name if entry is not at else folder, entry.path, lib.origin, folder)
+        if release["file_count"]:
+            releases.append(release)
     return releases
 
 
@@ -232,15 +239,14 @@ def scan_library(lib: Library) -> list[dict[str, Any]]:
         # Imported here: media.py uses this module's helpers.
         from . import media
         return media.scan_movies(lib) if lib.layout == "movies" else media.scan_shows(lib)
-    scan = {"at-folders": _scan_at_folders, "children": _scan_children}.get(lib.layout)
-    if scan is None:
+    if lib.layout not in GAME_LAYOUTS:
         raise ScanError(f"Unknown layout '{lib.layout}' for library {lib.name}")
 
     items = []
     for game in _listdir(lib.path):
         if not game.is_dir():
             continue
-        releases = scan(lib, game)
+        releases = _scan_game(lib, game)
         if releases:
             items.append({"key": f"folder:{game.name}", "category": lib.category, "title": game.name,
                           "releases": releases})

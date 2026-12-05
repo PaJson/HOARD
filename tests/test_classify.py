@@ -22,9 +22,18 @@ def test_role_folders_give_a_role_and_extras_a_tag():
     assert decide(folder="Update")[:3] == ("update", None, None)
     assert decide(folder="DLC")[:3] == ("dlc", None, None)
     assert decide(folder="Patches")[:3] == ("extra", "patch", None)  # an old spelling still reads right
-    assert decide(folder="Xtra")[:3] == ("extra", None, None)
+    assert decide(folder="MODs")[:3] == ("extra", "mod", None)  # an extra's own @ name gives its tag
     # Outside the game's own folders the library's origin stays (a GOG library's @Update).
     assert decide(folder="Update", origin="GOG")[:3] == ("update", None, "GOG")
+
+
+def test_an_xtra_entry_s_name_gives_its_tag():
+    assert decide(folder="Xtra", label="Dox") == ("extra", "doc", None, "rule", "@Xtra/Dox")
+    assert decide(folder="Xtra", label="community  MAPS")[:2] == ("extra", "maps")  # any case, any spaces
+    assert decide(folder="Xtras", label="Hacks")[:2] == ("extra", "cheat")  # the old spelling of @Xtra too
+    # A name that says nothing is an extra without a tag; the rule says so, for the admin and the check.
+    assert decide(folder="Xtra", label="Silkroad packs.pdf") == (
+        "extra", None, None, "rule", "@Xtra/Silkroad packs.pdf (unknown)")
 
 
 def test_release_names_are_read_for_words():

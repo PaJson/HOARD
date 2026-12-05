@@ -8,11 +8,19 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from modules.folder_names import ALIASES, CANONICAL
+from modules.folder_names import (
+    ALIASES,
+    CANONICAL,
+    DEFAULT_KINDS,
+    KIND_ROLE,
+    XTRA_NAMES,
+    belongs_in_xtra,
+    xtra_tag,
+)
 from modules.release_words import guess_kind
 from modules.titles import group_key
 
-from .scanner import MEDIA_LAYOUTS, Library, ScanError, _listdir, _loose_file
+from .scanner import GAME_LAYOUTS, MEDIA_LAYOUTS, Library, ScanError, _listdir, _loose_file
 
 # Files that are neither a game nor worth a remark.
 IGNORED_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
@@ -30,12 +38,18 @@ WORD_KIND = {
     "installer": "installer", "installers": "installer",
 }
 
+# Where extras of a kind go when a folder is moved into @Xtra (the name gives the tag).
+XTRA_FOLDER = {"patch": "Xtra/Patches", "crack": "Xtra/Crack", "doc": "Xtra/Dox", "requirement": "Xtra/Requirements",
+               "installer": "Xtra/Installers", "extra": "Xtra"}
+
 RULE_TITLES = {
     "unknown-folder": "@ folder with a name HOARD does not know",
     "non-standard-name": "@ folder with an old or plural spelling (it works, but rename it)",
+    "move-to-xtra": "Extras at the top of the game folder (they work, but move them into @Xtra)",
     "role-in-origin": "Folder inside an origin folder that looks like its own kind",
-    "outside-at-folder": "Entry next to the @ folders (the scanner ignores it)",
-    "no-at-folder": "Game folder without any @ folder (the scanner ignores it)",
+    "outside-at-folder": "Folder next to the @ folders (scanned with the library's origin, but it belongs in one)",
+    "no-at-folder": "Game folder without any @ folder (its folders are scanned with the library's origin)",
+    "unknown-xtra": "Entry in @Xtra whose name gives no tag (an extra without a tag; hint only)",
     "loose-file": "Loose file where only folders are expected (ignored)",
     "empty": "Empty folder",
     "spelling": "Same game, different spelling in different libraries",
@@ -60,6 +74,8 @@ class LibraryCheck:
     # The names of the game folders, for comparing spellings across libraries.
     game_names: list[str] = field(default_factory=list)
     names: dict[str, list[str]] = field(default_factory=dict)
+    # Names inside @Xtra -> the games that use them.
+    xtra: dict[str, list[str]] = field(default_factory=dict)
     # Scene layout: how many release names read as each kind ("main" = the game itself).
     release_kinds: dict[str, int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
@@ -75,10 +91,11 @@ def squash(name: str) -> str:
 
 
 def folder_for(kind: str, kinds: dict[str, str]) -> str:
-    """Return the @ folder name to use for a kind: the configured one if any, else the usual name."""
-    configured = [name for name, k in kinds.items() if k == kind]
-    usual = CANONICAL[kind]
-    return usual if usual in configured or not configured else configured[0]
+    """Return the @ folder to use for a kind: a name the config added, else @Xtra/<Name> for extras, else the usual."""
+    own = [name for name, k in kinds.items() if k == kind and name not in DEFAULT_KINDS and name not in ALIASES]
+    if own:
+        return own[0]
+    return XTRA_FOLDER[kind] if KIND_ROLE[kind][0] == "extra" else CANONICAL[kind]
 
 
 def suggest_name(origin: str, kinds: dict[str, str]) -> str:
@@ -116,71 +133,94 @@ def check_entry(chk: LibraryCheck, rel: str, name: str, parent: str, game: str) 
                 "move it to the right @ folder", hint=True)
 
 
-def check_at_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
-    """Check <game>/@Origin/<entry>: @ names, role-named folders, loose entries and empty folders."""
+def check_at_folder(chk: LibraryCheck, game: str, at: os.DirEntry[str]) -> None:
+    """Check one @ folder of a game: its name, whether it is empty, and what its entries look like."""
+    lib = chk.lib
+    origin = at.name[1:]
+    chk.names.setdefault(origin, []).append(game)
+    kind = lib.kinds.get(origin)
+    path = f"{game}/{at.name}"
+    if kind is None:
+        chk.add("unknown-folder", path, suggest_name(origin, lib.kinds))
+    elif belongs_in_xtra(origin, lib.kinds):
+        chk.add("move-to-xtra", path, f"move it to @Xtra/{origin}" + (f" (or @Xtra/{ALIASES[origin]})"
+                                                                         if origin in ALIASES else ""))
+    elif origin in ALIASES:
+        chk.add("non-standard-name", path, f"rename it to @{ALIASES[origin]}")
+    children = _listdir(at.path)
+    if not children:
+        chk.add("empty", path, "empty @ folder")
+    if origin in XTRA_NAMES:
+        for child in children:
+            if _loose_file(child) or child.name.lower() in IGNORED_FILES:
+                continue
+            chk.xtra.setdefault(child.name, []).append(game)
+            if xtra_tag(child.name) is None:
+                chk.add("unknown-xtra", f"{path}/{child.name}", "no tag: put it in a folder named for what it is "
+                        "(Dox, Maps, Patches, Trainer...)", hint=True)
+    # Only folders that hold the game itself are searched; a bundled one (GOG) is one release.
+    elif kind in (None, "origin") and origin not in lib.bundle:
+        for child in children:
+            if not _loose_file(child) and child.name.lower() not in IGNORED_FILES:
+                check_entry(chk, f"{path}/{child.name}", child.name, origin, game)
+
+
+def check_release(chk: LibraryCheck, game: str, entry: os.DirEntry[str]) -> None:
+    """Check a release folder of the Scene layout: count what it reads as and ask about the unsure ones.
+
+    A weak word (Fix, Cracked, Addon...) or a DOX release with no known word is reported to be confirmed.
+    """
+    guess = guess_kind(entry.name, game, chk.lib.words)
+    read_as = guess.kind or "main"
+    chk.release_kinds[read_as] = chk.release_kinds.get(read_as, 0) + 1
+    path = f"{game}/{entry.name}"
+    if guess.kind and guess.weak:
+        chk.add("name-hint", path, f"read as '{guess.kind}' only because of the word '{guess.word}'; if that is "
+                f"wrong add {guess.word} = \"ignore\" under [words] in the config", hint=True)
+    elif guess.kind is None and guess.dox:
+        chk.add("name-hint", path, "a DOX release (documentation or extras) with no word that says which: "
+                "add the word under [words] in the config", hint=True)
+
+
+def check_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
+    """Check one game folder: its @ folders, and its other folders as the layout expects them.
+
+    at-folders expects only @ folders (another folder is misplaced); children expects Scene release folders,
+    with @ folders (@Xtra) allowed next to them.
+    """
     lib = chk.lib
     entries = _listdir(game.path)
     ats = [e for e in entries if e.name.startswith("@") and e.is_dir()]
     rest = [e for e in entries
             if e not in ats and not _loose_file(e) and e.name.lower() not in IGNORED_FILES]
+    for at in ats:
+        check_at_folder(chk, game.name, at)
     if not entries:
         chk.add("empty", game.name, "empty game folder")
-    elif not ats and rest:
+        return
+    if lib.layout == "children":
+        releases = [e for e in rest if e.is_dir()]
+        if not releases and not ats:
+            chk.add("empty", game.name, "no release folder inside")
+        for entry in releases:
+            check_release(chk, game.name, entry)
+        for entry in rest:
+            if not entry.is_dir():
+                chk.add("loose-file", f"{game.name}/{entry.name}", "a file next to the release folders")
+        return
+    if not ats and rest:
         chk.add("no-at-folder", game.name, "no @ folder; it holds: " + ", ".join(e.name for e in rest[:4]))
     for entry in (rest if ats else []):
         word_kind = WORD_KIND.get(squash(entry.name))
         tip = f"; it looks like a '{word_kind}' folder, put it in @{folder_for(word_kind, lib.kinds)}/" if word_kind else ""
         chk.add("outside-at-folder", f"{game.name}/{entry.name}", "not inside an @ folder" + tip)
 
-    for at in ats:
-        origin = at.name[1:]
-        chk.names.setdefault(origin, []).append(game.name)
-        kind = lib.kinds.get(origin)
-        if kind is None:
-            chk.add("unknown-folder", f"{game.name}/{at.name}", suggest_name(origin, lib.kinds))
-        elif origin in ALIASES:
-            chk.add("non-standard-name", f"{game.name}/{at.name}", f"rename it to @{ALIASES[origin]}")
-        children = _listdir(at.path)
-        if not children:
-            chk.add("empty", f"{game.name}/{at.name}", "empty @ folder")
-        # Only folders that hold the game itself are searched; a bundled one (GOG) is one release.
-        if kind in (None, "origin") and origin not in lib.bundle:
-            for child in children:
-                if not _loose_file(child) and child.name.lower() not in IGNORED_FILES:
-                    check_entry(chk, f"{game.name}/{at.name}/{child.name}", child.name, origin, game.name)
-
-
-def check_children_game(chk: LibraryCheck, game: os.DirEntry[str]) -> None:
-    """Check <game>/<release> (the Scene layout): empty folders, loose files and what each release reads as.
-
-    A weak word (Fix, Cracked, Addon...) or a DOX release with no known word is reported to be confirmed.
-    """
-    entries = _listdir(game.path)
-    if not any(e.is_dir() for e in entries):
-        chk.add("empty", game.name, "no release folder inside")
-    for entry in entries:
-        if not entry.is_dir():
-            continue
-        guess = guess_kind(entry.name, game.name, chk.lib.words)
-        read_as = guess.kind or "main"
-        chk.release_kinds[read_as] = chk.release_kinds.get(read_as, 0) + 1
-        path = f"{game.name}/{entry.name}"
-        if guess.kind and guess.weak:
-            chk.add("name-hint", path, f"read as '{guess.kind}' only because of the word '{guess.word}'; if that is "
-                    f"wrong add {guess.word} = \"ignore\" under [words] in the config", hint=True)
-        elif guess.kind is None and guess.dox:
-            chk.add("name-hint", path, "a DOX release (documentation or extras) with no word that says which: "
-                    "add the word under [words] in the config", hint=True)
-    for entry in entries:
-        if entry.is_file() and not _loose_file(entry) and entry.name.lower() not in IGNORED_FILES:
-            chk.add("loose-file", f"{game.name}/{entry.name}", "a file next to the release folders")
-
 
 def check_library(lib: Library) -> LibraryCheck:
     """Check one library; raise ScanError if its folder cannot be read."""
     if not os.path.isdir(lib.path):
         raise ScanError(f"Library folder not found: {lib.path}")
-    if lib.layout not in ("at-folders", "children"):
+    if lib.layout not in GAME_LAYOUTS:
         raise ScanError(f"Unknown layout '{lib.layout}' for library {lib.name}")
     chk = LibraryCheck(lib)
     for game in _listdir(lib.path):
@@ -190,7 +230,7 @@ def check_library(lib: Library) -> LibraryCheck:
             continue
         chk.games += 1
         chk.game_names.append(game.name)
-        (check_at_game if lib.layout == "at-folders" else check_children_game)(chk, game)
+        check_game(chk, game)
     return chk
 
 
@@ -203,6 +243,11 @@ def print_library(chk: LibraryCheck) -> None:
             kind = chk.lib.kinds.get(name, "UNKNOWN")
             note = f"   rename to @{ALIASES[name]}" if name in ALIASES else ""
             print(f"  @{name:<14} {kind:<12} {len(games):>5} game{'' if len(games) == 1 else 's'}{note}")
+    if chk.xtra:
+        print("\nNames in @Xtra (the name gives the tag):")
+        for name, games in sorted(chk.xtra.items(), key=lambda kv: (-len(kv[1]), kv[0].lower())):
+            tag = xtra_tag(name) or "NO TAG"
+            print(f"  {name[:28]:<28} {tag:<12} {len(games):>5} game{'' if len(games) == 1 else 's'}")
     if chk.release_kinds:
         print("\nRelease names read as:")
         for kind, count in sorted(chk.release_kinds.items(), key=lambda kv: (-kv[1], kv[0])):
