@@ -355,3 +355,4 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
   .games.list .game, .lhead { grid-template-columns: minmax(0, 1fr) 100px; }
   .games.list .c-origin, .games.list .c-dl, .games.list .c-size, .games.list .c-upd { display: none; }
 }
+.adm.rules td.becomes { white-space: nowrap; }

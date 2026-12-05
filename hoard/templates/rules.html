@@ -37,7 +37,7 @@ take one (after a preview); an ignored one is offered again only when a later te
 
 <h2 id="rules">The rules</h2>
 {% for sec in sections %}
-<h3 id="scope-{{ sec.scope }}">{{ sec.title|capitalize }} <span class="sum">{{ sec.rules|length }}</span></h3>
+<h3 id="scope-{{ sec.scope }}">{{ sec.title }} <span class="sum">{{ sec.rules|length }}</span></h3>
 {% if sec.scope == 'at' %}<p class="meta">A folder in a game folder whose name starts with @ (without the @). Case matters.
 An @ name that becomes the game itself is also the release's origin. A name no rule knows is read as the game itself, so
 nothing disappears. @Xtra is the extras folder: each entry in it is read by its own name (below).</p>
@@ -57,7 +57,7 @@ itself.</p>{% endif %}
     <td title="rule #{{ rule.id }}">{{ r.place }}</td>
     {% if sec.scope == 'release' %}<td>{{ 'word' if rule.match == 'word' else 'name' }}</td>{% endif %}
     <td class="name">{{ pattern(rule) }}</td>
-    <td>{{ 'off' if not rule.enabled else r.becomes }}</td>
+    <td class="becomes">{{ 'off' if not rule.enabled else r.becomes }}</td>
     <td class="meta">{% if rule.confirm %}confirm{% endif %}{% if rule.confirm and rule.advice %}; {% endif %}{% if rule.advice %}advice: {{ rule.advice }}{% endif %}{% if not rule.template_key %}{{ '; ' if rule.confirm or rule.advice }}yours{% endif %}</td>
     <td class="num">{{ r.tally.count or '' }}</td><td>{{ examples(r.tally) }}</td>
     <td class="rule-acts">{% if not r.first %}{{ change('move', 'Up', id=rule.id, to=r.place - 1) }}{% endif %}{% if not r.last %}{{ change('move', 'Down', id=rule.id, to=r.place + 1) }}{% endif %}<a class="rule-link" href="/admin/rules?edit={{ rule.id }}#add">Edit</a>{{ change('on' if not rule.enabled else 'off', 'Switch on' if not rule.enabled else 'Switch off', id=rule.id) }}{{ change('delete', 'Delete', id=rule.id) }}</td></tr>

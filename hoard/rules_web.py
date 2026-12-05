@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import events, own_rules, rule_set
 from .admin_auth import ADMIN
-from .classify import MATCHES, ROLES, SCOPES, XTRA_NAMES, Rules, release_words
+from .classify import MATCHES, ROLES, SCOPES, XTRA_NAMES, Rules, release_words, tokens_of
 from .deps import get_conn
 from .folder_check import (
     RULE_TITLES,
@@ -42,6 +42,8 @@ WORD_GAMES = 3
 WORDS = 40
 # What a role is called on the game page (its section).
 ROLE_LABEL = {"main": "Game", "dlc": "DLC", "update": "Update", "extra": "Extra"}
+# The heading of each scope's list on the Rules page.
+SECTION_TITLES = {"at": "@ folder names", "xtra": "Names in @Xtra", "release": "Release names (without @)"}
 # What the agent's notes say when they carry no message of their own.
 NOTE_TEXT = {"empty": "empty folder (no files inside)", "loose-file": "a file where only folders are expected (not scanned)"}
 
@@ -83,15 +85,17 @@ def scope_name(folder: str | None, label: str) -> tuple[str, str]:
 
 
 def unknown_words(rows: Iterable[sqlite3.Row], rules: Rules) -> list[dict[str, Any]]:
-    """Return the words of release names that no word rule knows, by how many games have them (most first).
+    """Return the words of release names (without @) that no word rule knows, by how many games have them.
 
-    Words with digits (versions, years) and short ones are left out; so is a word only one or two games have,
-    which is mostly part of a title.
+    Words with digits (versions, years), short ones and words of any game's title are left out; so is a word only
+    one or two games have, which is mostly part of a title spelled another way.
     """
+    rows = list(rows)
     word_rules = [r for r in rules.rules if r.scope == "release" and r.match == "word"]
+    title_words = {w for row in rows for w in tokens_of(row["title"])}
     seen: dict[str, Tally] = {}
-    for row in rows:
-        for word in set(release_words(row["label"], row["title"])):
+    for row in (r for r in rows if r["folder"] is None):
+        for word in set(release_words(row["label"], row["title"])) - title_words:
             if len(word) >= 3 and word.isalpha():
                 seen.setdefault(word, Tally()).add(row)
     known = {w for w in seen if any(r.matching_word([w]) for r in word_rules)}
@@ -134,7 +138,7 @@ def rules_report(rows: list[sqlite3.Row], rules: Rules) -> dict[str, Any]:
                               "hits": [(h.rule, h.word, role_label(*h.rule.outcome())) for h in hits]})
 
     sections = []
-    for scope, title in SCOPES.items():
+    for scope, title in SECTION_TITLES.items():
         mine = [r for r in rules.rules if r.scope == scope]
         sections.append({"scope": scope, "title": title, "rules": [
             {"rule": r, "place": n, "first": n == 1, "last": n == len(mine), "becomes": role_label(*r.outcome()),
@@ -148,7 +152,7 @@ def rules_report(rows: list[sqlite3.Row], rules: Rules) -> dict[str, Any]:
         "no_rule": no_rule,
         "confirm": confirm,
         "conflicts": conflicts,
-        "words": unknown_words([r for r in rows if r["folder"] is None], rules),
+        "words": unknown_words(rows, rules),
         "scopes": SCOPES, "matches": MATCHES, "roles": {role: ROLE_LABEL[role] for role in ROLES},
     }
 

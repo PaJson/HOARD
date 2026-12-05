@@ -4,9 +4,9 @@
 # below with HOARD_AGENT_TOKEN from the environment or a .env file.
 #
 # Parts: 1 server, 2 the libraries.
-# What @ folder names and words in release names mean is not set here: the built-in rules live in the code
-# (updates improve them) and your own rules are made on the server's Rules page (/admin/rules).
-# ./check-folders.sh --rules (or --show-rules) prints the built-in rules.
+# What @ folder names and words in release names mean is not set here: the rules live in the server's
+# database and are managed on its Rules page (/admin/rules); the Folder check page (/admin/folders) lists the
+# folders that do not follow them.
 
 # ---- 1. Server ------------------------------------------------------------------------------------
 server_url = "http://127.0.0.1:8000"
