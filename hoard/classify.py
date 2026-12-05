@@ -16,9 +16,15 @@ from .schemas import ReleaseIn
 
 @dataclass(frozen=True)
 class Rules:
-    """The @ names (name -> kind) and release words (word -> kind) in use: the defaults plus the config's changes."""
+    """The @ names (name -> kind) and release words (word -> kind) in use: the defaults plus the config's changes.
+
+    `folders` is the config's own [folders] table and `layouts` each library's layout by its path (for the Rules
+    and Folder check pages; a source is matched to its [[library]] block by root_path).
+    """
     kinds: dict[str, str] = field(default_factory=default_kinds)
     words: dict[str, str] = field(default_factory=dict)
+    folders: dict[str, str] = field(default_factory=dict)
+    layouts: dict[str, str] = field(default_factory=dict)
 
 
 class Decision(NamedTuple):
@@ -34,6 +40,7 @@ def load_rules(path: str | None) -> Rules:
     """Return the rules with the [folders] and [words] tables of the folder agent's config on top.
 
     No path, or no file there, means the defaults. A bad entry raises ValueError, so a typo is not silently ignored.
+    The [[library]] blocks give each path's layout (at-folders when a block does not say, as in the agent).
     """
     if not path:
         return Rules()
@@ -42,7 +49,9 @@ def load_rules(path: str | None) -> Rules:
             cfg = tomllib.load(f)
     except FileNotFoundError:
         return Rules()
-    return Rules(merge_kinds(cfg.get("folders", {})), merge_words(cfg.get("words", {})))
+    folders = cfg.get("folders", {})
+    layouts = {lib["path"]: lib.get("layout", "at-folders") for lib in cfg.get("library", []) if "path" in lib}
+    return Rules(merge_kinds(folders), merge_words(cfg.get("words", {})), dict(folders), layouts)
 
 
 def _xtra(release: ReleaseIn) -> Decision:

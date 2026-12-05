@@ -50,11 +50,23 @@ class ItemIn(BaseModel):
     releases: list[ReleaseIn] = []
 
 
+class NoteIn(BaseModel):
+    """Something an agent saw that a person may want to tidy, shown on the Folder check page.
+
+    `kind` is "empty" (an empty folder) or "loose-file" (a file where folders are expected); other kinds are shown
+    as they are. `path` is relative to the source's root; `message` is optional extra text.
+    """
+    path: str = Field(min_length=1)
+    kind: str = Field(min_length=1)
+    message: str | None = None
+
+
 class SnapshotIn(BaseModel):
     """Everything a source currently knows; replaces its earlier snapshot."""
     generated_at: datetime
     allow_empty: bool = False
     items: list[ItemIn]
+    notes: list[NoteIn] = []
 
     @model_validator(mode="after")
     def _check(self) -> Self:

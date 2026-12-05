@@ -75,6 +75,14 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .adm-test { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-top: 12px; }
 .ok { color: #1d7a3a; }
 @media (max-width: 700px) { .adm { display: block; overflow-x: auto; } }
+.adm.rules tr.zero td { color: var(--muted); }
+.adm.rules td.name, .check-list .where { overflow-wrap: anywhere; }
+h3 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
+details.check { margin: 10px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+details.check > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
+details.check > summary .sum { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.check-list { margin: 0; padding: 0 12px 10px 28px; }
+.check-list li { padding: 2px 0; }
 .up-version { color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
 h1 { margin: 16px 0 12px; font-size: 24px; }
 h2 { font-size: 16px; margin: 24px 0 8px; }

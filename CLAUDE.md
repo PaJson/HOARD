@@ -35,7 +35,7 @@ Agents push snapshots to the server's API. The server stores them, enriches them
 
 ## Names, roles and rules (decided 2026-12-05)
 
-Use these words in code, pages and docs. Step 1 is built on branch `release-model`, step 2 on `rules-step2` (see "Step 1 of the rules" and "Step 2" under Current status): the code says `release`, `origin`, `delivery`; the pages and editable rules (steps 3-4) are not built yet.
+Use these words in code, pages and docs. Step 1 is built on branch `release-model`, step 2 on `rules-step2`, step 3 on `rules-step3` (see "Step 1 of the rules", "Step 2" and "Step 3" under Current status): the code says `release`, `origin`, `delivery`; the editable rules (step 4) are not built yet.
 
 | Word | Meaning |
 | --- | --- |
@@ -72,7 +72,7 @@ Rules live on the server:
 - The folder agent reports what it sees (`@` names, sub-folder and release names); the server classifies, as part of enrichment.
 - Defaults stay in the code, the user's changes go in a database table, so improved defaults still arrive with new releases.
 - Who decides a release's role, strongest first: a manual override per release, then a store's own data (GOG's file list, a store's DLC list), then folder rules. Each release stores who decided and by which rule or source, so store data can replace a folder guess but never the user's choice.
-- An Admin Rules page lists each rule (default or yours) with its matches and examples, releases nothing matched, weak words to confirm, and conflicts; editing a rule reclassifies at once, without a rescan. The folder check (`check-folders.sh`) becomes a page too.
+- An Admin Rules page lists each rule (default or yours) with its matches and examples, releases nothing matched, weak words to confirm, and conflicts; editing a rule reclassifies at once, without a rescan. The folder check (`check-folders.sh`) becomes a page too (`/admin/folders`, step 3).
 - Folder rules are built now; store data is added on top when the store agents come.
 - Needs a wipe (schema and snapshot format change).
 
@@ -133,6 +133,7 @@ Rules:
 - A snapshot replaces only that source's items, matched by `key`, so metadata and manual corrections survive.
 - An item missing from a snapshot is marked missing and removed after 30 days.
 - Empty snapshots are rejected unless `"allow_empty": true`.
+- An optional `notes` list (`path` relative to the source's root, `kind` `empty` or `loose-file`, optional `message`) reports what a person may want to tidy; the server keeps the last snapshot's notes per source (table `notes`) for the Folder check page. The folder agent sends them for game libraries (step 3).
 - A sleeping PC changes nothing: no snapshot means old data stays.
 
 Events for clients (so a desktop client or other tools can follow updates):
@@ -313,6 +314,15 @@ As of 2026-12-05, version 0.4.0. Stage 1 is done; from stage 2 the grouping of c
 - Folder check: an extra at the top (`@Patch`, `@Patches`, `@Crack`, `@Dox`, `@MOD`, `@Requirement`, `@Installer`...) is `move-to-xtra` ("move it to @Xtra/Patches") instead of a rename; `@Updates` is still `non-standard-name`; role-named folders inside an origin are pointed at `@Xtra/Crack`, `@Xtra/Dox`...; names in `@Xtra` are listed with their tag and an unknown one is an `unknown-xtra` hint. A Scene library may hold `@` folders (checked like elsewhere, not counted as release names). `--show-rules` lists the `@Xtra` names.
 - No schema change, no wipe: the next snapshot classifies again. The newly scanned folders would be `new_release` events, so the deploy makes that scan a baseline (`last_snapshot_at = NULL` for the game sources).
 
+### Step 3 of the rules: Rules and Folder check pages (branch `rules-step3` on `rules-step2`, 2026-12-05)
+
+- The folder check's judging moved to `modules/folder_check.py` (`judge_at_name`, `judge_xtra_entry`, `judge_entry`, `judge_release`, `judge_outside`, `spelling_findings`), shared by `--check` and the server, so the page and `folder_report.txt` say the same. The rule tables of `--show-rules` moved to `modules/rule_tables.py`. `modules/release_words.py` `word_hits` lists every kind a name has words of (`guess_kind` takes the first by `PRIORITY`).
+- Snapshot `notes` (see Agent API): the folder agent reports empty game and `@` folders, folders with no files and stray files; the server keeps the last snapshot's notes per source (table `notes`, new, so no wipe).
+- `hoard/rules_web.py`, admin only, linked from `/admin` (section "Folder rules"):
+  - `/admin/rules`: each `@` name, `@Xtra` name and release word with what it becomes (Game, Update, DLC, Extra: tag), where it comes from (default, old spelling, weak, your config), how many current game releases it decided and up to three example games (from `releases.rule` and `folder`); unknown `@` names with advice, `@Xtra` names that give no tag, the count read as the game itself (no word), the weak guesses to confirm, and conflicts (names with words of several kinds, and which won). Rules with no match are greyed out.
+  - `/admin/folders`: per place (source) of a game library, the folder check's findings worked out from the stored releases (an `@` folder's name, `@Xtra` entries, role-named entries in an origin folder, Scene words, folders outside `@` folders, a game folder without `@` folder) plus the stored notes, grouped by rule (a group over 10 starts closed); then the spellings across libraries. A place's layout comes from the `[[library]]` blocks of `HOARD_RULES_CONFIG` matched by `root_path` (`Rules.layouts`; without one, `at-folders`). A `bundle` release (the whole `@GOG`) is recognised by its path. A folder holding no files is no release, so the scanner notes it as `empty` (the page lists it; `--check` does not). A game folder holding only files is "no @ folder" in `--check` and its files are loose files (not scanned) on the page. Checked on optiplex 2026-12-05 against `--check`: otherwise the same findings (Games 19 move-to-xtra, 57 role-in-origin, 76 name hints; Scene 17 hints; 2 spellings). `--check` stays for a report before a scan.
+- `Rules` also keeps the config's own `[folders]` table (`folders`), so the page can say which entries are yours.
+
 ### IGDB lookup (stage 2)
 
 - Tables `works` (one per title group: `category` + `group_key`; status `pending`, `matched`, `review`, `not_found`; `confirmed` when a person decided; title, description, genres, release year, cover image id, IGDB URL, the ranked `candidates` as JSON), `external_ids` (work, system, value) and `api_cache` (IGDB answers, 30 days). Nothing in `items` points to a work, so a rescan never touches it. No `overrides` or `images` table yet: a confirmed work is the stored correction, and covers are files named by IGDB's image id.
@@ -361,7 +371,7 @@ As of 2026-12-05, version 0.4.0. Stage 1 is done; from stage 2 the grouping of c
 
 **Next (in the order the user wants):**
 
-1. Build "Names, roles and rules" (above): step 1 is on branch `release-model` and runs on optiplex (waiting for the maintainer's look; then PR, together with `show-rules` it sits on); then step 2 (one games layout, `@Xtra/<Name>` tags; built on `rules-step2`), 3 (read-only Rules and Folder check pages), 4 (editable rules: words and patterns in order, first match wins was suggested; preview of what a change would move). Until then the folder cleanup waits, because its renames change (`@Patches` goes to `@Xtra/Patches`, not `@Patch`). After step 1: check the git history before making the repo public (free Actions minutes).
+1. Build "Names, roles and rules" (above): step 1 is on branch `release-model` and runs on optiplex (waiting for the maintainer's look; then PR, together with `show-rules` it sits on); then step 2 (one games layout, `@Xtra/<Name>` tags; built on `rules-step2`), 3 (read-only Rules and Folder check pages; built on `rules-step3`), 4 (editable rules: words and patterns in order, first match wins was suggested; preview of what a change would move). Until then the folder cleanup waits, because its renames change (`@Patches` goes to `@Xtra/Patches`, not `@Patch`). After step 1: check the git history before making the repo public (free Actions minutes).
 2. The user's own folder cleanup, driven by `./check-folders.sh` on optiplex (report: `folder_report.txt` in the project folder): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
 3. The maintainer goes through the review list on optiplex (109 unsure matches).
 4. Stage 3 needs the store accounts now: ntfy is decided and works, the kinds sent are chosen with `HOARD_NTFY_SKIP`; the choice per source waits for the store agents. The store agents need the maintainer's logins.

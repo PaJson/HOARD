@@ -170,3 +170,13 @@ def test_without_a_role_the_server_decides(env):
     assert rows == {"GOG": ("main", None, "GOG", "rule", "@GOG"),
                     "u.exe": ("update", None, None, "rule", "@Update"),
                     "Game.NoCD.Crack-GRP": ("extra", "crack", "Scene", "rule", "word nocd")}
+
+
+def test_notes_are_replaced_with_each_snapshot_of_their_source(env):
+    put(env, snap(item("k"), notes=[{"path": "Game/@P2P", "kind": "empty"}, {"path": "x.zip", "kind": "loose-file"}]))
+    put(env, snap(item("o"), notes=[{"path": "Other", "kind": "empty"}]), env["sid2"], env["token2"])
+    put(env, snap(item("k"), notes=[{"path": "x.zip", "kind": "loose-file", "message": "still there"}]))
+
+    rows = env["conn"].execute("SELECT source_id, path, kind, message FROM notes ORDER BY source_id").fetchall()
+    assert [tuple(r) for r in rows] == [(env["sid"], "x.zip", "loose-file", "still there"),
+                                        (env["sid2"], "Other", "empty", None)]

@@ -128,6 +128,15 @@ CREATE TABLE IF NOT EXISTS clients (
     created_at TEXT NOT NULL
 );
 
+-- What an agent's last snapshot noted for a person to tidy (empty folders, stray files); replaced with each snapshot.
+CREATE TABLE IF NOT EXISTS notes (
+    id         INTEGER PRIMARY KEY,
+    source_id  INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    path       TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    message    TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
 CREATE INDEX IF NOT EXISTS idx_events_read ON events(read);
 CREATE INDEX IF NOT EXISTS idx_works_status ON works(status);

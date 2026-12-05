@@ -65,16 +65,34 @@ def without_title(words: list[str], title: str) -> list[str]:
     return words
 
 
+def _split(name: str) -> tuple[str, str]:
+    """Split a release name into its body and the group after the last hyphen (Game.Update-GRP: GRP)."""
+    found = GROUP.search(name)
+    return (name[:found.start()], found.group(1)) if found else (name, "")
+
+
 def guess_kind(name: str, title: str = "", words: dict[str, str] | None = None) -> Guess:
     """Guess the kind of a release folder name; kind None means it looks like the game itself.
 
     `title` is the game's folder name, whose words are ignored. `words` (the config's [words]
     table) adds or overrides single words; "ignore" switches one off.
     """
-    found = GROUP.search(name)
-    body = name[:found.start()] if found else name
-    group = found.group(1) if found else ""
+    group = _split(name)[1]
     dox = group.upper().endswith("DOX") and len(group) > 3
+    hits = word_hits(name, title, words)
+    for kind in PRIORITY:
+        if kind in hits:
+            word, strong = hits[kind]
+            return Guess(kind, word, weak=not strong, dox=dox)
+    return Guess(None, dox=dox)
+
+
+def word_hits(name: str, title: str = "", words: dict[str, str] | None = None) -> dict[str, tuple[str, bool]]:
+    """Return every kind whose words a release name holds: kind -> (the word, whether it is strong).
+
+    More than one kind is a conflict that PRIORITY settles (guess_kind); the Rules page lists them.
+    """
+    body = _split(name)[0]
     table = {**{w: (k, False) for w, k in WEAK_WORDS.items()}, **{w: (k, True) for w, k in STRONG_WORDS.items()}}
     for word, kind in (words or {}).items():
         table[word.lower()] = (kind, True)
@@ -87,9 +105,5 @@ def guess_kind(name: str, title: str = "", words: dict[str, str] | None = None) 
             hits[kind] = (token, strong)
     # A rip is the game itself unless it is an update ("SEGA.Genesis.Classics.Crack.Down.RIP").
     if "rip" in tokens and "update" not in hits:
-        hits = {}
-    for kind in PRIORITY:
-        if kind in hits:
-            word, strong = hits[kind]
-            return Guess(kind, word, weak=not strong, dox=dox)
-    return Guess(None, dox=dox)
+        return {}
+    return hits

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Folder check &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% macro findings(group) %}
+<details class="check"{% if group.findings|length <= 10 %} open{% endif %}>
+  <summary>{{ group.title }} <span class="sum">{{ group.findings|length }}</span></summary>
+  <ul class="check-list">
+  {% for f in group.findings %}<li><span class="where">{{ f.path }}</span> <span class="meta">{{ f.message }}</span></li>{% endfor %}
+  </ul>
+</details>
+{% endmacro %}
+{% block content %}
+<h1>Folder check</h1>
+<p class="meta">Game folders that do not follow the folder rules (see <a href="/admin/rules">Rules</a>), judged from
+what each place's last scan reported, as <code>check-folders.sh</code> judges the folders themselves. Problems still
+scan; nothing disappears, but a misplaced folder may land in the wrong section. Hints only ask you to look. Paths
+are relative to the place's folder. Renamed or moved folders show here after the next scan.</p>
+
+{% for p in places %}
+<h2>{{ p.name }} <span class="sum">{{ p.games|plural('game folder') }} &middot; {{ p.problems|plural('problem') }} &middot; {{ p.hints|plural('hint') }}</span></h2>
+<p class="meta">{{ p.where }} &middot; layout {{ p.layout }} &middot; source id {{ p.id }} &middot; last scan {{ p.snapshot|utc if p.snapshot else 'never' }}</p>
+{% for group in p.groups %}{{ findings(group) }}{% else %}<p class="ok">All good.</p>{% endfor %}
+{% else %}
+<p class="empty">No game library has been scanned yet.</p>
+{% endfor %}
+
+{% if places|length > 1 %}
+<h2>Across the libraries <span class="sum">{{ spelling|length|plural('problem') }}</span></h2>
+{% if spelling %}{{ findings({'title': spelling_title, 'findings': spelling}) }}{% else %}<p class="ok">Every game is spelled the same everywhere.</p>{% endif %}
+{% endif %}
+{% endblock %}
