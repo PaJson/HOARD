@@ -175,6 +175,28 @@ def test_sub_headings_are_the_origin_else_the_at_folder(tmp_path, decide):
     assert "u.exe" in page[page.index("<h2>Updates</h2>"):]
 
 
+
+def test_a_sub_heading_never_repeats_its_section(tmp_path):
+    path = str(tmp_path / "t.sqlite3")
+    client = TestClient(create_app(path))
+    conn = db.connect(path)
+    sid, token = create_source(conn, "folder", "Local")
+    releases = [{"label": "Pack.zip", "delivery": "files", "folder": "DLC"},
+                {"label": "Game.Expansion-GRP", "delivery": "files", "origin": "Scene"},
+                {"label": "Bonus.zip", "delivery": "files", "folder": "DLC", "origin": "P2P"},
+                {"label": "Game-GRP", "delivery": "files", "origin": "Scene"}]
+    client.put(f"/api/v1/sources/{sid}/snapshot", json={"generated_at": "2026-12-01T00:00:00Z", "items": [
+        {"key": "g", "category": "games", "title": "Game", "releases": releases}]},
+        headers={"Authorization": f"Bearer {token}"})
+    item_id = conn.execute("SELECT id FROM items").fetchone()[0]
+    conn.close()
+    page = client.get(f"/games/{item_id}").text
+    dlc = page[page.index("<h2>DLC</h2>"):]
+    # @DLC with no origin has no name of its own; with the library's origin (P2P) it is filed under that.
+    assert ">Other</span>" in dlc and ">Scene</span>" in dlc and ">P2P</span>" in dlc
+    assert ">DLC</span>" not in dlc
+
+
 def lib_with(tmp_path, name, *games):
     root = tmp_path / name
     for g in games:
