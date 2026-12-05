@@ -151,7 +151,14 @@ def check_lookup(web, conn, app, libs):
     assert '<option value="Drama"' in grid
     page = web.get(f"/movies/{items['8 Mile (2002)']}").text
     assert "A rapper from Detroit." in page and "Drama, Music" in page and "otherwise approved by TMDB" in page and "/static/tmdb.svg?v=" in page
-    assert "TMDB: not found under this id" in web.get(f"/movies/{items['Gone (2001)']}").text
+    row = page.split('<p class="meta catalog">')[1].split("</p>")[0]
+    assert row == ('2002 · Drama, Music · <a href="https://www.themoviedb.org/movie/65" target="_blank"'
+                   ' rel="noopener noreferrer">TMDB</a>')
+    # A title in other words than the folder's (TMDB's English one for a Swedish name) is shown.
+    conn.execute("UPDATE works SET title = 'Eight Mile' WHERE group_key = 'tmdb:65'")
+    conn.commit()
+    assert "2002 · Drama, Music · TMDB: “Eight Mile” · <a" in web.get(f"/movies/{items['8 Mile (2002)']}").text
+    assert "TMDB: not found under this id · <a" in web.get(f"/movies/{items['Gone (2001)']}").text
     assert "An alien lives with a family." in web.get(f"/tv/{items['ALF']}").text
     assert web.get("/covers/tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg").content.startswith(b"poster")
     admin = web.get("/admin").text

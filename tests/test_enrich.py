@@ -338,8 +338,11 @@ def test_a_rescan_keeps_the_works_and_a_new_title_gets_one(site):
 def test_the_game_page_and_the_list_show_the_catalog_data(site):
     web, _conn, _catalog, ids, items, _put, _covers = site
     page = web.get(f"/games/{items['Halo- Reach']}").text
-    assert '<img src="/covers/co1.jpg"' in page and "About Halo: Reach" in page and "(2010)" in page
-    assert "matched by name" in page and f'href="/review/{ids["Halo- Reach"]}">Change' in page
+    assert '<img src="/covers/co1.jpg"' in page and "About Halo: Reach" in page
+    row = page.split('<p class="meta catalog">')[1].split("</p>")[0]
+    # "Halo- Reach" is IGDB's "Halo: Reach" in folder spelling, so IGDB's title is not repeated.
+    assert row.startswith("2010 · ") and "IGDB: " not in row and '>IGDB</a>' in row
+    assert row.endswith(f' · matched by name · <a href="/review/{ids["Halo- Reach"]}">Change</a>')
     assert "not sure which game" in web.get(f"/games/{items['Prey']}").text
     listing = web.get("/games?view=grid").text
     assert listing.count('src="/covers/co1.jpg"') == 1  # one entry for both Halo folders
@@ -577,3 +580,15 @@ def test_a_candidate_only_on_consoles_is_marked(site):
     conn.execute("UPDATE works SET candidates = ? WHERE id = ?", (json.dumps(cands), ids["Prey"]))
     conn.commit()
     assert web.get("/review").text.count('<span class="console">consoles only</span>') == 1
+
+
+def test_igdbs_title_shows_when_the_folder_has_another_of_its_names(site):
+    web, conn, catalog, _ids, _items, put, covers = site
+    catalog.answers["Biohazard 4"] = [cand(9, "Resident Evil 4", alt=["Biohazard 4"], year=2005)]
+    put("Halo- Reach", "HALO- REACH ", "Prey", "Unknown Thing", "Biohazard 4")
+    enrich.enrich_pending(conn, catalog, covers)
+    item = conn.execute("SELECT id FROM items WHERE title = 'Biohazard 4'").fetchone()["id"]
+    page = web.get(f"/games/{item}").text
+    assert "2005 · RPG · IGDB: “Resident Evil 4” · <a" in page
+    # The catalog row comes before the source line.
+    assert page.index('class="meta catalog"') < page.index("Source: Local")
