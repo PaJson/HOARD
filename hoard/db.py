@@ -152,6 +152,13 @@ CREATE TABLE IF NOT EXISTS rules (
     created_at TEXT NOT NULL
 );
 
+-- Rescans the admin asked for on the Admin page and the source's agent has not taken yet. An agent learns of one
+-- from its heartbeat's answer, which takes it (deletes the row).
+CREATE TABLE IF NOT EXISTS rescans (
+    source_id    INTEGER PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+    requested_at TEXT NOT NULL
+);
+
 -- Built-in rules the admin switched off: at:<name>, xtra:<name> or word:<word>.
 CREATE TABLE IF NOT EXISTS rules_off (
     key TEXT PRIMARY KEY

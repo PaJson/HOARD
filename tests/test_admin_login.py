@@ -44,7 +44,8 @@ def test_a_visitor_cannot_reach_the_admin_pages_or_change_anything(site):
     for page in ("/review", f"/review/{work}", "/admin"):
         r = web.get(page, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == f"/login?next={page}"
-    for action in (f"/review/{work}/pick", f"/review/{work}/none", f"/review/{work}/search", "/admin/test-notify"):
+    for action in (f"/review/{work}/pick", f"/review/{work}/none", f"/review/{work}/search", "/admin/test-notify",
+                   "/admin/rescan"):
         assert web.post(action, data={"igdb_id": "1"}, follow_redirects=False).status_code == 403
     # Browsing and the Updates page stay open.
     assert web.get("/games").status_code == 200 and web.get("/updates").status_code == 200

@@ -31,7 +31,7 @@ ROLE_NAMES = {"main": "New release", "dlc": "DLC", "update": "Update", "extra": 
               # A show's seasons, told apart by the episode counts (snapshot.SEASON_EPISODES), not by a role.
               "season": "New season", "episode": "New episodes"}
 TAG_NAMES = {"patch": "Patch", "crack": "Crack", "doc": "Document", "requirement": "Requirement",
-             "installer": "Online installer"}
+             "installer": "Online installer", "ost": "Soundtrack", "art": "Artwork"}
 
 
 def kind_name(role: str | None, tag: str | None) -> str:

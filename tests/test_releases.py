@@ -19,9 +19,9 @@ STRONG_CASES = {
     "Fable.Anniversary.DLC.Unlocker-CODEX": "crack",
     "Tales.of.Arise.Beyond.the.Dawn.Expansion-TENOKE": "dlc",
     "Tales.of.Zestiria.DLC.Pack-PLAZA": "dlc",
-    "Peggle.Nights.PLUS.7.TRAINER-BReWErS": "extra",
-    "Rise_of_Nations_Cheats-FLTDOX": "extra",
-    "Diablo_II_Covers-FLTDOX": "extra",
+    "Peggle.Nights.PLUS.7.TRAINER-BReWErS": "trainer",
+    "Rise_of_Nations_Cheats-FLTDOX": "cheat",
+    "Diablo_II_Covers-FLTDOX": "art",
     "Diablo_II_Manual-SWEDiSH-RUSDOX": "doc",
 }
 
@@ -95,7 +95,7 @@ def test_scene_releases_get_roles_from_their_names(tmp_path, decide):
     (item,) = scan_library(Library("Games (Scene)", str(tmp_path), layout="children", origin="Scene"))
     roles = {label: d[:2] for label, d in decide(item).items()}
     assert roles == {"Game.v1.0-GRP": ("main", None), "Game.Update.v1.2-GRP": ("update", None),
-                     "Game.Plus.5.Trainer-GRP": ("extra", None), "Game.NoCD.Crack-GRP": ("extra", "crack"),
+                     "Game.Plus.5.Trainer-GRP": ("extra", "trainer"), "Game.NoCD.Crack-GRP": ("extra", "crack"),
                      "Game.Final.FIX-GRPDOX": ("extra", "patch"), "Mystery.Pack-ABCDOX": ("main", None)}
 
 
@@ -103,7 +103,7 @@ def test_scene_check_counts_kinds_and_asks_about_the_unsure_ones(tmp_path, capsy
     scene_tree(tmp_path)
     lib = Library("Games (Scene)", str(tmp_path), layout="children")
     chk = check_library(lib)
-    assert chk.release_kinds == {"main": 2, "update": 1, "extra": 1, "crack": 1, "patch": 1}
+    assert chk.release_kinds == {"main": 2, "update": 1, "trainer": 1, "crack": 1, "patch": 1}
     hints = {f.path: f.message for f in chk.findings if f.rule == "name-hint"}
     assert set(hints) == {"Game/Game.Final.FIX-GRPDOX", "Game/Mystery.Pack-ABCDOX"}
     assert "switch the word off" in hints["Game/Game.Final.FIX-GRPDOX"] and "DOX" in hints["Game/Mystery.Pack-ABCDOX"]

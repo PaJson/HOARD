@@ -365,23 +365,110 @@ def test_scan_errors_come_through_the_watchdog(tmp_path):
         scanner.watched_snapshot([Library("Gone", str(tmp_path / "gone"))], stall_seconds=5)
 
 
+class FakeClock:
+    """A clock that only moves when the loop sleeps; it stops the loop after `rounds` scans."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.waits = []
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
+
+    def __call__(self):
+        return self.now
+
+
 def test_the_loop_retries_a_failed_round_sooner_and_keeps_going(monkeypatch):
     import argparse
 
     from agents.folder_agent import __main__ as agent
 
+    clock = FakeClock()
+    starts = []
     results = iter([False, True, False])
-    monkeypatch.setattr(agent, "run_once", lambda cfg, libs, args: next(results))
-    waits = []
 
-    def sleep(seconds):
-        waits.append(seconds)
-        if len(waits) == 3:
+    def run_once(cfg, libs, args):
+        starts.append(clock.now)
+        if len(starts) == 4:
             raise KeyboardInterrupt
+        return next(results)
 
+    monkeypatch.setattr(agent, "run_once", run_once)
+    monkeypatch.setattr(agent, "asked_places", lambda cfg, libs, args: [])
     with pytest.raises(KeyboardInterrupt):
-        agent.run_forever({}, [], argparse.Namespace(every=360), sleep=sleep)
-    assert waits == [300, 21600, 300]
+        agent.run_forever({}, [], argparse.Namespace(every=360), sleep=clock.sleep, clock=clock)
+    # 5 minutes after a failed round, 6 hours after a good one; the waits are cut in heartbeat-sized steps.
+    assert starts == [0, 300, 300 + 21600, 300 + 21600 + 300]
+    assert max(clock.waits) == agent.POLL_SECONDS
+
+
+def test_the_loop_scans_a_place_the_admin_asked_for_at_once(monkeypatch):
+    import argparse
+
+    from agents.folder_agent import __main__ as agent
+
+    clock = FakeClock()
+    libs = [Library("Games", "/a"), Library("Games", "/b")]
+    scanned = []
+    asks = iter([[], ["/b"], [], [], [None]])
+
+    def asked(cfg, libraries, args):
+        try:
+            return next(asks)
+        except StopIteration:
+            raise KeyboardInterrupt from None
+
+    monkeypatch.setattr(agent, "run_once", lambda cfg, libraries, args: scanned.append(("all", clock.now)) or True)
+    monkeypatch.setattr(agent, "run_place",
+                        lambda cfg, libraries, args, place: scanned.append((place, clock.now, libraries)) or True)
+    monkeypatch.setattr(agent, "asked_places", asked)
+    with pytest.raises(KeyboardInterrupt):
+        agent.run_forever({}, libs, argparse.Namespace(every=360), sleep=clock.sleep, clock=clock)
+    assert scanned == [("all", 0), ("/b", 60, [libs[1]]), ("all", 150)]
+
+
+def test_asked_places_reads_each_heartbeat_and_stays_quiet_on_errors(tmp_path, monkeypatch, capsys):
+    import argparse
+    import json
+
+    import requests
+
+    from agents.folder_agent.__main__ import asked_places
+
+    creds = tmp_path / "c.json"
+    creds.write_text(json.dumps({"sources": {"/a": {"source_id": 1, "token": "ta"},
+                                             "/b": {"source_id": 2, "token": "tb"},
+                                             "/c": {"source_id": 3, "token": "tc"}}}))
+    libs = [Library("A", "/a"), Library("B", "/b"), Library("C", "/c"), Library("D", "/d")]
+    calls = []
+
+    class Answer:
+        def __init__(self, body):
+            self.ok, self.body = True, body
+
+        def json(self):
+            return self.body
+
+    def post(url, headers, timeout):
+        calls.append((url, headers["Authorization"]))
+        if url.endswith("/3/heartbeat"):
+            raise requests.ConnectionError("server restarting")
+        return Answer({"rescan": url.endswith("/2/heartbeat")})
+
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setenv("HOARD_SERVER_URL", "http://hoard:7777/")
+    args = argparse.Namespace(credentials=str(creds), dry_run=False)
+    assert asked_places({}, libs, args) == ["/b"]
+    # /d has no token yet: no request, no error.
+    assert calls == [(f"http://hoard:7777/api/v1/sources/{i}/heartbeat", f"Bearer t{c}")
+                     for i, c in ((1, "a"), (2, "b"), (3, "c"))]
+    assert capsys.readouterr().err == ""
+    # An older server answers 204 without a body: no rescan.
+    monkeypatch.setattr(requests, "post", lambda url, headers, timeout: Answer(None))
+    assert asked_places({}, libs, args) == []
+    assert asked_places({}, libs, argparse.Namespace(credentials=None, dry_run=True)) == []
 
 
 def test_a_hanging_library_fails_only_its_own_source(tmp_path, monkeypatch, capsys):

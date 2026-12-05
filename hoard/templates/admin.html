@@ -8,9 +8,14 @@
 disks, shares, later store accounts); each place is a source, scanned on its own with its own token, and keeps its
 last state while it cannot be read. The grey text says what reads a place (<em>folder</em>: the folder agent) and its
 source id, which <code>python -m hoard.admin list-sources</code> and <code>delete-source --id N</code> use.</p>
+<form method="post" action="/admin/rescan" class="adm-test">
+  <input type="hidden" name="source" value="all">
+  <button type="submit" {{ 'disabled' if not libraries }}>Rescan all</button>
+  <span class="meta">The agents check for a rescan every half minute; reload this page to see the new scan time.</span>
+</form>
 <table class="adm">
   <thead><tr><th>Library</th><th>Where</th><th class="num">Items</th><th class="num">Missing</th>
-    <th>Last scan</th></tr></thead>
+    <th>Last scan</th><th></th></tr></thead>
   <tbody>
   {% for lib in libraries %}
   {% for p in lib.places %}
@@ -19,11 +24,15 @@ source id, which <code>python -m hoard.admin list-sources</code> and <code>delet
     <td>{{ p.where }} <span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
     <td class="num">{{ p.current }}</td>
     <td class="num">{{ p.missing or '' }}</td>
-    <td>{{ p.snapshot|utc if p.snapshot else 'never' }}{% if p.behind %} <span class="warn-text">behind the others: missed a scan?</span>{% endif %}</td>
+    <td>{{ p.snapshot|utc if p.snapshot else 'never' }}{% if p.behind %} <span class="warn-text">behind the others: missed a scan?</span>{% endif %}
+      {% if p.rescan %}<br><span class="meta">rescan asked {{ p.rescan|utc }}, waiting for the agent</span>
+      {% if p.quiet %}<span class="warn-text">it has not checked in {{ 'since ' ~ p.heartbeat|utc if p.heartbeat else 'yet' }}: is it running?</span>{% endif %}{% endif %}</td>
+    <td><form method="post" action="/admin/rescan" class="rule-btn"><input type="hidden" name="source" value="{{ p.id }}">
+      <button type="submit" {{ 'disabled' if p.rescan }}>Rescan</button></form></td>
   </tr>
   {% endfor %}
   {% else %}
-  <tr><td colspan="5" class="empty">No libraries yet.</td></tr>
+  <tr><td colspan="6" class="empty">No libraries yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>
