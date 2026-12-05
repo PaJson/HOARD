@@ -146,6 +146,10 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
             (source_id, cutoff),
         ).rowcount
 
+        conn.execute("DELETE FROM notes WHERE source_id = ?", (source_id,))
+        conn.executemany("INSERT INTO notes (source_id, path, kind, message) VALUES (?,?,?,?)",
+                         [(source_id, n.path, n.kind, n.message) for n in snap.notes])
+
         conn.execute("UPDATE sources SET last_snapshot_at = ? WHERE id = ?", (stamp, source_id))
 
     return SnapshotResult(added=added, updated=updated, marked_missing=marked, purged=purged)

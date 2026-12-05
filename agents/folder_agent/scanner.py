@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NoReturn
 
+from modules.folder_check import IGNORED_FILES
 from modules.folder_names import default_kinds
 
 LOOSE_SUFFIXES = (".url", ".htm", ".html")
@@ -194,18 +195,29 @@ def _release(label: str, path: str, origin: str | None = None, folder: str | Non
     }
 
 
-def _scan_game(lib: Library, game: os.DirEntry[str]) -> list[dict[str, Any]]:
+def _stray(entry: os.DirEntry[str]) -> bool:
+    """Say whether a file is out of place where folders are expected (link files and desktop.ini are not)."""
+    return not entry.is_dir() and not _loose_file(entry) and entry.name.lower() not in IGNORED_FILES
+
+
+def _scan_game(lib: Library, game: os.DirEntry[str], notes: list[dict[str, str]]) -> list[dict[str, Any]]:
     """Scan one game folder into releases: every entry of an @ folder, and every folder without @.
 
     Both game layouts are read alike; the layout only tells the folder check which of the two to expect. A folder
     without @ takes the library's origin (Scene in a Scene library) and the server reads the words in its name.
+    Empty folders and stray files go to `notes`, for the Folder check page.
     """
     releases = []
-    for entry in _listdir(game.path):
+    entries = _listdir(game.path)
+    if not entries:
+        notes.append({"path": game.name, "kind": "empty"})
+    for entry in entries:
+        if _stray(entry):
+            notes.append({"path": f"{game.name}/{entry.name}", "kind": "loose-file"})
         if not entry.is_dir():
             continue
         if entry.name.startswith("@"):
-            releases += _scan_at_folder(lib, entry)
+            releases += _scan_at_folder(lib, entry, notes, game.name)
         else:
             release = _release(entry.name, entry.path, lib.origin or lib.name)
             if release["file_count"]:
@@ -213,13 +225,17 @@ def _scan_game(lib: Library, game: os.DirEntry[str]) -> list[dict[str, Any]]:
     return releases
 
 
-def _scan_at_folder(lib: Library, at: os.DirEntry[str]) -> list[dict[str, Any]]:
+def _scan_at_folder(lib: Library, at: os.DirEntry[str], notes: list[dict[str, str]],
+                    game: str) -> list[dict[str, Any]]:
     """Scan <game>/@Folder/<entry>: one release per entry, or the whole folder for a `bundle` name (@GOG).
 
     The server reads the @ name (GOG is the game, Update an update) and, in @Xtra, the entry's name (Dox, Maps).
     """
     folder = at.name[1:]
-    entries = [at] if folder in lib.bundle else _listdir(at.path)
+    children = _listdir(at.path)
+    if not children:
+        notes.append({"path": f"{game}/{at.name}", "kind": "empty"})
+    entries = [at] if folder in lib.bundle else children
     releases = []
     for entry in entries:
         if entry is not at and _loose_file(entry):
@@ -230,8 +246,13 @@ def _scan_at_folder(lib: Library, at: os.DirEntry[str]) -> list[dict[str, Any]]:
     return releases
 
 
-def scan_library(lib: Library) -> list[dict[str, Any]]:
-    """Scan one library into snapshot items; raise ScanError if it cannot be read."""
+def scan_library(lib: Library, notes: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
+    """Scan one library into snapshot items; raise ScanError if it cannot be read.
+
+    Game libraries add what a person may want to tidy (empty folders, stray files) to `notes`, paths relative to
+    the library's folder.
+    """
+    notes = [] if notes is None else notes
     PROGRESS.touch(lib.path)
     if not os.path.isdir(lib.path):
         raise ScanError(f"Library folder not found: {lib.path}")
@@ -245,8 +266,10 @@ def scan_library(lib: Library) -> list[dict[str, Any]]:
     items = []
     for game in _listdir(lib.path):
         if not game.is_dir():
+            if _stray(game):
+                notes.append({"path": game.name, "kind": "loose-file"})
             continue
-        releases = _scan_game(lib, game)
+        releases = _scan_game(lib, game, notes)
         if releases:
             items.append({"key": f"folder:{game.name}", "category": lib.category, "title": game.name,
                           "releases": releases})
@@ -260,14 +283,19 @@ def build_snapshot(libraries: list[Library], now: datetime | None = None) -> dic
     nothing but its tab. Several blocks in one snapshot (the agent run by hand, one source) get the library name too.
     """
     items = []
+    notes: list[dict[str, str]] = []
     for lib in libraries:
-        found = scan_library(lib)
+        found_notes: list[dict[str, str]] = []
+        found = scan_library(lib, found_notes)
         if len(libraries) > 1:
             for item in found:
                 item["key"] = f"folder:{lib.name}/{item['key'].removeprefix('folder:')}"
+            for note in found_notes:
+                note["path"] = f"{lib.name}/{note['path']}"
         items.extend(found)
+        notes.extend(found_notes)
     stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"generated_at": stamp, "items": items}
+    return {"generated_at": stamp, "items": items, "notes": notes}
 
 
 # The threads of scans that hung, per key (a library's path), with the path each hung on. A read stuck in the kernel

@@ -1,9 +1,10 @@
 import pytest
 
 from agents.folder_agent import __main__ as cli
-from agents.folder_agent.check import check_library, print_library, run_check, squash
+from agents.folder_agent.check import check_library, print_library, run_check
 from agents.folder_agent.scanner import Library, ScanError, scan_library
 from hoard.classify import Rules
+from modules.folder_check import squash
 from modules.folder_names import merge_kinds
 
 

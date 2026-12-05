@@ -435,3 +435,18 @@ def test_without_credentials_a_library_in_two_places_is_refused(tmp_path, monkey
     libs = [Library("Games (GOG)", str(tmp_path / "a")), Library("Games (GOG)", str(tmp_path / "b"))]
     assert run_once({"server_url": "http://x", "source_id": 1}, libs, args) is False
     assert "need --credentials" in capsys.readouterr().err
+
+
+def test_the_scan_notes_empty_folders_and_stray_files(tmp_path):
+    make(tmp_path, "Game/@P2P/g.exe")
+    make(tmp_path, "Game/notes.txt")
+    make(tmp_path, "Game/Home.url")  # a link file is fine
+    make(tmp_path, "Game/desktop.ini")
+    (tmp_path / "Game/@Update").mkdir()
+    (tmp_path / "Nothing").mkdir()
+    make(tmp_path, "stray.zip")
+
+    snapshot = build_snapshot([Library("Games", str(tmp_path))])
+
+    assert sorted((n["path"], n["kind"]) for n in snapshot["notes"]) == [
+        ("Game/@Update", "empty"), ("Game/notes.txt", "loose-file"), ("Nothing", "empty"), ("stray.zip", "loose-file")]

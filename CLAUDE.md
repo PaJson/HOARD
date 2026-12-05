@@ -133,6 +133,7 @@ Rules:
 - A snapshot replaces only that source's items, matched by `key`, so metadata and manual corrections survive.
 - An item missing from a snapshot is marked missing and removed after 30 days.
 - Empty snapshots are rejected unless `"allow_empty": true`.
+- An optional `notes` list (`path` relative to the source's root, `kind` `empty` or `loose-file`, optional `message`) reports what a person may want to tidy; the server keeps the last snapshot's notes per source (table `notes`) for the Folder check page. The folder agent sends them for game libraries (step 3).
 - A sleeping PC changes nothing: no snapshot means old data stays.
 
 Events for clients (so a desktop client or other tools can follow updates):
