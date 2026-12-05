@@ -7,6 +7,10 @@ One file per agent, all in this folder.
 | `folder-agent.example.toml` | The documented example for the folder agent (in git). |
 | `folder-agent.toml` | Your copy of it: the libraries, `[folders]` and `[words]`. Not in git, never overwritten by an update. |
 
+`[folders]` and `[words]` hold only your additions and changes; the built-in meanings stay in the code, so an
+update that improves them reaches you too. `./check-folders.sh --rules` prints the merged list with the source
+of each rule (built in or your config).
+
 Copy the example to `folder-agent.toml` and edit that. Docker mounts it read-only into the folder
 agent's container and the server's, which makes each `[[library]]` block a source with its own token (see
 "Libraries and sources" in the main README: renaming a library only renames its tab, a new path makes a new
