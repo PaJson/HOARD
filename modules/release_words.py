@@ -12,19 +12,20 @@ STRONG_WORDS = {
     "update": "update", "patch": "patch", "patches": "patch", "hotfix": "patch",
     "crack": "crack", "cracks": "crack", "nocd": "crack", "keygen": "crack", "keygens": "crack",
     "unlocker": "crack", "dlc": "dlc", "dlcs": "dlc", "expansion": "dlc",
-    "trainer": "extra", "trainers": "extra", "cheat": "extra", "cheats": "extra", "covers": "extra",
-    "ost": "extra", "soundtrack": "extra", "artbook": "extra", "wallpapers": "extra",
+    "trainer": "trainer", "trainers": "trainer", "cheat": "cheat", "cheats": "cheat", "covers": "art",
+    "ost": "ost", "soundtrack": "ost", "artbook": "art", "wallpapers": "art",
     "manual": "doc", "manuals": "doc",
 }
 
 # Ambiguous words: they often appear in game titles or in releases of the game itself.
 WEAK_WORDS = {
-    "fix": "patch", "cracked": "crack", "addon": "dlc", "addons": "dlc", "cover": "extra",
-    "tool": "extra", "tools": "extra", "guide": "doc", "walkthrough": "doc",
+    "fix": "patch", "cracked": "crack", "addon": "dlc", "addons": "dlc", "cover": "art",
+    "tool": "tool", "tools": "tool", "guide": "doc", "walkthrough": "doc",
 }
 
 # When several kinds match, the first one in this list wins (an update that is also cracked is an update).
-PRIORITY = ["update", "patch", "crack", "dlc", "extra", "doc", "requirement", "installer"]
+PRIORITY = ["update", "patch", "crack", "dlc", "trainer", "cheat", "ost", "art", "tool", "extra", "doc", "requirement",
+            "installer"]
 
 # "Incl.DLC" means the game comes with its DLC, so those words say nothing about the folder's kind.
 INCLUDING = re.compile(r"incl(?:uding|uded)?[._ \-]+(?:all[._ \-]+)?dlcs?", re.IGNORECASE)

@@ -36,7 +36,8 @@ WORD_KIND = {
 
 # Where extras of a kind go when a folder is moved into @Xtra (the name gives the tag).
 XTRA_FOLDER = {"patch": "Xtra/Patches", "crack": "Xtra/Crack", "doc": "Xtra/Dox", "requirement": "Xtra/Requirements",
-               "installer": "Xtra/Installers", "extra": "Xtra"}
+               "installer": "Xtra/Installers", "trainer": "Xtra/Trainer", "cheat": "Xtra/Cheats", "ost": "Xtra/OST",
+               "art": "Xtra/Covers", "tool": "Xtra/Tools", "extra": "Xtra"}
 
 RULE_TITLES = {
     "unknown-folder": "@ folder with a name HOARD does not know",

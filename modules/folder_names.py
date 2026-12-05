@@ -11,6 +11,9 @@ KIND_ROLE: dict[str, tuple[str, str | None]] = {
     "origin": ("main", None), "update": ("update", None), "dlc": ("dlc", None), "extra": ("extra", None),
     "patch": ("extra", "patch"), "crack": ("extra", "crack"), "doc": ("extra", "doc"),
     "requirement": ("extra", "requirement"), "installer": ("extra", "installer"),
+    # Extras that release words name (Scene: Game.Trainer-GRP); their tags are the same as @Xtra's (XTRA_TAGS).
+    "trainer": ("extra", "trainer"), "cheat": ("extra", "cheat"), "ost": ("extra", "ost"), "art": ("extra", "art"),
+    "tool": ("extra", "tool"),
 }
 
 # The standard folder names. They are matched exactly (the share is case-sensitive).

@@ -25,7 +25,7 @@ def test_every_built_in_word_is_listed_and_weak_ones_say_so():
 
 def test_rules_are_grouped_by_kind_in_the_order_words_are_tried():
     kinds = [kind for _, kind, _ in word_rules()]
-    order = ["update", "patch", "crack", "dlc", "extra", "doc"]
+    order = ["update", "patch", "crack", "dlc", "trainer", "cheat", "ost", "art", "tool", "doc"]
     assert [k for k in dict.fromkeys(kinds)] == order
     names = [name for name, kind, _ in folder_rules() if kind == "origin"]
     assert names == sorted(names, key=str.casefold)
@@ -34,7 +34,7 @@ def test_rules_are_grouped_by_kind_in_the_order_words_are_tried():
 def test_format_rules_shows_the_tables_and_the_priority():
     text = format_rules()
     assert "@ NAME" in text and "WORD" in text and "Rules page" in text
-    assert "the first wins: update, patch, crack, dlc, extra, doc" in text
+    assert "the first wins: update, patch, crack, dlc, trainer, cheat, ost, art, tool, extra, doc" in text
 
 
 def test_show_rules_prints_and_reads_no_folders(tmp_path, monkeypatch, capsys):
