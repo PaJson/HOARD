@@ -86,7 +86,12 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .rule-add { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 12px 0 4px; }
 .rule-add input, .rule-add select { font: inherit; padding: 3px 6px; }
 .adm.rules td.name, .check-list .where { overflow-wrap: anywhere; }
-h3 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
+h3 .sum, h4 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
+/* A section that folds away with a click on its heading (the Rules page). */
+details.fold > summary { display: flex; align-items: baseline; gap: 6px; cursor: pointer; list-style: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "\25B8"; color: var(--muted); }
+details.fold[open] > summary::before { content: "\25BE"; }
 details.check { margin: 10px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 details.check > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
 details.check > summary .sum { color: var(--muted); font-weight: 400; margin-left: 6px; }
@@ -95,6 +100,9 @@ details.check > summary .sum { color: var(--muted); font-weight: 400; margin-lef
 .up-version { color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
 h1 { margin: 16px 0 12px; font-size: 24px; }
 h2 { font-size: 16px; margin: 24px 0 8px; }
+/* Below h2 and smaller than it (the Rules page's scopes and their lists of unknown names). */
+h3 { font-size: 15px; margin: 16px 0 8px; }
+h4 { font-size: 14px; margin: 12px 0 6px; }
 footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
 /* TMDB's logo stays smaller than the HOARD name in the top bar, as their terms ask. */
 .tmdb { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }

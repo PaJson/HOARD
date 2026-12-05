@@ -1,3 +1,19 @@
+// A link to something inside a folded section (#rule-12 on the Rules page) opens the sections around it first.
+function openTarget() {
+  const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (!target || !target.closest("details.fold")) {
+    return;
+  }
+  for (let el = target.parentElement; el; el = el.parentElement) {
+    if (el.tagName === "DETAILS") {
+      el.open = true;
+    }
+  }
+  target.scrollIntoView();
+}
+window.addEventListener("hashchange", openTarget);
+document.addEventListener("DOMContentLoaded", openTarget);
+
 // A filter or sort chosen in the games toolbar applies at once, without a button.
 document.addEventListener("change", (event) => {
   const select = event.target.closest("form.toolbar select");
