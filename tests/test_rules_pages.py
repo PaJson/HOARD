@@ -28,16 +28,15 @@ def change(env, **fields):
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
-    cfg = tmp_path / "folder-agent.toml"
-    cfg.write_text(f'[[library]]\nname = "Games"\npath = "{P2P}"\n\n'
-                   f'[[library]]\nname = "Games (Scene)"\npath = "{SCENE}"\nlayout = "children"\n', encoding="utf-8")
-    monkeypatch.setenv("HOARD_RULES_CONFIG", str(cfg))
+def env(tmp_path):
     path = str(tmp_path / "t.sqlite3")
     app = create_app(path)
     conn = db.connect(path)
     games = create_source(conn, "folder", "Games", root_path=P2P)
     scene = create_source(conn, "folder", "Games (Scene)", root_path=SCENE)
+    # The layout the Admin page would have set: Scene release folders in the Scene place.
+    with conn:
+        conn.execute("UPDATE sources SET layout = 'children' WHERE id = ?", (scene[0],))
     client = TestClient(app)
 
     def put(source, *items, notes=()):
@@ -87,6 +86,9 @@ def test_rules_page_counts_matches_and_lists_what_to_look_at(env):
     assert "pattern=repack#add" in page and 'href="/games/' in page
     # Nothing new in the template, every tag named.
     assert "The template offers" not in page and "<td>art</td>" in page
+    # Every heading folds its section away: each sits in the summary of an open <details class="fold">.
+    assert page.count('<details class="fold" open><summary><h') == page.count("<h2") + page.count("<h3") + page.count("<h4")
+    assert page.count("<details") == page.count("</details>")
 
 
 def test_a_new_rule_is_previewed_then_applied_first_in_its_list(env):
@@ -188,7 +190,7 @@ def test_the_template_s_new_changed_and_gone_rules_are_offered(env):
         conn.execute("UPDATE rules SET template_key = 'release:word:old' WHERE template_key = 'release:word:cover'")
         conn.execute("INSERT INTO template_seen (key, content) VALUES ('release:word:old', 'x')")
     app = env["client"].app
-    app.state.rules = own_rules.read_rules(conn, app.state.rules.layouts)
+    app.state.rules = own_rules.read_rules(conn)
     own_rules.reclassify(conn, app.state.rules)
     assert role_of(env, "Alpha.Addon-GRP")[0] == "main"
     page = env["client"].get("/admin/rules").text
@@ -212,7 +214,7 @@ def test_all_suggestions_can_be_taken_at_once(env):
         conn.execute("DELETE FROM rules WHERE template_key IN ('release:word:trainer', 'release:word:cheat')")
         conn.execute("DELETE FROM template_seen WHERE key IN ('release:word:trainer', 'release:word:cheat')")
     app = env["client"].app
-    app.state.rules = own_rules.read_rules(conn, app.state.rules.layouts)
+    app.state.rules = own_rules.read_rules(conn)
     page = env["client"].get("/admin/rules").text
     assert "The template offers 2 changes" in page and "Take all 2" in page
     preview, applied = change(env, action="take", key="release:word:trainer|release:word:cheat")

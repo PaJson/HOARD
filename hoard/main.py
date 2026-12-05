@@ -20,6 +20,7 @@ from . import (
     media_lookup,
     notify,
     own_rules,
+    places,
     review,
     rules_web,
     web,
@@ -29,23 +30,18 @@ from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
 from .snapshot import apply_snapshot
 
-# The folder agent's config: its [[library]] blocks give each library's layout (for the Folder check page).
-DEFAULT_RULES_CONFIG = "config/folder-agent.toml"
-
 
 def create_app(db_path: str | None = None, rules: classify.Rules | None = None) -> FastAPI:
     """Build the app: database, static files, web pages, file downloads and the agent API.
 
-    Without `rules` they come from the database (the Rules page; a new database starts from the template), with
-    the layouts from HOARD_RULES_CONFIG (default config/folder-agent.toml; none if it is missing).
+    Without `rules` they come from the database (the Rules page; a new database starts from the template).
     """
     db_path = db_path or os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH)
     db.init_db(db_path)
     with closing(db.connect(db_path)) as conn:
         seeded = own_rules.seed(conn)
         if rules is None:
-            layouts = classify.load_layouts(os.environ.get("HOARD_RULES_CONFIG", DEFAULT_RULES_CONFIG))
-            rules = own_rules.read_rules(conn, layouts)
+            rules = own_rules.read_rules(conn)
             if seeded:
                 # Releases stored before the list existed (a database from before rules lived in it).
                 own_rules.reclassify(conn, rules)
@@ -84,20 +80,29 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
         return {"name": app_info.APP_NAME, "version": app_info.__version__,
                 "api": app_info.API_VERSION}
 
-    def source_from_token(source_id: int, authorization: str = Header(default=""),
-                          conn: sqlite3.Connection = Depends(get_conn)) -> int:
-        """The bearer token must belong to the source named in the URL."""
+    def agent_from_token(authorization: str = Header(default=""),
+                         conn: sqlite3.Connection = Depends(get_conn)) -> int:
+        """Return the agent whose bearer token this is."""
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token:
             raise HTTPException(401, "Missing bearer token")
-        row = conn.execute(
-            "SELECT id FROM sources WHERE token_hash = ?", (hash_token(token),)
-        ).fetchone()
+        row = conn.execute("SELECT id FROM agents WHERE token_hash = ?", (hash_token(token),)).fetchone()
         if row is None:
             raise HTTPException(401, "Invalid token")
-        if row["id"] != source_id:
-            raise HTTPException(403, "Token does not belong to this source")
         return row["id"]
+
+    def source_from_token(source_id: int, agent_id: int = Depends(agent_from_token),
+                          conn: sqlite3.Connection = Depends(get_conn)) -> int:
+        """The bearer token must be the agent's that the source named in the URL belongs to."""
+        if conn.execute("SELECT 1 FROM sources WHERE id = ? AND agent_id = ?", (source_id, agent_id)).fetchone() is None:
+            raise HTTPException(403, "Token does not belong to this source")
+        return source_id
+
+    @app.get("/api/v1/agents/me/places")
+    def get_places(agent_id: int = Depends(agent_from_token),
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict[str, object]:
+        """Return the folders the calling agent scans and how each is laid out (edited on the Admin page)."""
+        return {"agent_id": agent_id, "places": places.for_agent(conn, agent_id)}
 
     @app.put("/api/v1/sources/{source_id}/snapshot", response_model=SnapshotResult)
     def put_snapshot(snap: SnapshotIn, source_id: int = Depends(source_from_token),

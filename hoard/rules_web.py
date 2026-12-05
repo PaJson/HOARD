@@ -200,7 +200,7 @@ async def preview_change(request: Request, conn: sqlite3.Connection = Depends(ge
         change = own_rules.parse_change(await form(request), rules)
     except ValueError as e:
         return _preview_error(request, str(e))
-    after = Rules(tuple(own_rules.changed(rules, change)), rules.layouts)
+    after = Rules(tuple(own_rules.changed(rules, change)))
     moves = own_rules.preview(conn, after)
     shown = [{"item": m["row"]["item"], "title": m["row"]["title"], "label": m["row"]["label"],
               "category": m["row"]["category"],
@@ -242,7 +242,7 @@ async def ignore_suggestion(request: Request, conn: sqlite3.Connection = Depends
     from .review import form
 
     own_rules.ignore(conn, (await form(request)).get("key", ""))
-    request.app.state.rules = own_rules.read_rules(conn, request.app.state.rules.layouts)
+    request.app.state.rules = own_rules.read_rules(conn)
     return RedirectResponse("/admin/rules#template", status_code=303)
 
 
@@ -317,7 +317,7 @@ def grouped(findings: list[Finding]) -> list[dict[str, Any]]:
 def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
     """Build the Folder check page: per place (source) of a game library its findings, then spellings across them.
 
-    A place's layout comes from its [[library]] block (matched by path); without one it is read as at-folders.
+    A place's layout is set on the Admin page; a place without one (not a folder) is read as at-folders.
     """
     by_source: dict[int, dict[str, list[sqlite3.Row]]] = {}
     for row in game_releases(conn):
@@ -328,12 +328,12 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
         notes.setdefault(n["source_id"], []).append(Finding(n["kind"], n["path"], message))
     places = []
     titles = []
-    for src in conn.execute("SELECT id, label, root_path, last_snapshot_at FROM sources"
+    for src in conn.execute("SELECT id, label, root_path, layout, last_snapshot_at FROM sources"
                             " ORDER BY label COLLATE NOCASE, id"):
         games = by_source.get(src["id"], {})
         if not games and src["id"] not in notes:
             continue
-        layout = rules.layouts.get(src["root_path"] or "", "at-folders")
+        layout = src["layout"] or "at-folders"
         findings = [f for title, rows in games.items() for f in check_game(title, rows, layout, rules)]
         findings += notes.get(src["id"], [])
         titles.append((src["label"], list(games)))

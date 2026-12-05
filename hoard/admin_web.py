@@ -1,10 +1,12 @@
-"""The Admin page (sources, clients, catalogs, events, notifications) and signing in and out as admin.
+"""The Admin page (libraries, clients, catalogs, events, notifications) and signing in and out as admin.
 
-It shows, tests and asks for rescans; tokens are made on the command line (python -m hoard.admin), where they are
-shown once.
+It edits the folder agent's places, shows, tests and asks for rescans; tokens are made on the command line
+(python -m hoard.admin), where they are shown once.
 """
 import asyncio
 import hmac
+import json
+import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -13,7 +15,8 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import admin_auth, db, enrich, events, notify, tmdb
+from . import admin_auth, db, enrich, events, folder_pick, notify, places, tmdb
+from .admin import delete_source
 from .admin_auth import ADMIN
 from .categories import CATEGORIES
 from .deps import get_conn
@@ -64,6 +67,7 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
         last = r["last_snapshot_at"]
         lib["places"].append({
             "id": r["id"], "kind": r["kind"], "where": r["root_path"] or r["kind"], "current": r["current"] or 0,
+            "layout": r["layout"], "origin": r["origin"], "bundle": json.loads(r["bundle"]),
             "missing": r["missing"] or 0, "snapshot": last,
             "behind": bool(last) and _when(newest[r["kind"]]) - _when(last) > BEHIND,
             "rescan": r["rescan"], "heartbeat": r["last_heartbeat_at"],
@@ -112,12 +116,47 @@ def notifications() -> dict[str, Any]:
             "token": ntfy.has_token, "minimal": found.minimal, "page": found.page, "skipped": skipped}
 
 
-@router.get("/admin", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
-def admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the Admin page."""
+# What the page says after a change to a place.
+DONE = {
+    "added": "Place added. The agent scans it within half a minute; that first scan reports no news.",
+    "saved": "Saved.",
+    "rescan": "Saved. The agent scans the place again within half a minute; that scan reports no news, as the "
+              "place now looks different to the comparison.",
+    "deleted": "Place deleted with its items.",
+}
+# Added to what the page says when the folder could not be looked at in time (saved anyway).
+UNCHECKED = ("added", "rescan")
+SLOW_NOTE = (" The folder did not answer in time, so it was not checked: if the share was only asleep the scan "
+             "finds it, else the place keeps no scan time and the folder agent's log says why.")
+
+
+def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, str] | None) -> dict[str, str]:
+    """Return the form's values: what was posted (shown again with its errors), the place being edited, or empty."""
+    if fields is not None:
+        return fields
+    place = places.read(conn, edit) if edit is not None else None
+    if place is None:
+        return {"layout": "at-folders"}
+    return {"id": str(edit), "library": place.library, "path": place.path, "layout": place.layout,
+            "origin": place.origin, "bundle": ", ".join(place.bundle)}
+
+
+def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, delete: int | None = None,
+           done: str = "", fields: dict[str, str] | None = None, errors: list[str] | None = None) -> HTMLResponse:
+    """Render the Admin page, with the place form filled in for an edit or after a refused change."""
     covers = request.app.state.covers
+    doomed = conn.execute("SELECT s.id, s.label, s.root_path, COUNT(i.id) AS items FROM sources s"
+                          " LEFT JOIN items i ON i.source_id = s.id WHERE s.id = ? GROUP BY s.id",
+                          (delete,)).fetchone() if delete is not None else None
     return templates.TemplateResponse(request, "admin.html", {
         "libraries": libraries(conn),
+        "names": sorted({r[0] for r in conn.execute("SELECT label FROM sources")}, key=str.casefold),
+        "agents": places.folder_agents(conn),
+        "layouts": places.LAYOUTS,
+        "form": _place_form(conn, edit, fields),
+        "errors": errors or [],
+        "done": DONE.get(done.removesuffix("-slow"), "") + (SLOW_NOTE if done.endswith("-slow") else ""),
+        "doomed": doomed,
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
         "catalogs": catalogs(conn),
         "cached": conn.execute("SELECT COUNT(*) FROM api_cache").fetchone()[0],
@@ -127,7 +166,95 @@ def admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTM
             " COALESCE(SUM(type = 'missing'), 0) AS missing FROM events").fetchone()),
         "notify": notifications(),
         "test": request.app.state.notify_test,
-    })
+    }, status_code=400 if errors else 200)
+
+
+@router.get("/admin", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
+def admin(request: Request, edit: int | None = None, delete: int | None = None, done: str = "",
+          conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the Admin page (?edit=ID fills the place form, ?delete=ID asks before deleting a place)."""
+    return render(request, conn, edit, delete, done)
+
+
+@router.post("/admin/places", include_in_schema=False, dependencies=ADMIN)
+async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Add, edit or delete one of the folder agent's places, then go back to the Admin page.
+
+    A refused change shows the form again with what is wrong. Deleting takes the place's items, releases and events.
+    """
+    from .review import form
+
+    fields = await form(request)
+    action = fields.get("action", "")
+    source_id = int(fields["id"]) if fields.get("id", "").isdigit() else None
+    if action == "delete" and source_id is not None:
+        if places.read(conn, source_id) is not None:
+            delete_source(conn, source_id)
+        return RedirectResponse("/admin?done=deleted#libraries", status_code=303)
+    place, errors = places.from_form(fields)
+    agents = places.folder_agents(conn)
+    agent = next((a["id"] for a in agents if str(a["id"]) == fields.get("agent")), agents[0]["id"] if agents else None)
+    if action == "edit" and source_id is not None:
+        row = conn.execute("SELECT agent_id FROM sources WHERE id = ? AND kind = 'folder'", (source_id,)).fetchone()
+        if row is None:
+            errors.append("No such place.")
+        agent = row["agent_id"] if row is not None else agent
+    elif action != "add":
+        errors.append("Unknown change.")
+    if agent is None:
+        errors.append("There is no folder agent yet: the server makes one when it starts in Docker "
+                      "(python -m hoard.admin ensure-agent).")
+    elif place.path and places.path_taken(conn, agent, place.path, source_id if action == "edit" else None):
+        errors.append(f"{place.path} is already a place.")
+    slow = False
+    before = places.read(conn, source_id) if action == "edit" and source_id is not None else None
+    if not errors and (before is None or before.path != place.path):
+        # Only a new folder is looked at: saving a place on a sleeping share must not wait for it.
+        found = await asyncio.to_thread(folder_pick.look, place.path)
+        slow = found.state == "slow"
+        if found.state not in ("ok", "slow"):
+            errors.append(folder_pick.trouble(found, place.path))
+    if errors:
+        return render(request, conn, fields=fields, errors=errors)
+    assert agent is not None  # an error above otherwise
+    if action == "add":
+        places.add(conn, agent, place)
+        done = "added"
+    else:
+        assert source_id is not None  # checked above
+        done = "rescan" if places.update(conn, source_id, place) else "saved"
+    if slow and done in UNCHECKED:
+        done += "-slow"
+    return RedirectResponse(f"/admin?done={done}#libraries", status_code=303)
+
+
+@router.get("/admin/pick", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
+def pick(request: Request, path: str = "", conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the folder picker at a folder (htmx swaps it in below the place form): its sub-folders to go down to.
+
+    Without a path it starts at the only root, or lists the roots; it never shows a folder outside them.
+    """
+    roots = folder_pick.roots()
+    root = folder_pick.root_of(path)
+    outside = f"{path} is outside the folders HOARD can show here." if path.strip() and root is None else ""
+    if root is None and len(roots) == 1:
+        root = roots[0]
+        path = root
+    taken = {r["root_path"]: r["label"] for r in conn.execute(
+        "SELECT root_path, label FROM sources WHERE kind = 'folder' AND root_path IS NOT NULL")}
+    context: dict[str, Any] = {"roots": roots, "outside": outside, "current": None, "taken": taken}
+    if root is not None:
+        current = os.path.normpath(path)
+        found = folder_pick.look(current)
+        # The way down from the root, each step a folder to go back up to.
+        crumbs, walked = [(root, root)], root
+        for part in os.path.relpath(current, root).split(os.sep):
+            if part not in ("", "."):
+                walked = os.path.join(walked, part)
+                crumbs.append((part, walked))
+        context.update(current=current, found=found, crumbs=crumbs, trouble=folder_pick.trouble(found, current),
+                       folders=[(name, os.path.join(current, name)) for name in found.folders])
+    return templates.TemplateResponse(request, "_pick.html", context)
 
 
 @router.post("/admin/test-notify", include_in_schema=False, dependencies=ADMIN)

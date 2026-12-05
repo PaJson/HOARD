@@ -132,9 +132,10 @@ def test_movies_and_shows_are_looked_up_by_their_ids_and_shown(tmp_path, monkeyp
 
 
 def check_lookup(web, conn, app, libs):
-    sid, tok = create_source(conn, "folder", "Local")
-    assert web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"},
-                   json=build_snapshot(libs)).status_code == 200
+    for lib in libs:
+        sid, tok = create_source(conn, "folder", lib.name, root_path=lib.path)
+        assert web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"},
+                       json=build_snapshot(lib)).status_code == 200
     client = FakeDetails()
     covers = app.state.covers
     assert media_lookup.lookup_pending(conn, client, covers) == 3  # the folder without an id has no work

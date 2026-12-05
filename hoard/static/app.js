@@ -1,3 +1,19 @@
+// A link to something inside a folded section (#rule-12 on the Rules page) opens the sections around it first.
+function openTarget() {
+  const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (!target || !target.closest("details.fold")) {
+    return;
+  }
+  for (let el = target.parentElement; el; el = el.parentElement) {
+    if (el.tagName === "DETAILS") {
+      el.open = true;
+    }
+  }
+  target.scrollIntoView();
+}
+window.addEventListener("hashchange", openTarget);
+document.addEventListener("DOMContentLoaded", openTarget);
+
 // A filter or sort chosen in the games toolbar applies at once, without a button.
 document.addEventListener("change", (event) => {
   const select = event.target.closest("form.toolbar select");
@@ -169,4 +185,20 @@ document.addEventListener("click", (event) => {
   }
   // Let the letter column catch up with the new position.
   scroller.dispatchEvent(new Event("scroll"));
+});
+
+// The folder picker on the Admin page: "Use" puts the folder in the place form's path field and closes the picker.
+document.addEventListener("click", (event) => {
+  const use = event.target.closest("[data-pick]");
+  const close = event.target.closest("[data-pick-close]");
+  const box = document.getElementById("pick");
+  if ((!use && !close) || !box) {
+    return;
+  }
+  const field = document.getElementById("place-path");
+  if (use && field) {
+    field.value = use.dataset.pick;
+    field.focus();
+  }
+  box.replaceChildren();
 });

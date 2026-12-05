@@ -36,10 +36,10 @@ def decide():
 
 
 @pytest.fixture
-def folder_check(tmp_path, monkeypatch):
+def folder_check(tmp_path):
     """Return a function that scans libraries, sends them to a new server and returns its Folder check findings.
 
-    {rule: {path: Finding}}, over every place; the layouts reach the server through HOARD_RULES_CONFIG.
+    {rule: {path: Finding}}, over every place; each place's layout is stored with its source, as the Admin page does.
     """
     from fastapi.testclient import TestClient
 
@@ -53,11 +53,6 @@ def folder_check(tmp_path, monkeypatch):
         return path.replace("\\", "/")
 
     def run(*libraries):
-        cfg = tmp_path / "check-config.toml"
-        blocks = [f'[[library]]\nname = "{lib.name}"\npath = "{slash(lib.path)}"\nlayout = "{lib.layout}"\n'
-                  for lib in libraries]
-        cfg.write_text("".join(blocks), encoding="utf-8")
-        monkeypatch.setenv("HOARD_RULES_CONFIG", str(cfg))
         path = str(tmp_path / "check.sqlite3")
         app = create_app(path)
         client = TestClient(app)
@@ -65,7 +60,9 @@ def folder_check(tmp_path, monkeypatch):
         try:
             for lib in libraries:
                 sid, token = create_source(conn, "folder", lib.name, root_path=slash(lib.path))
-                body = build_snapshot([lib])
+                with conn:
+                    conn.execute("UPDATE sources SET layout = ? WHERE id = ?", (lib.layout, sid))
+                body = build_snapshot(lib)
                 r = client.put(f"/api/v1/sources/{sid}/snapshot", json=body,
                                headers={"Authorization": f"Bearer {token}"})
                 assert r.status_code == 200, r.text
@@ -82,3 +79,11 @@ def folder_check(tmp_path, monkeypatch):
         return found
 
     return run
+
+
+@pytest.fixture
+def folders_exist(monkeypatch):
+    """Let every typed folder pass the check on save (the paths in these tests are made up)."""
+    from hoard import folder_pick
+
+    monkeypatch.setattr(folder_pick, "look", lambda path, wait=None: folder_pick.Look("ok"))

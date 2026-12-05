@@ -73,6 +73,7 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .adm-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; color: #fff; font-size: 11px;
   font-weight: 700; }
 .adm-test { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-top: 12px; }
+.warn-box { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 12px; }
 .ok { color: #1d7a3a; }
 @media (max-width: 700px) { .adm { display: block; overflow-x: auto; } }
 .adm.rules tr.zero td { color: var(--muted); }
@@ -82,11 +83,29 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .rule-import textarea { display: block; width: 100%; max-width: 760px; margin: 6px 0; font: 12px/1.4 ui-monospace, monospace; }
 .rule-btn { display: inline; margin: 0 0 0 4px; }
 .rule-btn button { font-size: 12px; padding: 1px 8px; white-space: nowrap; }
+.pick:not(:empty) { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: 8px 0;
+  background: var(--panel); max-width: 720px; }
+.pick-path { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.pick-close { margin-left: auto; }
+.pick-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
+.pick-list li { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
+.pick-use { font-size: 12px; padding: 0 8px; }
+/* htmx only fades its indicators, so this one would keep its width and push the form onto a second row. */
+#pick-wait:not(.htmx-request) { display: none; }
+.pick button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.pick button.link:hover { text-decoration: underline; }
 .rule-acts { white-space: nowrap; text-align: right; }
 .rule-add { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 12px 0 4px; }
 .rule-add input, .rule-add select { font: inherit; padding: 3px 6px; }
+/* Ends a row of a wrapping form, so it breaks where it makes sense instead of where the width runs out. */
+.form-break { flex-basis: 100%; height: 0; }
 .adm.rules td.name, .check-list .where { overflow-wrap: anywhere; }
-h3 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
+h3 .sum, h4 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
+/* A section that folds away with a click on its heading (the Rules page). */
+details.fold > summary { display: flex; align-items: baseline; gap: 6px; cursor: pointer; list-style: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "\25B8"; color: var(--muted); }
+details.fold[open] > summary::before { content: "\25BE"; }
 details.check { margin: 10px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 details.check > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
 details.check > summary .sum { color: var(--muted); font-weight: 400; margin-left: 6px; }
@@ -95,6 +114,9 @@ details.check > summary .sum { color: var(--muted); font-weight: 400; margin-lef
 .up-version { color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
 h1 { margin: 16px 0 12px; font-size: 24px; }
 h2 { font-size: 16px; margin: 24px 0 8px; }
+/* Below h2 and smaller than it (the Rules page's scopes and their lists of unknown names). */
+h3 { font-size: 15px; margin: 16px 0 8px; }
+h4 { font-size: 14px; margin: 12px 0 6px; }
 footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
 /* TMDB's logo stays smaller than the HOARD name in the top bar, as their terms ask. */
 .tmdb { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
@@ -257,6 +279,8 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .badge.more { background: var(--muted); }
 .links a { margin-left: 8px; overflow-wrap: anywhere; }
 details.versions { margin-top: 24px; }
+/* After a folded section the next one sits close: the 24 px are there to part open sections' long lists. */
+details.versions:not([open]) + details.versions { margin-top: 8px; }
 details.versions > summary {
   display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none;
   margin-bottom: 8px;
