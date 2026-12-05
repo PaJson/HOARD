@@ -62,17 +62,17 @@ def _videos(path: str) -> list[str]:
 
 def _movie(lib: "scanner.Library", folder: os.DirEntry[str], key: str,
            collection: str | None = None) -> dict[str, Any] | None:
-    """Build the item of one movie folder: the whole folder is one version, labelled by its video files."""
+    """Build the item of one movie folder: the whole folder is one release, labelled by its video files."""
     title, ids = ids_of(folder.name)
     labels = list(dict.fromkeys(q for q in (quality(v) for v in _videos(folder.path)) if q))
-    version = scanner._version(" / ".join(labels) or "Movie", folder.path, "main", lib.subcategory or lib.name)
-    if not version["file_count"]:
+    release = scanner._release(" / ".join(labels) or "Movie", folder.path, lib.origin or lib.name, role="main")
+    if not release["file_count"]:
         return None
     fields: dict[str, Any] = {"year": year_of(title)}
     if collection:
         fields["collection"] = collection
-    return {"key": key, "category": lib.category, "subcategory": lib.subcategory, "title": title,
-            "external_ids": ids, "fields": fields, "versions": [version]}
+    return {"key": key, "category": lib.category, "title": title, "external_ids": ids, "fields": fields,
+            "releases": [release]}
 
 
 def scan_movies(lib: "scanner.Library") -> list[dict[str, Any]]:
@@ -94,22 +94,22 @@ def scan_movies(lib: "scanner.Library") -> list[dict[str, Any]]:
 
 
 def _show(lib: "scanner.Library", folder: os.DirEntry[str]) -> dict[str, Any] | None:
-    """Build the item of one show: every season (and Specials) is a version, other folders are extras.
+    """Build the item of one show: every season (and Specials) is a release, other folders are extras.
 
     `fields.season_episodes` counts the episodes per season number ("0" is Specials); the server compares it with the
     last scan to tell a new season from new episodes, so renaming a season folder is no news.
     """
     title, ids = ids_of(folder.name)
-    versions, seasons, episodes, first_year = [], 0, 0, None
+    releases, seasons, episodes, first_year = [], 0, 0, None
     per_season: dict[str, int] = {}
-    heading = lib.subcategory or lib.name
+    origin = lib.origin or lib.name
     for entry in scanner._listdir(folder.path):
         if entry.is_dir():
             season = SEASON.match(entry.name)
             if season or entry.name.lower() == SPECIALS:
                 count = sum(1 for root, _d, files in os.walk(entry.path) for f in files if is_video(f))
                 label = f"{entry.name} · {count} episode{'' if count == 1 else 's'}"
-                version = scanner._version(label, entry.path, "main", heading)
+                release = scanner._release(label, entry.path, origin, role="main")
                 number = str(int(season.group(1))) if season else "0"
                 per_season[number] = per_season.get(number, 0) + count
                 if season:
@@ -118,17 +118,17 @@ def _show(lib: "scanner.Library", folder: os.DirEntry[str]) -> dict[str, Any] | 
                     if int(season.group(1)) == 1 or first_year is None:
                         first_year = year_of(entry.name) or first_year
             else:
-                version = scanner._version(entry.name, entry.path, "extra", heading)
+                release = scanner._release(entry.name, entry.path, origin, role="extra")
         elif is_video(entry.name):
-            version = scanner._version(entry.name, entry.path, "main", heading)
+            release = scanner._release(entry.name, entry.path, origin, role="main")
         else:
             continue  # posters, .nfo files and the like next to the seasons
-        if version["file_count"]:
-            versions.append(version)
-    if not versions:
+        if release["file_count"]:
+            releases.append(release)
+    if not releases:
         return None
-    return {"key": f"folder:{folder.name}", "category": lib.category, "subcategory": lib.subcategory,
-            "title": title, "external_ids": ids, "versions": versions,
+    return {"key": f"folder:{folder.name}", "category": lib.category, "title": title, "external_ids": ids,
+            "releases": releases,
             "fields": {"year": year_of(title) or first_year, "seasons": seasons, "episodes": episodes,
                        "season_episodes": per_season}}
 

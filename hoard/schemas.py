@@ -4,36 +4,50 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+# A release's role: the section of the item's page. "main" is the thing itself (the game, the movie, a season).
+ROLES = ("main", "dlc", "update", "extra")
 
-class VersionIn(BaseModel):
-    """One downloadable version, or a store entitlement, of an item."""
+
+class ReleaseIn(BaseModel):
+    """One downloadable thing of an item (a release folder, an installer set, an update), or a store entitlement.
+
+    An agent that knows what a release is sends its role (and for an extra its tag); otherwise the server decides
+    both from the folder and the name. `folder` is the @ folder the release sits in, without the @ (folder agent).
+    """
     label: str
-    kind: Literal["files", "store", "remote"]
-    # What the download is for: the game itself, an official patch, an update, DLC or extras.
-    role: Literal["main", "patch", "update", "dlc", "crack", "extra", "doc", "requirement", "installer"] = "main"
+    delivery: Literal["files", "store", "remote"]
+    role: Literal["main", "dlc", "update", "extra"] | None = None
+    # What kind of extra: patch, crack, doc, trainer... Free text, shown as a label; only for role "extra".
+    tag: str | None = None
+    # Where the files came from (GOG, Scene, P2P); the server takes it from an @ folder of the game itself.
+    origin: str | None = None
+    folder: str | None = None
     location: dict[str, Any] | None = None
     size_bytes: int | None = Field(default=None, ge=0)
     file_count: int | None = Field(default=None, ge=0)
-    # When the version appeared on the source's disk (if known) and when its newest file
+    # When the release appeared on the source's disk (if known) and when its newest file
     # was last changed. Both optional; used to sort by "newly added".
     created_at: datetime | None = None
     modified_at: datetime | None = None
-    # A sub-heading to list this version under on the game's page (for example the origin: GOG, P2P, Scene).
-    # Optional; the page only shows headings where a list has more than one.
-    heading: str | None = None
+
+    @model_validator(mode="after")
+    def _tag_needs_extra(self) -> Self:
+        """Refuse a tag on anything but an extra (a tag sent without a role is the server's to decide)."""
+        if self.tag is not None and self.role != "extra":
+            raise ValueError('a tag goes with role "extra" only')
+        return self
 
 
 class ItemIn(BaseModel):
-    """One thing a source reports, with its versions."""
+    """One thing a source reports, with its releases."""
     key: str = Field(min_length=1)
     category: str = Field(min_length=1)
-    subcategory: str | None = None
     title: str = Field(min_length=1)
     description: str | None = None
     external_ids: dict[str, str] = {}
     links: list[str] = []
     fields: dict[str, Any] = {}
-    versions: list[VersionIn] = []
+    releases: list[ReleaseIn] = []
 
 
 class SnapshotIn(BaseModel):

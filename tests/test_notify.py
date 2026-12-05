@@ -15,9 +15,16 @@ from hoard.schemas import SnapshotIn
 from hoard.snapshot import apply_snapshot
 
 
-def item(key, versions=()):
+def release(label, kind):
+    """A release of a role, or an extra with this tag (crack, patch)."""
+    if kind in ("main", "dlc", "update", "extra"):
+        return {"label": label, "delivery": "files", "role": kind}
+    return {"label": label, "delivery": "files", "role": "extra", "tag": kind}
+
+
+def item(key, releases=()):
     return {"key": key, "category": "games", "title": key.title(),
-            "versions": [{"label": label, "kind": "files", "role": role} for label, role in versions]}
+            "releases": [release(label, kind) for label, kind in releases]}
 
 
 def snap(*items):
@@ -75,7 +82,7 @@ def test_minimal_messages_name_no_game(conn):
 
 def show(seasons):
     return {"key": "alf", "category": "tv", "title": "ALF", "fields": {"season_episodes": seasons},
-            "versions": [{"label": f"Season {n} · {c} episodes", "kind": "files"} for n, c in seasons.items()]}
+            "releases": [{"label": f"Season {n} · {c} episodes", "delivery": "files"} for n, c in seasons.items()]}
 
 
 def test_a_show_counts_new_seasons_and_seasons_with_new_episodes(conn):
@@ -108,6 +115,17 @@ def test_skipped_kinds_are_not_sent_but_marked_sent(conn):
     assert deliver(conn, fake) == 0 and len(fake.sent) == 1
 
 
+def test_a_skip_list_may_name_tags(conn):
+    sid, _ = create_source(conn, "folder", "Local")
+    apply_snapshot(conn, sid, snap(item("hades", [("Hades-GOG", "main")])))
+    apply_snapshot(conn, sid, snap(item("hades", [("Hades-GOG", "main"), ("Hades.Crack", "crack"),
+                                                  ("Hades.Trainer", "extra")])))
+    fake = FakeNotifier()
+    # Only the crack is left out: the untagged extra goes.
+    assert deliver(conn, fake, skip=frozenset({"crack"})) == 1
+    assert fake.sent[0][0] == "HOARD: 1 extra"
+
+
 def test_a_failed_send_is_tried_again(conn):
     news(conn, "balatro")
     with pytest.raises(NotifyError):
@@ -129,7 +147,7 @@ def test_a_long_list_is_cut(conn, monkeypatch):
     lines = fake.sent[0][1].splitlines()
     assert len(lines) == notify.MAX_LINES + 1 and lines[-1] == "and 6 more"
     # Very long names are cut to stay under ntfy's 4096 bytes.
-    rows = [{"type": "new_item", "category": "games", "role": None, "title": "é" * 3000, "version": None}] * 3
+    rows = [{"type": "new_item", "category": "games", "role": None, "title": "é" * 3000, "release": None}] * 3
     _, text = summary(rows, False)  # type: ignore[arg-type]
     assert len(text.encode("utf-8")) <= notify.MAX_BYTES + 4 and text.endswith("...")
 

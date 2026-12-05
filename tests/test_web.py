@@ -9,8 +9,11 @@ from hoard.main import create_app
 from hoard.web import filesize, letter_of, plural, title_order
 
 
-def item(key, title, sub: str | None = "P2P", **kw):
-    return {"key": key, "category": "games", "subcategory": sub, "title": title, **kw}
+def item(key, title, origin: str | None = "P2P", releases=(), **kw):
+    """A game whose releases came from `origin` unless they say otherwise (an extra in an @ folder has none)."""
+    return {"key": key, "category": "games", "title": title, **kw,
+            "releases": [{**r, "origin": r.get("origin", origin if r.get("role", "main") == "main" else None)}
+                         for r in releases]}
 
 
 @pytest.fixture
@@ -27,18 +30,18 @@ def web(tmp_path):
                        headers={"Authorization": f"Bearer {token_}"})
         assert r.status_code == 200
 
-    alpha = item("a", "Alpha Quest", "GOG", fields={"origins": ["GOG", "Xtra"]}, versions=[
-        {"label": "GOG", "kind": "files", "size_bytes": 3 * 1024**3, "file_count": 5,
+    alpha = item("a", "Alpha Quest", "GOG", releases=[
+        {"label": "GOG", "delivery": "files", "size_bytes": 3 * 1024**3, "file_count": 5,
          "location": {"type": "server_path", "path": "/srv/x/@GOG"}},
-        {"label": "Xtra: Dox", "kind": "files", "role": "extra", "size_bytes": 2048}])
+        {"label": "Xtra: Dox", "delivery": "files", "role": "extra", "size_bytes": 2048}])
     beta = item("b", "Beta <script>alert(1)</script>", "Scene")
     put(sid, token, alpha, beta, item("c", "Gone Game"))
     put(sid, token, alpha, beta)  # "Gone Game" is now missing
-    extras_only = item("e", "Extras Only", None, versions=[
-        {"label": "Xtra: OST", "kind": "files", "role": "extra"}])
-    with_update = item("u", "Updated Game", "P2P", versions=[
-        {"label": "P2P: game.7z", "kind": "files"},
-        {"label": "Update: u1.exe", "kind": "files", "role": "update"}])
+    extras_only = item("e", "Extras Only", None, releases=[
+        {"label": "Xtra: OST", "delivery": "files", "role": "extra"}])
+    with_update = item("u", "Updated Game", "P2P", releases=[
+        {"label": "P2P: game.7z", "delivery": "files"},
+        {"label": "Update: u1.exe", "delivery": "files", "role": "update"}])
     put(sid2, token2, item("z", "Zeta Game"), extras_only, with_update)
     ids = {r["key"]: r["id"] for r in conn.execute("SELECT id, key FROM items")}
     yield client, ids, sid, sid2
@@ -68,7 +71,7 @@ def test_games_toolbar_counts_copies_and_filters_titles_in_several_places(web):
     html = client.get("/games").text
     assert "more than one copy" not in html and "Several places" not in html
     # A second folder with only extras (an @Xtra next to the GOG copy): in several places, but no second copy.
-    put(item("dup", "ALPHA QUEST", versions=[{"label": "Xtra", "kind": "files", "role": "extra"}]))
+    put(item("dup", "ALPHA QUEST", releases=[{"label": "Xtra", "delivery": "files", "role": "extra"}]))
     html = client.get("/games").text
     assert html.count('class="ptitle"') == 5  # still listed once
     assert "more than one copy" not in html
@@ -76,7 +79,7 @@ def test_games_toolbar_counts_copies_and_filters_titles_in_several_places(web):
     only = client.get("/games?has=places").text
     assert '<div class="ptitle">Alpha Quest' in only and only.count('class="ptitle"') == 1
     # A second folder that holds the game itself is a second copy.
-    put(item("dup", "ALPHA QUEST", versions=[{"label": "P2P", "kind": "files"}]))
+    put(item("dup", "ALPHA QUEST", releases=[{"label": "P2P", "delivery": "files"}]))
     html = client.get("/games").text
     assert '<a href="/games?has=copies">1 with more than one copy</a>' in html
     assert html.index('value="copies"') < html.index('value="places"') < html.index('value="extra"')
@@ -88,7 +91,7 @@ def test_games_toolbar_counts_copies_and_filters_titles_in_several_places(web):
 
 
 def test_games_toolbar_uses_selects_and_keeps_the_choice(web):
-    html = web[0].get("/games?sub=GOG&sort=added").text
+    html = web[0].get("/games?origin=GOG&sort=added").text
     assert 'class="chrome"' in html and 'class="toolbar"' in html
     assert '<option value="GOG" selected>' in html and '<option value="added" selected>' in html
     assert 'name="has"' in html and 'class="seg"' in html
@@ -120,12 +123,12 @@ def test_titles_are_escaped(web):
     assert "&lt;script&gt;" in html
 
 
-def test_filter_by_library_sub_and_search(web):
+def test_filter_by_library_origin_and_search(web):
     client, _, _sid, _sid2 = web
     assert "Zeta Game" not in client.get("/games?library=Local").text
     only = client.get("/games?library=Other").text
     assert "Zeta Game" in only and "Alpha Quest" not in only
-    gog = client.get("/games?sub=GOG").text
+    gog = client.get("/games?origin=GOG").text
     assert "Alpha Quest" in gog and "Zeta Game" not in gog
     assert "Alpha Quest" in client.get("/games?q=alph").text
     assert "No games found" in client.get("/games?q=nothing-like-this").text
@@ -151,8 +154,8 @@ def test_every_origin_gets_a_badge_and_a_filter_match(web):
     conn = db.connect(client.app.state.db_path)
     token = create_source(conn, "folder", "Multi")
     conn.close()
-    two = item("m", "Two Origins", "P2P", fields={"origins": ["P2P", "SCS"]},
-               versions=[{"label": "P2P: a", "kind": "files"}, {"label": "SCS: b", "kind": "files"}])
+    two = item("m", "Two Origins", releases=[{"label": "a", "delivery": "files", "origin": "P2P"},
+                                             {"label": "b", "delivery": "files", "origin": "SCS"}])
     r = client.put(f"/api/v1/sources/{token[0]}/snapshot",
                    json={"generated_at": "2026-10-24T18:00:00Z", "items": [two]},
                    headers={"Authorization": f"Bearer {token[1]}"})
@@ -162,8 +165,8 @@ def test_every_origin_gets_a_badge_and_a_filter_match(web):
     block = card(html, "Two Origins")
     assert ">P2P<" in block and ">SCS<" in block
     assert ">SCS<" in html.split('id="games"')[0]  # chip exists for the second origin
-    assert "Two Origins" in client.get("/games?sub=SCS").text
-    assert "Alpha Quest" not in client.get("/games?sub=SCS").text
+    assert "Two Origins" in client.get("/games?origin=SCS").text
+    assert "Alpha Quest" not in client.get("/games?origin=SCS").text
 
 
 def push(client, name, *items):
@@ -187,8 +190,8 @@ def item_id(client, key):
 def test_more_than_two_badges_collapse_into_a_counter(web):
     client = web[0]
     origins = ["GitHub", "GitLab", "P2P", "Release", "SCS"]
-    push(client, "Many", item("many", "Many Origins", "GitHub", fields={"origins": origins},
-                              versions=[{"label": "x", "kind": "files"}]))
+    push(client, "Many", item("many", "Many Origins", releases=[
+        {"label": o, "delivery": "files", "origin": o} for o in origins]))
 
     block = card(client.get("/games").text, "Many Origins")
 
@@ -202,7 +205,7 @@ def test_more_than_two_badges_collapse_into_a_counter(web):
 def test_item_links_only_allow_web_addresses(web):
     client = web[0]
     push(client, "Links", item("l", "Linked", links=["https://github.com/a/b", "javascript:alert(1)"],
-                               versions=[{"label": "x", "kind": "files"}]))
+                               releases=[{"label": "x", "delivery": "files"}]))
 
     page = client.get(f"/games/{item_id(client, 'l')}").text
 
@@ -212,11 +215,11 @@ def test_item_links_only_allow_web_addresses(web):
 
 def test_sections_show_count_total_and_collapse_when_long(web):
     client = web[0]
-    many = [{"label": f"Update: {n}", "kind": "files", "role": "update", "size_bytes": 1024}
+    many = [{"label": f"Update: {n}", "delivery": "files", "role": "update", "size_bytes": 1024}
             for n in range(8)]
-    push(client, "Long", item("long", "Long Game", versions=[
-        {"label": "P2P: game", "kind": "files", "size_bytes": 2048}, *many,
-        {"label": "Xtra: a", "kind": "files", "role": "extra", "size_bytes": 1}]))
+    push(client, "Long", item("long", "Long Game", releases=[
+        {"label": "P2P: game", "delivery": "files", "size_bytes": 2048}, *many,
+        {"label": "Xtra: a", "delivery": "files", "role": "extra", "size_bytes": 1}]))
 
     page = client.get(f"/games/{item_id(client, 'long')}").text
     sections = {m.group(2): m.group(1) for m in re.finditer(
@@ -256,7 +259,7 @@ def test_item_page_shows_sections_sizes_and_paths(web):
     assert "<h2>Game</h2>" in html and "<h2>Extras</h2>" in html
     assert "3.00 GiB" in html and "2.00 KiB" in html
     assert "/srv/x/@GOG" in html
-    assert "Origins: GOG, Xtra" in html
+    assert "Origin: GOG" in html  # the extra has no origin of its own
 
 
 def test_missing_item_page_404(web):
@@ -341,26 +344,34 @@ def test_letter_groups():
     assert letter_of("\u6f22\u5b57") == "#"
 
 
-def test_requirement_and_installer_roles_get_sections_and_tags(web):
+def test_extras_are_one_section_sorted_and_labelled_by_their_tag(web):
     client = web[0]
     conn = db.connect(client.app.state.db_path)
     new_sid, new_token = create_source(conn, "folder", "Extra roles")
     conn.close()
-    game = item("r", "Needs Things", versions=[
-        {"label": "P2P: g", "kind": "files"},
-        {"label": "Requirement: vcredist.exe", "kind": "files", "role": "requirement"},
-        {"label": "Installer: setup.exe", "kind": "files", "role": "installer"}])
+    # Folders as the folder agent sends them: the server's rules make the requirement and the installer extras.
+    game = item("r", "Needs Things", releases=[
+        {"label": "g", "delivery": "files", "folder": "P2P"},
+        {"label": "vcredist.exe", "delivery": "files", "folder": "Requirement"},
+        {"label": "setup.exe", "delivery": "files", "folder": "Installer"},
+        {"label": "a-map.zip", "delivery": "files", "folder": "Xtra"},
+        {"label": "Game.DLC-GRP", "delivery": "files", "folder": "DLC"}])
     r = client.put(f"/api/v1/sources/{new_sid}/snapshot",
                    json={"generated_at": "2026-10-24T18:00:00Z", "items": [game]},
                    headers={"Authorization": f"Bearer {new_token}"})
     assert r.status_code == 200
-    html = client.get("/games").text
-    assert ">REQ<" in html and ">ONLINE<" in html and ">Online installers<" in html
+    poster = card(client.get("/games").text, "Needs Things")
+    assert ">DLC<" in poster and ">EXTRA<" in poster and ">REQ<" not in poster
     conn = db.connect(client.app.state.db_path)
     item_id = conn.execute("SELECT id FROM items WHERE key = 'r'").fetchone()[0]
     conn.close()
     page = client.get(f"/games/{item_id}").text
-    assert "Requirements" in page and "Online installers" in page
+    assert re.findall(r"<h2>([^<]+)</h2>", page) == ["Game", "DLC", "Extras"]
+    extras = page[page.index("<h2>Extras</h2>"):]
+    # Sorted by tag (none first), the tag in front of the name; the admin sees which rule decided.
+    assert extras.index("a-map.zip") < extras.index("Online installer") < extras.index("Requirement")
+    assert '<span class="tag rtag">Online installer</span>setup.exe' in extras
+    assert "@Requirement" in extras
 
 
 def test_games_page_is_a_fixed_header_over_a_scrolling_panel_with_the_letter_bar_inside(web):

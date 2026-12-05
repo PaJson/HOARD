@@ -21,7 +21,7 @@ def test_scanner_reports_newest_file_date_and_creation_date(tmp_path):
     os.utime(new, (1_700_000_000, 1_700_000_000))  # 2023-11-14
 
     (item,) = scan_library(Library("Games", str(tmp_path)))
-    (version,) = item["versions"]
+    (version,) = item["releases"]
 
     assert version["modified_at"] == "2023-11-14T22:13:20Z"
     created = version["created_at"]
@@ -31,7 +31,7 @@ def test_scanner_reports_newest_file_date_and_creation_date(tmp_path):
 
 def item(key, title, **version):
     return {"key": key, "category": "games", "title": title,
-            "versions": [{"label": "v", "kind": "files", **version}]}
+            "releases": [{"label": "v", "delivery": "files", **version}]}
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def app_env(tmp_path):
 def test_server_stores_dates_as_utc_and_treats_naive_as_utc(app_env):
     _client, conn, put = app_env
     put(item("a", "A", created_at="2024-02-18T10:00:00+02:00", modified_at="2024-02-19T10:00:00"))
-    row = conn.execute("SELECT created_at, modified_at FROM versions").fetchone()
+    row = conn.execute("SELECT created_at, modified_at FROM releases").fetchone()
     assert tuple(row) == ("2024-02-18T08:00:00Z", "2024-02-19T10:00:00Z")
 
 
@@ -97,8 +97,8 @@ def test_aware_datetime_helper_is_utc():
 
 def versioned(key, title, *versions):
     """A game with several versions, each given as (role, created_at)."""
-    return {"key": key, "category": "games", "title": title, "versions": [
-        {"label": f"{role}: v{i}", "kind": "files", "role": role, "created_at": created}
+    return {"key": key, "category": "games", "title": title, "releases": [
+        {"label": f"{role}: v{i}", "delivery": "files", "role": role, "created_at": created}
         for i, (role, created) in enumerate(versions)]}
 
 

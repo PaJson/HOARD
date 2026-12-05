@@ -95,7 +95,7 @@ def test_delete_source_takes_its_items_and_events_but_not_the_works(tmp_path):
         sid, _ = create_source(conn, "folder", "Local")
         keep, _ = create_source(conn, "folder", "Games")
         snap = SnapshotIn.model_validate({"generated_at": "2026-12-05T00:00:00Z", "items": [
-            {"key": "a", "category": "games", "title": "A", "versions": [{"label": "v", "kind": "files"}]}]})
+            {"key": "a", "category": "games", "title": "A", "releases": [{"label": "v", "delivery": "files"}]}]})
         for source in (sid, keep):
             apply_snapshot(conn, source, snap)
         conn.execute("INSERT INTO works (category, group_key, folder_title) VALUES ('games', 'a', 'A')")
@@ -104,7 +104,7 @@ def test_delete_source_takes_its_items_and_events_but_not_the_works(tmp_path):
         conn.commit()
         assert delete_source(conn, sid) == 1
         assert conn.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 1
-        assert conn.execute("SELECT COUNT(*) FROM versions").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM releases").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM works").fetchone()[0] == 1
 

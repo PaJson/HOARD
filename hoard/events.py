@@ -2,7 +2,7 @@
 
 A client (a desktop program) has its own token, asks for every event after the last id it saw, and marks events
 read, so the page's bell and every client agree. Missing items are events too, but only for clients and a later
-admin view: the bell counts new games and new versions.
+admin view: the bell counts new games and new releases.
 """
 import sqlite3
 from contextlib import closing
@@ -22,14 +22,23 @@ from .web import templates
 
 router = APIRouter()
 # The events that are news for a person; "missing" is bookkeeping.
-NOTIFY_TYPES = ("new_item", "new_version")
+NOTIFY_TYPES = ("new_item", "new_release")
 # Events per page and per API answer (a client asks again with the last id for more).
 PAGE = 200
-# What a version's role is called on the Updates page.
-ROLE_NAMES = {"main": "New version", "update": "Update", "patch": "Patch", "dlc": "DLC", "crack": "Crack",
-              "extra": "Extra", "doc": "Document", "requirement": "Requirement", "installer": "Installer",
+# What a new release is called on the Updates page and in notifications: by its tag (an extra's kind), else by
+# its role. A tag not listed here is shown as it is, capitalized.
+ROLE_NAMES = {"main": "New release", "dlc": "DLC", "update": "Update", "extra": "Extra",
               # A show's seasons, told apart by the episode counts (snapshot.SEASON_EPISODES), not by a role.
               "season": "New season", "episode": "New episodes"}
+TAG_NAMES = {"patch": "Patch", "crack": "Crack", "doc": "Document", "requirement": "Requirement",
+             "installer": "Online installer"}
+
+
+def kind_name(role: str | None, tag: str | None) -> str:
+    """Return what a release of this role and tag is called: Update, DLC, Patch, Trainer, New release..."""
+    if tag:
+        return TAG_NAMES.get(tag) or tag.capitalize()
+    return ROLE_NAMES.get(role or "", "New release")
 
 
 class Change(NamedTuple):
@@ -38,16 +47,17 @@ class Change(NamedTuple):
     item_id: int | None
     category: str
     title: str
-    version: str | None = None
+    release: str | None = None
     role: str | None = None
+    tag: str | None = None
 
 
 def record(conn: sqlite3.Connection, source_id: int, changes: list[Change], stamp: str) -> None:
     """Store a snapshot's changes as unread events (inside the caller's transaction)."""
     conn.executemany(
-        "INSERT INTO events (type, source_id, item_id, category, title, version, role, created_at)"
-        " VALUES (?,?,?,?,?,?,?,?)",
-        [(c.type, source_id, c.item_id, c.category, c.title, c.version, c.role, stamp) for c in changes])
+        "INSERT INTO events (type, source_id, item_id, category, title, release, role, tag, created_at)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
+        [(c.type, source_id, c.item_id, c.category, c.title, c.release, c.role, c.tag, stamp) for c in changes])
 
 
 def unread_count(conn: sqlite3.Connection) -> int:
@@ -70,7 +80,7 @@ def event_dict(row: sqlite3.Row) -> dict[str, Any]:
     """Describe one event as the API sends it."""
     url = item_url(row["category"], row["item_id"])
     return {"id": row["id"], "type": row["type"], "category": row["category"], "title": row["title"],
-            "version": row["version"], "role": row["role"], "item_id": row["item_id"], "url": url,
+            "release": row["release"], "role": row["role"], "tag": row["tag"], "item_id": row["item_id"], "url": url,
             "source": {"id": row["source_id"], "label": row["label"]}, "time": row["created_at"],
             "read": bool(row["read"])}
 
@@ -133,11 +143,11 @@ def post_read(body: ReadIn, _client: int = Depends(client_from_token),
 # --- The Updates page --------------------------------------------------------------------------------------------
 
 def label(row: sqlite3.Row) -> str:
-    """Return what an event is called on the page: New game, New movie, Update, DLC..."""
+    """Return what an event is called on the page: New game, New movie, Update, DLC, Patch..."""
     if row["type"] == "new_item":
         cat = CATEGORIES.get(row["category"])
         return f"New {cat.noun}" if cat else "New"
-    return ROLE_NAMES.get(row["role"] or "", "New version")
+    return kind_name(row["role"], row["tag"])
 
 
 def day(stamp: str) -> str:
@@ -160,7 +170,7 @@ def updates(request: Request, before: int | None = None,
     for r in rows[:PAGE]:
         days.setdefault(day(r["created_at"]), []).append({
             "id": r["id"], "label": label(r), "type": r["type"], "role": r["role"], "title": r["title"],
-            "version": r["version"], "source": r["label"], "read": bool(r["read"]),
+            "release": r["release"], "source": r["label"], "read": bool(r["read"]),
             "url": item_url(r["category"], r["item_id"]) if r["live"] else None})
     return templates.TemplateResponse(request, "updates.html", {
         "days": days, "unread": unread_count(conn), "newest": rows[0]["id"] if rows and before is None else None,

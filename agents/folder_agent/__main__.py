@@ -12,9 +12,10 @@ import tomllib
 from collections.abc import Callable
 from typing import Any
 
+from modules.folder_names import merge_kinds
+from modules.release_words import merge_words
+
 from .check import run_check
-from .kinds import merge_kinds
-from .releases import merge_words
 from .rules import format_rules
 from .scanner import Library, ScanError, watched_snapshot
 
@@ -76,12 +77,16 @@ def load_config(path: str) -> tuple[dict[str, Any], list[Library]]:
 
 
 def print_summary(snapshot: dict[str, Any]) -> None:
-    """Print each scanned game with its versions, roles, file counts and sizes."""
+    """Print each scanned item with its releases (the @ folder, else the origin), file counts and sizes.
+
+    Roles are the server's to decide, so a release shows where it sits, not what it is.
+    """
     for item in snapshot["items"]:
-        print(f"{item['subcategory'] or '-':10} {item['title']}")
-        for v in item["versions"]:
-            gib = v["size_bytes"] / 1024**3
-            print(f"    [{v['role']}] {v['label']}  ({v['file_count']} files, {gib:.2f} GiB)")
+        print(item["title"])
+        for r in item["releases"]:
+            gib = r["size_bytes"] / 1024**3
+            where = f"@{r['folder']}" if r.get("folder") else r.get("origin") or "-"
+            print(f"    [{where}] {r['label']}  ({r['file_count']} files, {gib:.2f} GiB)")
     print(f"\n{len(snapshot['items'])} items")
 
 

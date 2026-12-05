@@ -178,6 +178,8 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .pmeta { color: var(--muted); font-size: 12px; }
 .lbadges { display: flex; flex-wrap: wrap; gap: 4px; }
 .ltag { margin-left: 6px; }
+/* An extra's kind (Patch, Crack...) in front of its name on the item page. */
+.rtag { margin-right: 6px; vertical-align: 1px; }
 
 /* Poster view: only the poster, title and meta line. */
 .games.grid .lhead, .games.grid .lbadges, .games.grid .num, .games.grid .ltag { display: none; }
@@ -258,7 +260,7 @@ details.versions > summary button { margin-left: auto; }
 }
 .vlist > :last-child > .vrow:last-child, .vlist > .vrow:last-child { border-bottom: 0; }
 .vhead { color: var(--muted); font-size: 12px; font-weight: 600; }
-/* A sub-heading inside a section: where the versions below it come from. */
+/* A sub-heading inside a section: where the releases below it come from. */
 .vsub {
   display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--bg);
   border-bottom: 1px solid var(--line);

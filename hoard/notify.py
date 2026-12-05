@@ -1,7 +1,7 @@
 """Phone notifications through ntfy: after a scan with news, one message with what is new.
 
 Own server and ntfy.sh differ only in the address; HOARD_NTFY_MINIMAL sends counts only, HOARD_NTFY_SKIP leaves
-kinds of versions out (the bell still counts them). Sending runs in its own thread and remembers what was sent, so
+kinds of releases out (the bell still counts them). Sending runs in its own thread and remembers what was sent, so
 a slow or missing ntfy never holds up a snapshot, and what could not be sent goes out with the next message.
 """
 import logging
@@ -26,14 +26,15 @@ MAX_BYTES = 3500
 FRESH = timedelta(days=1)
 RETRY_SECONDS = 600
 IDLE_SECONDS = 3600
-# Kinds of new versions (event roles) not sent when HOARD_NTFY_SKIP is not set; "none" sends every kind.
-DEFAULT_SKIP = frozenset({"patch", "crack", "extra", "doc", "requirement", "installer"})
+# Kinds of new releases not sent when HOARD_NTFY_SKIP is not set: roles (extra, dlc, update) or an extra's tags
+# (patch, crack). "none" sends every kind.
+DEFAULT_SKIP = frozenset({"extra"})
 # How the page's labels are counted in a title: "2 new games, 1 update".
 PLURALS = {"New game": ("new game", "new games"), "New movie": ("new movie", "new movies"),
            "New show": ("new show", "new shows"), "New season": ("new season", "new seasons"),
            "New episodes": ("season with new episodes", "seasons with new episodes"),
            "Update": ("update", "updates"), "DLC": ("DLC", "DLCs"),
-           "Patch": ("patch", "patches"), "New version": ("new version", "new versions")}
+           "Patch": ("patch", "patches"), "New release": ("new release", "new releases")}
 
 
 class NotifyError(Exception):
@@ -79,12 +80,12 @@ class Settings(NamedTuple):
     ntfy: Ntfy
     minimal: bool
     page: str | None
-    # Event roles that are not sent (patch, crack...); new games, movies and shows are always sent.
+    # Roles and tags of new releases that are not sent (extra, patch...); new games, movies and shows always are.
     skip: frozenset[str] = frozenset()
 
 
 def skip_list(text: str | None) -> frozenset[str]:
-    """Return the roles HOARD_NTFY_SKIP names: unset or empty is DEFAULT_SKIP, "none" is nothing."""
+    """Return the roles and tags HOARD_NTFY_SKIP names: unset or empty is DEFAULT_SKIP, "none" is nothing."""
     names = {n.strip().lower() for n in (text or "").split(",") if n.strip()}
     if not names:
         return DEFAULT_SKIP
@@ -117,7 +118,7 @@ def summary(rows: list[sqlite3.Row], minimal: bool) -> tuple[str, str]:
     counts = counted(Counter(events.label(r) for r in rows))
     if minimal:
         return "HOARD", f"{counts}."
-    lines = [f"{events.label(r)}: {r['title']}" + (f" ({r['version']})" if r["version"] else "")
+    lines = [f"{events.label(r)}: {r['title']}" + (f" ({r['release']})" if r["release"] else "")
              for r in rows[:MAX_LINES]]
     if len(rows) > MAX_LINES:
         lines.append(f"and {len(rows) - MAX_LINES} more")
@@ -132,7 +133,7 @@ def deliver(conn: sqlite3.Connection, notifier: Notifier, minimal: bool = False,
             now: datetime | None = None, skip: frozenset[str] = frozenset()) -> int:
     """Send every news event not sent yet in one message and return how many it held (0: nothing to send).
 
-    New versions whose role is in `skip` are left out of the message but marked sent all the same.
+    New releases whose role or tag is in `skip` are left out of the message but marked sent all the same.
     """
     cutoff = db.utcnow_iso((now or datetime.now(UTC)) - FRESH)
     with conn:
@@ -140,7 +141,7 @@ def deliver(conn: sqlite3.Connection, notifier: Notifier, minimal: bool = False,
     marks = ",".join("?" * len(events.NOTIFY_TYPES))
     rows = conn.execute(f"SELECT * FROM events WHERE sent = 0 AND type IN ({marks}) ORDER BY id",
                         events.NOTIFY_TYPES).fetchall()
-    rows = [r for r in rows if r["type"] != "new_version" or r["role"] not in skip]
+    rows = [r for r in rows if r["type"] != "new_release" or not ({r["role"], r["tag"]} & skip)]
     last = conn.execute("SELECT MAX(id) FROM events WHERE sent = 0").fetchone()[0]
     if rows:
         title, text = summary(rows, minimal)

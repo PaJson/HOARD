@@ -14,10 +14,10 @@
 {# The header and the toolbar stay put; the entries scroll in their own panel, with the A-Z bar beside the scrollbar. #}
 <div class="chrome"><div class="chrome-in">
   <nav class="tabs">
-    <a href="{{ link(library=none, sub=none) }}"
+    <a href="{{ link(library=none, origin=none) }}"
        class="{{ 'on' if library is none }}">All <span>{{ total }}</span></a>
     {% for t in tabs %}
-    <a href="{{ link(library=t.label, sub=none) }}"
+    <a href="{{ link(library=t.label, origin=none) }}"
        class="{{ 'on' if library == t.label }}">{{ t.label }} <span>{{ t.n }}</span></a>
     {% endfor %}
     {# On the tab row, so it never wraps onto a line of its own when the toolbar is full. #}
@@ -32,9 +32,9 @@
     {% if library is not none %}<input type="hidden" name="library" value="{{ library }}">{% endif %}
     <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
     <label>{{ cat.origin_label }}
-      <select name="sub">
+      <select name="origin">
         <option value="">Any</option>
-        {% for s in subs %}<option value="{{ s }}" {{ 'selected' if sub == s }}>{{ s }}</option>{% endfor %}
+        {% for o in origins %}<option value="{{ o }}" {{ 'selected' if origin == o }}>{{ o }}</option>{% endfor %}
       </select>
     </label>
     {# Every filter is always there (greyed out when there is nothing to pick), so the toolbar keeps its shape. #}
@@ -99,9 +99,9 @@
       {% endif %}
     </div>
     <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
-    <div class="pmeta">{{ it.version_count }} download{{ '' if it.version_count == 1 else 's' }}{% if sort == 'size' and it.total_size is not none %} &middot; {{ it.total_size|filesize }}{% elif sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif sort == 'year' %} &middot; {{ it.year or 'year unknown' }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
+    <div class="pmeta">{{ it.release_count }} download{{ '' if it.release_count == 1 else 's' }}{% if sort == 'size' and it.total_size is not none %} &middot; {{ it.total_size|filesize }}{% elif sort == 'updated' and it.updated_day %} &middot; updated {{ it.updated_day }}{% elif sort == 'year' %} &middot; {{ it.year or 'year unknown' }}{% elif it.day %} &middot; added {{ it.day }}{% endif %}</div>
     <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>
-    <span class="num c-dl">{{ it.version_count }}</span>
+    <span class="num c-dl">{{ it.release_count }}</span>
     <span class="num c-size">{{ it.total_size|filesize }}</span>
     <span class="num c-added">{{ it.day or '-' }}</span>
     <span class="num c-upd">{{ it.updated_day or '-' }}</span>

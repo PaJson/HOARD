@@ -115,7 +115,7 @@ Switching later only means changing `.env` and resubscribing in the app; HOARD d
 | `HOARD_NTFY_TOPIC` | the topic |
 | `HOARD_NTFY_TOKEN` | access token (`tk_...`) of a user who may write the topic; empty for an open topic |
 | `HOARD_NTFY_MINIMAL` | `1`: counts only ("2 new games, 1 update"), never titles |
-| `HOARD_NTFY_SKIP` | kinds of new versions not sent, comma-separated: `main`, `update`, `patch`, `dlc`, `crack`, `extra`, `doc`, `requirement`, `installer`, `season`, `episode`. New games, movies and shows are always sent. Unset or empty: `patch,crack,extra,doc,requirement,installer`; `none` sends everything. The bell and the Updates page show every kind either way |
+| `HOARD_NTFY_SKIP` | kinds of new releases not sent, comma-separated: roles (`main`, `dlc`, `update`, `extra`, `season`, `episode`) or an extra's tags (`patch`, `crack`, `doc`, `requirement`, `installer`...). New games, movies and shows are always sent. Unset or empty: `extra`; `none` sends everything. The bell and the Updates page show every kind either way |
 | `HOARD_URL` | HOARD's address as the phone reaches it; a tap on a message opens the Updates page |
 | `HOARD_NTFY_BASE_URL`, `HOARD_NTFY_PORT`, `HOARD_NTFY_BIND`, `HOARD_NTFY_DATA`, `HOARD_NTFY_UPSTREAM` | the bundled ntfy server, see above |
 

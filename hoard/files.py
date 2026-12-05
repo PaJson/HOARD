@@ -1,7 +1,7 @@
-"""Browse and download the files behind a version (kind "files", a server path).
+"""Browse and download the files behind a release (delivery "files", a server path).
 
-A version's path is the root. Everything below it is addressed by a relative path, so a
-download of "the whole version" is just the shortest path. No path may leave the root.
+A release's path is the root. Everything below it is addressed by a relative path, so a
+download of "the whole release" is just the shortest path. No path may leave the root.
 """
 import json
 import os
@@ -24,11 +24,11 @@ router = APIRouter()
 MAX_ENTRIES = 2000
 
 
-def version_root(conn: sqlite3.Connection, version_id: int) -> str:
-    """Return the file or folder path behind a downloadable version, or raise 404."""
-    row = conn.execute("SELECT kind, location FROM versions WHERE id = ?",
-                       (version_id,)).fetchone()
-    if row is None or row["kind"] != "files":
+def release_root(conn: sqlite3.Connection, release_id: int) -> str:
+    """Return the file or folder path behind a downloadable release, or raise 404."""
+    row = conn.execute("SELECT delivery, location FROM releases WHERE id = ?",
+                       (release_id,)).fetchone()
+    if row is None or row["delivery"] != "files":
         raise HTTPException(404, "Not found")
     location = json.loads(row["location"] or "{}")
     if location.get("type") != "server_path" or not location.get("path"):
@@ -69,12 +69,12 @@ def list_dir(directory: Path, rel: str) -> list[dict[str, Any]]:
     return entries
 
 
-@router.get("/v/{version_id}/list", response_class=HTMLResponse, include_in_schema=False)
-def list_version(request: Request, version_id: int, path: str = "",
+@router.get("/r/{release_id}/list", response_class=HTMLResponse, include_in_schema=False)
+def list_release(request: Request, release_id: int, path: str = "",
                  conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """One folder level of a version, as rows for the item page."""
-    target = resolve_inside(version_root(conn, version_id), path)
-    ctx = {"version_id": version_id, "entries": [], "more": 0, "error": None}
+    """One folder level of a release, as rows for the item page."""
+    target = resolve_inside(release_root(conn, release_id), path)
+    ctx = {"release_id": release_id, "entries": [], "more": 0, "error": None}
     if not target.is_dir():
         raise HTTPException(404, "Not a folder")
     try:
@@ -106,11 +106,11 @@ def zip_response(roots: list[tuple[str, Path]], zip_name: str) -> StreamingRespo
     return StreamingResponse(zipstream.stream(entries), media_type="application/zip", headers=headers)
 
 
-@router.get("/dl/{version_id}/{path:path}", include_in_schema=False)
-def download(version_id: int, path: str = "",
+@router.get("/dl/{release_id}/{path:path}", include_in_schema=False)
+def download(release_id: int, path: str = "",
              conn: sqlite3.Connection = Depends(get_conn)) -> Response:
     """A file with HTTP range support, or a folder as one streamed zip (no ranges: a drop restarts)."""
-    target = resolve_inside(version_root(conn, version_id), path)
+    target = resolve_inside(release_root(conn, release_id), path)
     if target.is_dir():
         return zip_response([(target.name, target)], f"{target.name}.zip")
     return FileResponse(target, filename=target.name, media_type="application/octet-stream")
@@ -119,25 +119,25 @@ def download(version_id: int, path: str = "",
 @router.get("/zip/{item_id}/{role}", include_in_schema=False)
 def download_section(item_id: int, role: str,
                      conn: sqlite3.Connection = Depends(get_conn)) -> StreamingResponse:
-    """Every downloadable version of one role of an item, from all its copies, in one zip: one top folder each."""
+    """Every downloadable release of one role of an item, from all its copies, in one zip: one top folder each."""
     item = conn.execute("SELECT title, category FROM items WHERE id = ?", (item_id,)).fetchone()
     cat = CATEGORIES.get(item["category"]) if item else None
     titles = dict(cat.sections) if cat else {}
     if item is None or role not in titles:
         raise HTTPException(404, "Not found")
-    # Every copy (the same game or movie in several libraries) contributes its versions.
+    # Every copy (the same game or movie in several libraries) contributes its releases.
     ids = copy_ids(conn, item_id)
     marks = ",".join("?" * len(ids))
-    rows = conn.execute(f"SELECT id FROM versions WHERE item_id IN ({marks}) AND role = ? AND kind = 'files'"
+    rows = conn.execute(f"SELECT id FROM releases WHERE item_id IN ({marks}) AND role = ? AND delivery = 'files'"
                         " ORDER BY label COLLATE NOCASE", (*ids, role)).fetchall()
     roots: list[tuple[str, Path]] = []
     taken: set[str] = set()
     for r in rows:
         try:
-            base = resolve_inside(version_root(conn, r["id"]), "")
+            base = resolve_inside(release_root(conn, r["id"]), "")
         except HTTPException:
-            continue  # a version whose files are gone must not block the others
-        # Two versions can share a folder name: number the later ones.
+            continue  # a release whose files are gone must not block the others
+        # Two releases can share a folder name: number the later ones.
         name, n = base.name, 2
         while name.lower() in taken:
             name, n = f"{base.name} ({n})", n + 1

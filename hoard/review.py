@@ -50,14 +50,14 @@ def first_items(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def folder_contents(conn: sqlite3.Connection) -> dict[str, list[str]]:
-    """Return the version names of every current game title group, the game itself first.
+    """Return the release names of every current game title group, the game itself first.
 
     Shown on the review cards: a release name often tells the year or the edition (Black_And_White-FLT).
     """
     found: dict[str, list[str]] = {}
-    for r in conn.execute("SELECT i.title, v.label FROM versions v JOIN items i ON i.id = v.item_id"
+    for r in conn.execute("SELECT i.title, r.label FROM releases r JOIN items i ON i.id = r.item_id"
                           " WHERE i.category = 'games' AND i.missing_since IS NULL"
-                          " ORDER BY v.role != 'main', v.label COLLATE NOCASE"):
+                          " ORDER BY r.role != 'main', r.label COLLATE NOCASE"):
         labels = found.setdefault(group_key(r["title"]), [])
         if r["label"] not in labels:
             labels.append(r["label"])

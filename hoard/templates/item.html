@@ -46,7 +46,7 @@
 <details class="versions" {{ 'open' if s.open }}>
   <summary>
     <h2>{{ s.title }}</h2>
-    <span class="sum">{{ s.versions|length }} &middot; {{ s.size|filesize }}</span>
+    <span class="sum">{{ s.releases|length }} &middot; {{ s.size|filesize }}</span>
     {% if s.zippable -%}
     <a class="btn" href="/zip/{{ item.id }}/{{ s.role }}" title="Everything in this section as one zip">Download all as zip</a>
     {%- else -%}
@@ -59,12 +59,12 @@
     {% for h in s.headings %}
     <div class="vsub">
       <span class="badge" style="background: {{ badge_color(h.name, none) }}">{{ h.name or 'Other' }}</span>
-      <span class="sum">{{ h.versions|length }} &middot; {{ h.size|filesize }}</span>
+      <span class="sum">{{ h.releases|length }} &middot; {{ h.size|filesize }}</span>
     </div>
-    {% for v in h.versions %}{{ node(v.id, v) }}{% endfor %}
+    {% for v in h.releases %}{{ node(v.id, v) }}{% endfor %}
     {% endfor %}
     {% else %}
-    {% for v in s.versions %}{{ node(v.id, v) }}{% endfor %}
+    {% for v in s.releases %}{{ node(v.id, v) }}{% endfor %}
     {% endif %}
   </div>
 </details>

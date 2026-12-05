@@ -17,24 +17,25 @@ def by_title(items):
     return {i["title"]: i for i in items}
 
 
-def test_gog_library_bundles_installer_parts_into_one_version(tmp_path):
+def test_gog_library_bundles_installer_parts_into_one_release(tmp_path, decide):
     make(tmp_path, "Zwei- The Arges Adventure/@GOG/setup_zwei_1.0.10_(18651).exe", 100)
     make(tmp_path, "Zwei- The Arges Adventure/@GOG/setup_zwei_1.0.10_(18651)-1.bin", 400)
     make(tmp_path, "qomp/@GOG/setup_qomp_1.0_(60610).exe", 50)
-    lib = Library("Games (GOG)", str(tmp_path), subcategory="GOG", bundle=["GOG"])
+    lib = Library("Games (GOG)", str(tmp_path), origin="GOG", bundle=["GOG"])
 
     items = by_title(scan_library(lib))
 
     zwei = items["Zwei- The Arges Adventure"]
     assert zwei["key"] == "folder:Zwei- The Arges Adventure"
-    assert zwei["subcategory"] == "GOG"
-    (v,) = zwei["versions"]
-    assert (v["label"], v["role"], v["size_bytes"], v["file_count"]) == ("GOG", "main", 500, 2)
+    (v,) = zwei["releases"]
+    assert (v["label"], v["folder"], v["size_bytes"], v["file_count"]) == ("GOG", "GOG", 500, 2)
+    assert "role" not in v  # the server decides
+    assert decide(zwei) == {"GOG": ("main", None, "GOG")}
     assert v["location"]["path"].endswith("@GOG")
-    assert len(items["qomp"]["versions"]) == 1
+    assert len(items["qomp"]["releases"]) == 1
 
 
-def test_games_library_origins_patches_and_xtras(tmp_path):
+def test_games_library_origins_patches_and_xtras(tmp_path, decide):
     make(tmp_path, "Game A/@P2P/Game.A-GROUP/setup.exe", 100)
     make(tmp_path, "Game A/@GitHub/GameA-1.2.zip", 30)
     make(tmp_path, "Game A/@Patches/patch-1.1.exe", 5)
@@ -49,20 +50,20 @@ def test_games_library_origins_patches_and_xtras(tmp_path):
 
     assert list(items) == ["Game A"]  # the empty game is skipped
     game = items["Game A"]
-    assert game["subcategory"] == "GitHub"  # first main origin, alphabetical
-    assert game["fields"]["origins"] == ["GitHub", "P2P"]
-    got = {v["label"]: (v["role"], v["file_count"]) for v in game["versions"]}
-    assert got == {
-        "GitHub: GameA-1.2.zip": ("main", 1),
-        "P2P: Game.A-GROUP": ("main", 1),
-        "Patches: patch-1.1.exe": ("patch", 1),
-        "Update: update-1.2.exe": ("update", 1),
-        "Xtra: Dox": ("extra", 1),
-        "Xtra: Maps": ("extra", 2),
+    got = {v["label"]: (v["folder"], v["file_count"]) for v in game["releases"]}
+    assert got == {"GameA-1.2.zip": ("GitHub", 1), "Game.A-GROUP": ("P2P", 1), "patch-1.1.exe": ("Patches", 1),
+                   "update-1.2.exe": ("Update", 1), "Dox": ("Xtra", 1), "Maps": ("Xtra", 2)}
+    assert decide(game) == {
+        "GameA-1.2.zip": ("main", None, "GitHub"),
+        "Game.A-GROUP": ("main", None, "P2P"),
+        "patch-1.1.exe": ("extra", "patch", None),
+        "update-1.2.exe": ("update", None, None),
+        "Dox": ("extra", None, None),
+        "Maps": ("extra", None, None),
     }
 
 
-def test_loose_link_files_are_never_versions(tmp_path):
+def test_loose_link_files_are_never_releases(tmp_path):
     make(tmp_path, "Game/@GitHub/Release/game.exe")
     make(tmp_path, "Game/@GitHub/Release/docs.html")  # inside a folder: part of the release
     make(tmp_path, "Game/@GitHub/Repo page.url")
@@ -72,53 +73,55 @@ def test_loose_link_files_are_never_versions(tmp_path):
 
     (game,) = scan_library(Library("Games", str(tmp_path)))
 
-    assert [v["label"] for v in game["versions"]] == ["GitHub: Release"]
-    assert game["versions"][0]["file_count"] == 2
+    assert [v["label"] for v in game["releases"]] == ["Release"]
+    assert game["releases"][0]["file_count"] == 2
 
 
-def test_versions_say_whether_they_are_folders(tmp_path):
+def test_releases_say_whether_they_are_folders(tmp_path):
     make(tmp_path, "Game/@P2P/Game.7z")
     make(tmp_path, "Game/@Xtra/Crack/a.dll")
 
     (game,) = scan_library(Library("Games", str(tmp_path)))
 
-    is_dir = {v["label"]: v["location"]["is_dir"] for v in game["versions"]}
-    assert is_dir == {"P2P: Game.7z": False, "Xtra: Crack": True}
+    is_dir = {v["label"]: v["location"]["is_dir"] for v in game["releases"]}
+    assert is_dir == {"Game.7z": False, "Crack": True}
 
 
-def test_dlc_folder_is_a_role_not_an_origin(tmp_path):
+def test_dlc_folder_is_a_role_not_an_origin(tmp_path, decide):
     make(tmp_path, "The Sims 4/@DLC/dlc-ep05.rar", 30)
     make(tmp_path, "The Sims 4/@P2P/Sims4.zip", 100)
     make(tmp_path, "The Sims 4/@Xtra/Crack/a.dll", 1)
 
     (game,) = scan_library(Library("Games", str(tmp_path)))
 
-    assert game["subcategory"] == "P2P"
-    assert game["fields"]["origins"] == ["P2P"]
-    roles = {v["label"]: v["role"] for v in game["versions"]}
-    assert roles == {"DLC: dlc-ep05.rar": "dlc", "P2P: Sims4.zip": "main",
-                     "Xtra: Crack": "extra"}
+    assert decide(game) == {"dlc-ep05.rar": ("dlc", None, None), "Sims4.zip": ("main", None, "P2P"),
+                            "Crack": ("extra", None, None)}
 
 
-def test_game_with_only_extras_has_no_subcategory(tmp_path):
+def test_game_with_only_extras_has_no_origin(tmp_path, decide):
     make(tmp_path, "Beyond Shadowgate/@Xtra/Dox/manual.pdf")
     make(tmp_path, "Beyond Shadowgate/@Xtra/OST/track1.mp3")
 
     (game,) = scan_library(Library("Games", str(tmp_path)))
 
-    assert game["subcategory"] is None
-    assert {v["role"] for v in game["versions"]} == {"extra"}
+    assert set(decide(game).values()) == {("extra", None, None)}
 
 
-def test_scene_library_each_release_folder_is_a_version(tmp_path):
+def test_scene_library_each_release_folder_is_a_release(tmp_path):
     make(tmp_path, "Some Game/Some.Game-CODEX/data.bin", 7)
     make(tmp_path, "Some Game/Some.Game.v1.2-CODEX/data.bin", 9)
-    lib = Library("Games (Scene)", str(tmp_path), layout="children", subcategory="Scene")
+    lib = Library("Games (Scene)", str(tmp_path), layout="children", origin="Scene")
 
     (game,) = scan_library(lib)
 
-    assert game["subcategory"] == "Scene"
-    assert [v["label"] for v in game["versions"]] == ["Some.Game-CODEX", "Some.Game.v1.2-CODEX"]
+    assert [(v["label"], v["origin"], v["folder"]) for v in game["releases"]] == [
+        ("Some.Game-CODEX", "Scene", None), ("Some.Game.v1.2-CODEX", "Scene", None)]
+
+
+def test_scene_library_without_an_origin_uses_its_name(tmp_path):
+    make(tmp_path, "Some Game/Some.Game-CODEX/data.bin", 7)
+    (game,) = scan_library(Library("Games (Scene)", str(tmp_path), layout="children"))
+    assert game["releases"][0]["origin"] == "Games (Scene)"
 
 
 def test_missing_library_folder_fails_the_whole_scan(tmp_path):
@@ -144,8 +147,8 @@ def test_scan_result_is_accepted_by_the_server(tmp_path):
                    headers={"Authorization": f"Bearer {token}"})
 
     assert r.status_code == 200 and r.json()["added"] == 2
-    roles = sorted(x[0] for x in conn.execute("SELECT role FROM versions"))
-    assert roles == ["main", "main", "patch"]
+    roles = sorted(tuple(x) for x in conn.execute("SELECT role, COALESCE(tag, '') FROM releases"))
+    assert roles == [("extra", "patch"), ("main", ""), ("main", "")]
     conn.close()
 
 

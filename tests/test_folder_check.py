@@ -2,8 +2,9 @@ import pytest
 
 from agents.folder_agent import __main__ as cli
 from agents.folder_agent.check import check_library, run_check, squash
-from agents.folder_agent.kinds import merge_kinds
 from agents.folder_agent.scanner import Library, ScanError, scan_library
+from hoard.classify import Rules
+from modules.folder_names import merge_kinds
 
 
 def make(root, rel, size=10):
@@ -65,7 +66,7 @@ def test_unknown_at_names_get_a_suggestion(tmp_path):
     assert sorted(chk.names) == ["Docs", "P2P", "Updatez", "Zzz", "p2p"]
 
 
-def test_old_and_plural_spellings_work_but_are_reported(tmp_path):
+def test_old_and_plural_spellings_work_but_are_reported(tmp_path, decide):
     for rel in ("F/@Patches/p.exe", "F/@MODs/m.zip", "F/@Installers/i.exe", "F/@Requirements/r.exe",
                 "F/@Updates/u.exe", "F/@P2P/Game-GRP/g.exe", "G/@Patch/p.exe", "G/@MOD/m.zip"):
         make(tmp_path, rel)
@@ -77,13 +78,15 @@ def test_old_and_plural_spellings_work_but_are_reported(tmp_path):
     assert naming["F/@Patches"] == "rename it to @Patch" and naming["F/@MODs"] == "rename it to @MOD"
     assert findings(chk, "unknown-folder") == {}
 
-    # The old spellings still scan as what they mean, so nothing turns into "the game itself".
-    roles = {v["label"].split(":")[0]: v["role"] for item in scan_library(lib) for v in item["versions"]}
-    assert roles == {"Patches": "patch", "MODs": "extra", "Installers": "installer", "Requirements": "requirement",
-                     "Updates": "update", "P2P": "main", "Patch": "patch", "MOD": "extra"}
+    # The old spellings are still read as what they mean, so nothing turns into "the game itself".
+    roles = {r["folder"]: decided[:2] for item in scan_library(lib) for r in item["releases"]
+             for decided in [decide({**item, "releases": [r]})[r["label"]]]}
+    assert roles == {"Patches": ("extra", "patch"), "MODs": ("extra", None), "Installers": ("extra", "installer"),
+                     "Requirements": ("extra", "requirement"), "Updates": ("update", None), "P2P": ("main", None),
+                     "Patch": ("extra", "patch"), "MOD": ("extra", None)}
 
 
-def test_new_kinds_installer_and_requirement(tmp_path):
+def test_new_kinds_installer_and_requirement(tmp_path, decide):
     make(tmp_path, "Game/@Installer/setup.exe")
     make(tmp_path, "Game/@Requirement/vcredist.exe")
     make(tmp_path, "Game/@P2P/Game-GRP/g.exe")
@@ -91,9 +94,9 @@ def test_new_kinds_installer_and_requirement(tmp_path):
     chk = check_library(Library("Games", str(tmp_path)))
     assert chk.findings and {f.rule for f in chk.findings} == {"role-in-origin"}
     assert "@Requirement/" in findings(chk, "role-in-origin")["Other/@P2P/Requirements"]
-    versions = {v["label"]: v["role"] for item in scan_library(Library("Games", str(tmp_path)))
-                for v in item["versions"]}
-    assert versions["Installer: setup.exe"] == "installer" and versions["Requirement: vcredist.exe"] == "requirement"
+    game = next(i for i in scan_library(Library("Games", str(tmp_path))) if i["title"] == "Game")
+    got = decide(game)
+    assert got["setup.exe"][:2] == ("extra", "installer") and got["vcredist.exe"][:2] == ("extra", "requirement")
 
 
 def test_structure_problems(tmp_path):
@@ -117,7 +120,7 @@ def test_structure_problems(tmp_path):
 def test_bundled_gog_folder_is_not_searched(tmp_path):
     make(tmp_path, "G/@GOG/setup_g_1.0_(1).exe")
     make(tmp_path, "G/@GOG/setup_g_1.0_(1)-1.bin")
-    chk = check_library(Library("Games (GOG)", str(tmp_path), subcategory="GOG", bundle=["GOG"]))
+    chk = check_library(Library("Games (GOG)", str(tmp_path), origin="GOG", bundle=["GOG"]))
     assert chk.findings == []
 
 
@@ -155,20 +158,19 @@ def test_hints_alone_do_not_fail_the_check(tmp_path):
     assert run_check([Library("Games", str(tmp_path))]) is True
 
 
-def test_crack_and_doc_roles_and_configured_names(tmp_path):
+def test_crack_and_doc_roles_and_configured_names(tmp_path, decide):
     make(tmp_path, "Game/@P2P/Game-GRP/g.exe")
     make(tmp_path, "Game/@Crack/c.exe")
     make(tmp_path, "Game/@Dox/readme.txt")
     make(tmp_path, "Game/@Zzz/z.bin")
-    plain = scan_library(Library("Games", str(tmp_path)))
-    roles = {v["label"]: v["role"] for v in plain[0]["versions"]}
-    assert roles["Crack: c.exe"] == "crack" and roles["Dox: readme.txt"] == "doc"
-    # A name nobody has classified stays main until the config says otherwise.
-    assert roles["Zzz: z.bin"] == "main"
+    (game,) = scan_library(Library("Games", str(tmp_path)))
+    roles = decide(game)
+    assert roles["c.exe"][:2] == ("extra", "crack") and roles["readme.txt"][:2] == ("extra", "doc")
+    # A name nobody has classified is the game itself until the config says otherwise.
+    assert roles["z.bin"] == ("main", None, "Zzz")
 
     kinds = merge_kinds({"Zzz": "doc"})
-    configured = scan_library(Library("Games", str(tmp_path), kinds=kinds))
-    assert {v["label"]: v["role"] for v in configured[0]["versions"]}["Zzz: z.bin"] == "doc"
+    assert decide(game, Rules(kinds=kinds))["z.bin"] == ("extra", "doc", None)
     assert findings(check_library(Library("Games", str(tmp_path), kinds=kinds)), "unknown-folder") == {}
 
 

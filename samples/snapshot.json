@@ -4,13 +4,17 @@
     {
       "key": "gog:qomp",
       "category": "games",
-      "subcategory": "GOG",
       "title": "qomp",
-      "versions": [
+      "releases": [
         {
           "label": "GOG installer 1.0",
-          "kind": "files",
-          "location": {"type": "server_path", "path": "/srv/Storage1/Games (GOG)/qomp/@GOG"},
+          "delivery": "files",
+          "role": "main",
+          "origin": "GOG",
+          "location": {
+            "type": "server_path",
+            "path": "/srv/Storage1/Games (GOG)/qomp/@GOG"
+          },
           "size_bytes": 52428800,
           "file_count": 1
         }
@@ -19,31 +23,59 @@
     {
       "key": "gog:zwei_the_arges_adventure",
       "category": "games",
-      "subcategory": "GOG",
       "title": "Zwei- The Arges Adventure",
-      "external_ids": {"gog": "1234567890"},
-      "fields": {"platform": "Windows"},
-      "versions": [
+      "external_ids": {
+        "gog": "1234567890"
+      },
+      "fields": {
+        "platform": "Windows"
+      },
+      "releases": [
         {
           "label": "GOG installer 1.0.10",
-          "kind": "files",
+          "delivery": "files",
+          "role": "main",
+          "origin": "GOG",
           "location": {
             "type": "server_path",
             "path": "/srv/Storage1/Games (GOG)/Zwei- The Arges Adventure/@GOG"
           },
           "size_bytes": 1234567890,
           "file_count": 2
+        },
+        {
+          "label": "Manual (English)",
+          "delivery": "files",
+          "role": "extra",
+          "tag": "doc",
+          "origin": "GOG",
+          "location": {
+            "type": "server_path",
+            "path": "/srv/Storage1/Games (GOG)/Zwei- The Arges Adventure/@GOG/manual.pdf"
+          },
+          "size_bytes": 2048000,
+          "file_count": 1
         }
       ]
     },
     {
       "key": "steam:220",
       "category": "games",
-      "subcategory": "Steam",
       "title": "Half-Life 2",
-      "external_ids": {"steam": "220"},
-      "links": ["https://store.steampowered.com/app/220"],
-      "versions": [{"label": "Steam", "kind": "store"}]
+      "external_ids": {
+        "steam": "220"
+      },
+      "links": [
+        "https://store.steampowered.com/app/220"
+      ],
+      "releases": [
+        {
+          "label": "Steam",
+          "delivery": "store",
+          "role": "main",
+          "origin": "Steam"
+        }
+      ]
     }
   ]
 }

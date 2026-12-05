@@ -26,7 +26,6 @@ CREATE TABLE IF NOT EXISTS items (
     source_id     INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
     key           TEXT NOT NULL,
     category      TEXT NOT NULL,
-    subcategory   TEXT,
     title         TEXT NOT NULL,
     description   TEXT,
     external_ids  TEXT NOT NULL DEFAULT '{}',
@@ -38,18 +37,28 @@ CREATE TABLE IF NOT EXISTS items (
     UNIQUE (source_id, key)
 );
 
-CREATE TABLE IF NOT EXISTS versions (
+CREATE TABLE IF NOT EXISTS releases (
     id         INTEGER PRIMARY KEY,
     item_id    INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
     label      TEXT NOT NULL,
-    kind       TEXT NOT NULL,
+    -- files (the server reads the path), store (owned on a store, no download), remote (the agent's PC serves it)
+    delivery   TEXT NOT NULL,
+    -- main (the game itself), dlc, update or extra: the section of the item's page
     role       TEXT NOT NULL,
+    -- what kind of extra (patch, crack, doc...); NULL for the other roles
+    tag        TEXT,
+    -- where the files came from (GOG, Scene, P2P); the item's badges
+    origin     TEXT,
+    -- the @ folder the release sits in, without the @ (as the agent saw it; the rules read it)
+    folder     TEXT,
+    -- who decided role and tag: "agent" (it said so) or "rule" (the server, from folder and name), and which rule
+    decided_by TEXT NOT NULL,
+    rule       TEXT,
     location   TEXT,
     size_bytes INTEGER,
     file_count INTEGER,
     created_at TEXT,
-    modified_at TEXT,
-    heading    TEXT
+    modified_at TEXT
 );
 
 -- The real game behind items with the same title (modules.titles.group_key), with what outside catalogs say
@@ -101,8 +110,10 @@ CREATE TABLE IF NOT EXISTS events (
     item_id    INTEGER REFERENCES items(id) ON DELETE SET NULL,
     category   TEXT NOT NULL,
     title      TEXT NOT NULL,
-    version    TEXT,
+    -- the new release's label, role and tag (new_release events)
+    release    TEXT,
     role       TEXT,
+    tag        TEXT,
     created_at TEXT NOT NULL,
     read       INTEGER NOT NULL DEFAULT 0,
     -- Whether a notification (ntfy) went out about it.
@@ -120,7 +131,7 @@ CREATE TABLE IF NOT EXISTS clients (
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
 CREATE INDEX IF NOT EXISTS idx_events_read ON events(read);
 CREATE INDEX IF NOT EXISTS idx_works_status ON works(status);
-CREATE INDEX IF NOT EXISTS idx_versions_item ON versions(item_id);
+CREATE INDEX IF NOT EXISTS idx_releases_item ON releases(item_id);
 """
 
 

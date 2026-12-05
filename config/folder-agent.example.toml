@@ -4,7 +4,8 @@
 # below with HOARD_AGENT_TOKEN from the environment or a .env file.
 #
 # Parts: 1 server, 2 what @ folder names mean, 3 what words in release names mean, 4 the libraries.
-# The built-in meanings stay in the code (updates improve them); 2 and 3 only add or change entries.
+# The built-in meanings stay in the code (updates improve them); 2 and 3 only add or change entries. The server
+# reads 2 and 3 too (it decides what each release is): restart it after changing them.
 # ./check-folders.sh --rules (or --show-rules) prints the full list and where each rule comes from.
 
 # ---- 1. Server ------------------------------------------------------------------------------------
@@ -19,6 +20,8 @@ source_id = 1
 # (software the game needs), Installer (an online installer). Plural and old spellings (Updates, MODs,
 # Patches...) still work, but `--check` asks you to rename them.
 # Add your own: the kind is origin, patch, update, dlc, crack, extra, doc, requirement or installer.
+# origin is the game itself; update and dlc are their own sections on a game page; the rest are Extras, with
+# the kind as their tag (extra: no tag).
 # A name that is nowhere stays "the game itself" until you add it; `--check` lists such names.
 # [folders]
 # Maps = "extra"
@@ -34,51 +37,52 @@ source_id = 1
 
 # ---- 4. Libraries ---------------------------------------------------------------------------------
 # Each library is a tab on the category pages. A library spread over several places (two disks, two shares) is
-# written as one block per place with the same name; the blocks may differ in their other settings (subcategory).
+# written as one block per place with the same name; the blocks may differ in their other settings (origin).
 # Each block is scanned and sent on its own, so a share that is down only freezes its own block. The server makes
 # a token per block on start (found by its path): after adding a block, run docker compose restart hoard.
-# <game>/@Origin/<entry>. The sub-category comes from the @ folder name (P2P, GitHub, ...).
-# @Patch becomes patch versions, @Update update versions, @Xtra extra versions and so on.
+# <game>/@Folder/<entry>: every entry is one release. The game itself sits in an @ folder named after where it
+# came from (P2P, GitHub, ...), which becomes its origin; @Update holds updates, @DLC DLC, @Xtra extras and so on.
 [[library]]
 name = "Games"
 path = "/srv/Storage1/Games"
 layout = "at-folders"
 
-# <game>/@GOG/<files>: the whole @GOG folder is one version (installer + .bin parts).
+# <game>/@GOG/<files>: the whole @GOG folder is one release (installer + .bin parts).
 [[library]]
 name = "Games (GOG)"
 path = "/srv/Storage1/Games (GOG)"
 layout = "at-folders"
-subcategory = "GOG"
+origin = "GOG"
 bundle = ["GOG"]
 
-# <game>/<release name and version>: every sub-folder is one version.
+# <game>/<release name and version>: every sub-folder is one release; the words in its name say what it is
+# (part 3). origin says where the releases came from (without it: the library's name).
 [[library]]
 name = "Games (Scene)"
 path = "/srv/Storage1/Games (Scene)"
 layout = "children"
-subcategory = "Scene"
+origin = "Scene"
 
-# Movies: <Title (Year) {tmdb-123}>/<files>. The whole movie folder is one version; the id in braces joins copies
+# Movies: <Title (Year) {tmdb-123}>/<files>. The whole movie folder is one release; the id in braces joins copies
 # in several libraries (and links to TMDB). A folder without an id whose sub-folders have ids is a collection.
-# Category "movies" comes from the layout; the sub-category is the Library on the Movies page. Leave these out if you have no such folders.
+# Category "movies" comes from the layout; origin is the Folder on the Movies page. Leave these out if you have no such folders.
 # [[library]]
 # name = "Movies"
 # path = "/srv/Media/Movies"
 # layout = "movies"
-# subcategory = "Sorted"
+# origin = "Sorted"
 
-# TV shows: <Show {tvdb-456}>/Season 01 (2020)/<episodes>. Every season (and Specials) is a version, other
+# TV shows: <Show {tvdb-456}>/Season 01 (2020)/<episodes>. Every season (and Specials) is a release, other
 # folders (Subs, Extras) are extras. Category "tv" comes from the layout.
 # [[library]]
 # name = "TV Shows"
 # path = "/srv/Media/TV Shows"
 # layout = "shows"
-# subcategory = "Sorted"
+# origin = "Sorted"
 #
-# A second place of the same library (one "TV Shows" tab; the subcategory tells them apart):
+# A second place of the same library (one "TV Shows" tab; the origin tells them apart):
 # [[library]]
 # name = "TV Shows"
 # path = "/srv/Media/TV Shows (Unsorted)"
 # layout = "shows"
-# subcategory = "Unsorted"
+# origin = "Unsorted"

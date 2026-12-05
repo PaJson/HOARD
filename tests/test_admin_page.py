@@ -54,7 +54,7 @@ def test_admin_page_shows_the_topic_but_never_the_token(env, monkeypatch):
     page = env["client"].get("/admin").text
     assert "hoard-abc" in page and "access token" in page and "public" in page
     assert "tk_verysecret" not in page
-    assert "Patch, Crack, Extra, Document, Requirement, Installer" in page
+    assert "Not sent</th><td>Extra " in page  # the default: every extra, whatever its tag
 
 
 def test_admin_page_shows_what_is_not_sent(env, monkeypatch):

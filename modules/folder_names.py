@@ -1,13 +1,17 @@
-"""What each @ folder name means, shared by the scanner and the folder check.
+"""What each @ folder name means, shared by the server (which sorts releases) and the folder agent's check.
 
-A kind says what a folder holds; the server stores it as the version's role (KIND_ROLE).
-Standard names are singular (@Update, @Crack, @MOD). Old spellings (ALIASES) still scan
+A kind says what a folder holds; the server turns it into the release's role and tag (KIND_ROLE).
+Standard names are singular (@Update, @Crack, @MOD). Old spellings (ALIASES) are still read
 correctly, but the folder check asks you to rename them. The config's [folders] table adds names.
 """
 
-# kind -> role stored on the version ("origin" is the game itself)
-KIND_ROLE = {"origin": "main", "patch": "patch", "update": "update", "dlc": "dlc", "crack": "crack",
-             "extra": "extra", "doc": "doc", "requirement": "requirement", "installer": "installer"}
+# kind -> (role, tag) of a release. The four roles are the sections of a game page (main is the game itself);
+# the tag says what kind of extra it is. Release words (release_words.py) use the same kinds.
+KIND_ROLE: dict[str, tuple[str, str | None]] = {
+    "origin": ("main", None), "update": ("update", None), "dlc": ("dlc", None), "extra": ("extra", None),
+    "patch": ("extra", "patch"), "crack": ("extra", "crack"), "doc": ("extra", "doc"),
+    "requirement": ("extra", "requirement"), "installer": ("extra", "installer"),
+}
 
 # The standard folder names. They are matched exactly (the share is case-sensitive).
 DEFAULT_KINDS = {

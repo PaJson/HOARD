@@ -2,9 +2,9 @@ import sys
 
 import pytest
 
-from agents.folder_agent.kinds import ALIASES, DEFAULT_KINDS
-from agents.folder_agent.releases import STRONG_WORDS, WEAK_WORDS
 from agents.folder_agent.rules import folder_rules, format_rules, word_rules
+from modules.folder_names import ALIASES, DEFAULT_KINDS
+from modules.release_words import STRONG_WORDS, WEAK_WORDS
 
 
 def by_name(rules):

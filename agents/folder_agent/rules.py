@@ -1,10 +1,11 @@
 """Show the rules the folder agent uses: the built-in @ names and release words with the config's changes on top.
 
-The defaults live in kinds.py and releases.py and the config only adds or changes entries, so an update that
-improves the defaults still reaches every install. This prints the merged result and where each rule comes from.
+The defaults live in modules/folder_names.py and modules/release_words.py and the config only adds or changes
+entries, so an update that improves the defaults still reaches every install. This prints the merged result and
+where each rule comes from (the server sorts releases with the same tables).
 """
-from .kinds import ALIASES, DEFAULT_KINDS, KIND_ROLE
-from .releases import PRIORITY, STRONG_WORDS, WEAK_WORDS
+from modules.folder_names import ALIASES, DEFAULT_KINDS, KIND_ROLE
+from modules.release_words import PRIORITY, STRONG_WORDS, WEAK_WORDS
 
 # (name, kind, where it comes from)
 Rule = tuple[str, str, str]
@@ -60,7 +61,7 @@ def format_rules(folders: dict[str, str], words: dict[str, str]) -> str:
         "Rules the folder agent uses: built-in defaults, changed or added by config/folder-agent.toml.",
         "",
         "@ folder names (layout at-folders). Exact names: case matters.",
-        "origin is the game itself; the other kinds become the version's role.",
+        "origin is the game itself; the server turns the other kinds into the release's role and tag.",
         *_table("@ NAME", folder_rules(folders)),
         "  Any other @ name: the game itself (origin); --check lists it.",
         "",

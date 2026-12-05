@@ -23,25 +23,25 @@ def test_names_ids_years_and_quality():
     assert media.quality("movie.mkv") == ""
 
 
-def test_a_movie_folder_is_one_item_with_its_id_and_one_version(tmp_path):
+def test_a_movie_folder_is_one_item_with_its_id_and_one_release(tmp_path):
     make(tmp_path, "Avatar (2009) {tmdb-19995}/Avatar (2009) [BluRay - 1080p - H264 - Eng] {edition-Extended}.mkv", 100)
     make(tmp_path, "Avatar (2009) {tmdb-19995}/Avatar (2009) [BluRay - 1080p - H264 - Eng].mkv", 90)
     make(tmp_path, "Avatar (2009) {tmdb-19995}/Avatar (2009) [BluRay - 1080p - H264 - Eng].eng.srt", 1)
     make(tmp_path, "Avatar (2009) {tmdb-19995}/Trailers/trailer.mkv", 5)
     (tmp_path / "Empty (2000) {tmdb-1}").mkdir()
-    lib = Library("Movies (Unsorted)", str(tmp_path), layout="movies", subcategory="Unsorted")
+    lib = Library("Movies (Unsorted)", str(tmp_path), layout="movies", origin="Unsorted")
 
     items = by_title(scan_library(lib))
 
     assert list(items) == ["Avatar (2009)"]
     movie = items["Avatar (2009)"]
-    assert movie["category"] == "movies" and movie["subcategory"] == "Unsorted"
+    assert movie["category"] == "movies"
     assert movie["key"] == "folder:Avatar (2009) {tmdb-19995}"
     assert movie["external_ids"] == {"tmdb": "19995"} and movie["fields"] == {"year": 2009}
-    (v,) = movie["versions"]
+    (v,) = movie["releases"]
     assert v["role"] == "main" and v["file_count"] == 4 and v["size_bytes"] == 196
     assert v["label"] == "BluRay 1080p H264 · Extended / BluRay 1080p H264"  # in file name order
-    assert v["heading"] == "Unsorted"
+    assert v["origin"] == "Unsorted"
 
 
 def test_a_collection_folder_holds_movies_of_its_own(tmp_path):
@@ -55,11 +55,11 @@ def test_a_collection_folder_holds_movies_of_its_own(tmp_path):
     arvet = items["Det sociala arvet (1993)"]
     assert arvet["fields"] == {"year": 1993, "collection": "Modstrilogin (2001)"}
     assert arvet["key"] == "folder:Modstrilogin (2001)/Det sociala arvet (1993) {tmdb-56504}"
-    assert arvet["versions"][0]["label"] == "576p"
+    assert arvet["releases"][0]["label"] == "576p"
     assert items["Paradise.Lost.2005.480p.DVD.AC3-Zio"]["external_ids"] == {}
 
 
-def test_a_show_has_a_version_per_season_and_extras(tmp_path):
+def test_a_show_has_a_release_per_season_and_extras(tmp_path):
     show = "ALF {tvdb-78020}"
     make(tmp_path, f"{show}/Season 01 (1986-1987)/ALF - s01e01 - A.L.F. [WEB - 1080p].mkv")
     make(tmp_path, f"{show}/Season 01 (1986-1987)/ALF - s01e02 - Strangers [WEB - 1080p].mkv")
@@ -75,7 +75,7 @@ def test_a_show_has_a_version_per_season_and_extras(tmp_path):
     assert (item["category"], item["title"], item["external_ids"]) == ("tv", "ALF", {"tvdb": "78020"})
     assert item["fields"] == {"year": 1986, "seasons": 2, "episodes": 3,
                               "season_episodes": {"1": 2, "2": 1, "0": 1}}
-    got = {v["label"]: (v["role"], v["file_count"]) for v in item["versions"]}
+    got = {v["label"]: (v["role"], v["file_count"]) for v in item["releases"]}
     assert got == {"Season 01 (1986-1987) · 2 episodes": ("main", 3), "Season 02 (1987-1988) · 1 episode": ("main", 1),
                    "Specials · 1 episode": ("main", 1), "Subs": ("extra", 1)}
 

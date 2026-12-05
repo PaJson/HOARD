@@ -4,10 +4,9 @@ A category is plain text on an item, so an agent can send any; only the ones lis
 """
 from dataclasses import dataclass
 
-# Role -> section heading on a games page, in page order.
-GAME_SECTIONS = (("main", "Game"), ("patch", "Patches"), ("update", "Updates"), ("dlc", "DLC"), ("crack", "Cracks"),
-                 ("requirement", "Requirements"), ("installer", "Online installers"), ("extra", "Extras"),
-                 ("doc", "Documents"))
+# Role -> section heading on a games page, in page order. Everything that is not the game, its DLC or an update is
+# an extra; its tag (patch, crack, doc...) says what kind.
+GAME_SECTIONS = (("main", "Game"), ("dlc", "DLC"), ("update", "Updates"), ("extra", "Extras"))
 
 
 @dataclass(frozen=True)
@@ -21,7 +20,7 @@ class Category:
     sections: tuple[tuple[str, str], ...]
     # Which outside catalog the server looks items up in: "igdb" by title (with a review), "tmdb" by the folder's id.
     lookup: str = ""
-    # What the list calls the sub-category: where the files came from (games) or which folder of the library.
+    # What the pages call a release's origin: where the files came from (games) or which folder of the library.
     origin_label: str = "Origin"
 
 

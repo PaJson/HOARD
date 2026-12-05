@@ -10,17 +10,24 @@ from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
 
-from . import admin_web, db, enrich, events, files, media_lookup, notify, review, web
+from . import admin_web, classify, db, enrich, events, files, media_lookup, notify, review, web
 from .auth import hash_token
 from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
 from .snapshot import apply_snapshot
 
+# The folder agent's config: its [folders] and [words] tables change the rules that sort releases (classify.py).
+DEFAULT_RULES_CONFIG = "config/folder-agent.toml"
 
-def create_app(db_path: str | None = None) -> FastAPI:
-    """Build the app: database, static files, web pages, file downloads and the agent API."""
+
+def create_app(db_path: str | None = None, rules: classify.Rules | None = None) -> FastAPI:
+    """Build the app: database, static files, web pages, file downloads and the agent API.
+
+    Without `rules` they come from HOARD_RULES_CONFIG (default config/folder-agent.toml; the defaults if missing).
+    """
     db_path = db_path or os.environ.get("HOARD_DB", db.DEFAULT_DB_PATH)
     db.init_db(db_path)
+    rules = rules or classify.load_rules(os.environ.get("HOARD_RULES_CONFIG", DEFAULT_RULES_CONFIG))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -36,6 +43,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     app = FastAPI(title=app_info.APP_NAME, version=app_info.__version__,
                   description=app_info.APP_TAGLINE, lifespan=lifespan)
     app.state.db_path = db_path
+    app.state.rules = rules
     # Covers live next to the database (data/covers in the container's /data volume).
     app.state.covers = Path(db_path).resolve().parent / "covers"
     app.state.worker = app.state.media_worker = app.state.sender = app.state.notify_test = None
@@ -71,7 +79,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def put_snapshot(snap: SnapshotIn, source_id: int = Depends(source_from_token),
                      conn: sqlite3.Connection = Depends(get_conn)) -> SnapshotResult:
         """Replace the calling source's items with the posted snapshot, then wake the lookup and the sender."""
-        result = apply_snapshot(conn, source_id, snap)
+        result = apply_snapshot(conn, source_id, snap, rules=app.state.rules)
         for thread in (app.state.worker, app.state.media_worker, app.state.sender):
             if thread is not None:
                 thread.poke()
