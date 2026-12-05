@@ -70,11 +70,41 @@ Folder convention for games, inside a game folder:
 Rules live on the server:
 
 - The folder agent reports what it sees (`@` names, sub-folder and release names); the server classifies, as part of enrichment.
-- Defaults stay in the code, the user's changes go in a database table, so improved defaults still arrive with new releases.
+- Defaults stay in the code, the user's changes go in a database table, so improved defaults still arrive with new releases. (Built so in steps 1-4; to be replaced by "Everything decided on the server" below, asked for 2026-12-05: a public app cannot assume one person's conventions.)
 - Who decides a release's role, strongest first: a manual override per release, then a store's own data (GOG's file list, a store's DLC list), then folder rules. Each release stores who decided and by which rule or source, so store data can replace a folder guess but never the user's choice.
 - An Admin Rules page lists each rule (default or yours) with its matches and examples, releases nothing matched, weak words to confirm, and conflicts; editing a rule reclassifies at once, without a rescan. The folder check (`check-folders.sh`) becomes a page too (`/admin/folders`, step 3).
 - Folder rules are built now; store data is added on top when the store agents come.
 - Needs a wipe (schema and snapshot format change).
+
+## Everything decided on the server (plan, written 2026-12-05, not built)
+
+Asked for by the user on 2026-12-05: HOARD is a public repo, and other people's folders will not look like mine. So the folder agent only walks the folders and reports what it finds, with no opinion of its own; layouts, libraries and rules live in the database and are managed on the Admin pages. Built in two steps, each deployed and approved on its own. Both need a wipe (fine before v1.0).
+
+Why it is a good idea: one place holds all the logic, so a changed layout or rule applies at once to the stored scan (no rescan, as rule edits already do); the agent becomes small and rarely changes, so others can write one in any language; the folder check is worked out entirely on the server; per-file lists also serve the later backup status. What it costs, and the answers: a scan sends far more data (optiplex 2026-12-05: about 68,000 files, 44,000 of them in `Games (Scene)`; about 10-15 MB of JSON per full scan) -> the tree only goes as deep as the deepest layout needs, folders below that are sent as totals (size, file count, newest date), the body is gzipped, deltas maybe later; installed games with 100,000 files per folder would otherwise be a problem. The server stores the tree (tens of MB in SQLite) and does more work per snapshot. `--check` and `--show-rules` in the agent go away: the Folder check and Rules pages replace them. Store agents are not affected: their structure comes from the store, so they keep sending items.
+
+### Step 5: rules in the database
+
+- One table of rules, one list, in order: the first match decides. Every rule can be edited, moved, switched off or deleted; nothing is fixed in code except the rule engine. The built-in `@` names, `@Xtra` names, release words and their priority (`modules/folder_names.py`, `modules/release_words.py`) become a starter template (a data file in the repo with a version number), not live rules.
+- A new database starts from the template (or empty, or from an imported file). Export and import a rule set as a file (TOML or JSON) to share it.
+- When a release brings a newer template, the Rules page lists the rules that are new or changed in it ("3 suggested rules: add / ignore"); nothing changes until the admin says so. "Reset to template" starts over.
+- Kinds become data too: what a rule gives is a role and, for an extra, a tag; the tag names shown on pages ("Trainer", "Artwork") come from a table the admin can extend.
+- Admin help: the preview before every change (already built), names nothing matched, frequent words in release names that no rule knows, conflicts (a name matched by several rules, and which won). Weak words become an ordinary rule property ("ask me to confirm").
+- The NoCD case (`NoCD_Patch` is a crack, `Patch_9_CRACKED` a patch) is then solved by the order of the list.
+
+### Step 6: libraries and layouts in the database
+
+- Libraries (name, places, category, origin) move from `config/folder-agent.toml` to the Admin page. The agent's config keeps only the server address and its token; it asks the server which folders to walk (`GET /api/v1/agents/me/places` or similar) and how deep.
+- The agent sends a tree per place: folders and files with size, dates and file counts, down to the depth the place's layout needs, totals below that. Nothing is classified by the agent, not even movies and shows (`{tmdb-N}` parsing moves to the server).
+- A layout is a pattern of levels, chosen from templates or written by the admin, and tried on the stored tree before it is saved (a preview of the games and releases it would make). Examples:
+  - `{game}/@{group}/{release}`: my game libraries (`@` marks a group folder; the marker itself is a setting).
+  - `{game}/{release}`: Scene, or `Game/1.0/`.
+  - `{game}/{file}`: files straight in a game folder (each file a release, or the whole folder one release).
+  - `{file}`: one installer per game, title and version read from the name by a pattern (GOG's `setup_<title>_<version>_(<build>).exe`), parts like `-1.bin` grouped with their installer.
+  - `{title} ({year}) {tmdb-N}` and `{show}/Season NN`: movies and shows.
+- What `bundle` does today (the whole `@GOG` folder is one release) becomes a layout or rule option.
+- Today (checked 2026-12-05): `Game/Version/` already scans (a folder without `@` is a release); files straight in a game folder and installers at the top of a library are only noted as loose files and not scanned.
+
+Open questions for the two steps: how deep a tree to send by default; whether the agent sends deltas; whether the server keeps the previous tree for events or only the interpreted items (today's events compare items, which can stay); the API shape for the tree (a second snapshot kind next to `items`).
 
 ## Data model
 
@@ -382,6 +412,7 @@ As of 2026-12-05, version 0.5.1. Stage 1 is done; from stage 2 the grouping of c
 
 **Next (in the order the user wants):**
 
+0. Plan "Everything decided on the server" above (written 2026-12-05): step 5 rules in the database, then step 6 libraries and layouts in the database. Read and approve the plan first; the order against the items below is the user's call.
 1. The user's own folder cleanup, driven by the Folder check page (`/admin/folders`) or `./check-folders.sh` on optiplex (report: `folder_report.txt` in the project folder): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
 2. The maintainer goes through the review list on optiplex (109 unsure matches).
 3. Stage 3 needs the store accounts now: ntfy is decided and works, the kinds sent are chosen with `HOARD_NTFY_SKIP`; the choice per source waits for the store agents. The store agents need the maintainer's logins.
