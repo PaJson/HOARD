@@ -15,11 +15,13 @@ from typing import Any
 from .check import run_check
 from .kinds import merge_kinds
 from .releases import merge_words
+from .rules import format_rules
 from .scanner import Library, ScanError, watched_snapshot
 
 USAGE = """
 python -m agents.folder_agent --config config/folder-agent.toml [--dry-run]
 python -m agents.folder_agent --config config/folder-agent.toml --check
+python -m agents.folder_agent --config config/folder-agent.toml --show-rules
 python -m agents.folder_agent --config /config/folder-agent.toml --credentials /data/folder-agent.json --every 360
 
 Blocks with the same name are one library (one tab), spread over several folders, disks or shares. Each block is
@@ -34,6 +36,8 @@ HOARD_SERVER_URL overrides server_url from the config.
 update or DLC folders inside @P2P, release names that read as something other than the game...); it needs no token and sends nothing. Exit code 1
 means problems were found. In Docker: docker compose run --rm --no-deps folder-agent python -m
 agents.folder_agent --config /config/folder-agent.toml --check
+--show-rules prints what each @ folder name and each word in a release name means: the built-in defaults with the
+config's [folders] and [words] on top, and where each rule comes from. It reads no folders and sends nothing.
 """
 
 
@@ -161,12 +165,17 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true", help="scan and print, do not send")
     ap.add_argument("--json", action="store_true", help="with --dry-run: print the raw JSON")
     ap.add_argument("--check", action="store_true", help="check the folder names, print a report, send nothing")
+    ap.add_argument("--show-rules", action="store_true",
+                    help="print what @ names and release words mean (defaults plus the config), send nothing")
     ap.add_argument("--credentials", help="JSON file with source_id and token")
     ap.add_argument("--every", type=float, metavar="MINUTES", help="repeat the scan until stopped")
     args = ap.parse_args()
 
     load_dotenv()
     cfg, libraries = load_config(args.config)
+    if args.show_rules:
+        print(format_rules(cfg.get("folders", {}), cfg.get("words", {})))
+        return
     if args.check:
         sys.exit(0 if run_check(libraries) else 1)
     if args.every is None:

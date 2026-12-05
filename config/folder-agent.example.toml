@@ -4,6 +4,8 @@
 # below with HOARD_AGENT_TOKEN from the environment or a .env file.
 #
 # Parts: 1 server, 2 what @ folder names mean, 3 what words in release names mean, 4 the libraries.
+# The built-in meanings stay in the code (updates improve them); 2 and 3 only add or change entries.
+# ./check-folders.sh --rules (or --show-rules) prints the full list and where each rule comes from.
 
 # ---- 1. Server ------------------------------------------------------------------------------------
 server_url = "http://127.0.0.1:8000"
