@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from hoard import db
 from hoard.admin import create_source
 from hoard.main import create_app
-from hoard.web import filesize, letter_of, plural
+from hoard.web import filesize, letter_of, plural, title_order
 
 
 def item(key, title, sub: str | None = "P2P", **kw):
@@ -75,6 +75,12 @@ def test_games_toolbar_uses_selects_and_keeps_the_choice(web):
     assert 'class="chrome"' in html and 'class="toolbar"' in html
     assert '<option value="GOG" selected>' in html and '<option value="added" selected>' in html
     assert 'name="has"' in html and 'class="seg"' in html
+    # The genre filter is there even with no catalog lookup (greyed out), and the counts sit on the tab row, so
+    # neither the toolbar's shape nor the counts' place changes from tab to tab.
+    assert '<select name="genre" disabled>' in html
+    start = html.index('class="tabs"')
+    tabs = html[start:html.index("</nav>", start)]
+    assert 'class="counts"' in tabs and 'class="counts"' not in html[html.index('class="toolbar"'):]
 
 
 def test_static_files_are_linked_with_a_content_hash(web):
@@ -218,7 +224,10 @@ def test_has_filter(web):
 
 def test_has_chips_only_list_roles_that_exist(web):
     html = web[0].get("/games?q=zeta").text
-    assert "Has" not in html.split('id="games"')[0]
+    # Nothing to pick: the filter stays in place, greyed out, so the toolbar keeps its shape.
+    assert '<select name="has" disabled>' in html and ">Extras<" not in html.split('id="games"')[0]
+    html = web[0].get("/games?q=zeta&has=extra").text
+    assert '<option value="extra" selected>' in html  # the chosen one stays listed
     html = web[0].get("/games").text
     assert ">Extras<" in html and ">Updates<" in html and ">Patches<" not in html
 
@@ -289,13 +298,23 @@ def test_alphabet_bar_jumps_to_the_first_game_of_each_letter(web):
     client = web[0]
     html = client.get("/games").text
     assert 'href="#letter-A"' in html and 'href="#letter-Z"' in html
+    # A to Z are always there, dimmed without games; Å, Ä and Ö only when a title starts with one.
     assert "<span><i>Q</i></span>" in html and 'href="#letter-Q"' not in html
+    assert ">Å</i>" not in html and ">Ö</i>" not in html
     assert html.count('id="letter-A"') == 1 and 'id="letter-Z"' in html
     assert html.index('id="letter-A"') < html.index("Alpha Quest")
     # Same anchors in the list view; the bar is hidden in date order and without games.
     assert 'id="letter-A"' in client.get("/games?view=list").text
     assert 'class="alpha"' not in client.get("/games?sort=added").text
     assert 'class="alpha"' not in client.get("/games?q=nothing-like-this").text
+
+
+def test_title_order_follows_the_letter_bar():
+    titles = ["Zwei", "Öoo", "okami", "Über Alles", "Ängel", "Århus", "Ørnen", "Æblet", "Pong", "漢字", "8-Bit"]
+    # '#' first (digits and other scripts), A to Z with accents ignored (Ü is U), then Å, Ä (Æ) and Ö (Ø).
+    assert sorted(titles, key=title_order) == [
+        "8-Bit", "漢字", "okami", "Pong", "Über Alles", "Zwei", "Århus", "Ängel", "Æblet", "Öoo", "Ørnen"]
+    assert [letter_of(t) for t in ("Öoo", "ärm", "Ørnen", "Æblet", "Über")] == ["Ö", "Ä", "Ö", "Ä", "U"]
 
 
 def test_letter_groups():
@@ -330,10 +349,11 @@ def test_requirement_and_installer_roles_get_sections_and_tags(web):
 def test_games_page_is_a_fixed_header_over_a_scrolling_panel_with_the_letter_bar_inside(web):
     html = web[0].get("/games").text
     assert '<body class="browse">' in html
-    # Header and toolbar first, then one panel holding the scroller and, right after it, the letter bar.
+    # Header and toolbar first, then one panel holding the letter bar and the scroller. The bar comes first in the
+    # page (CSS shows it on the right), so a long list arriving in parts never gets narrower when the bar arrives.
     chrome, panel = html.index('class="chrome"'), html.index('class="panel"')
     scroller, alpha = html.index('class="scroller"'), html.index('class="alpha"')
-    assert chrome < panel < scroller < alpha
+    assert chrome < panel < alpha < scroller
     # Other pages keep the ordinary scrolling page, with the footer.
     start = web[0].get("/").text
     assert '<body class="">' in start and 'class="panel"' not in start and "<footer>" in start
@@ -360,7 +380,7 @@ def test_grid_and_list_are_the_same_markup_so_the_browser_can_switch_without_ask
     assert 'class="games grid" id="games"' in grid and 'class="games list" id="games"' in listing
     # Same games, same cells; only the class on #games differs.
     strip = lambda html: html.replace("games grid", "games").replace("games list", "games")
-    games = lambda html: html[html.index('id="games"'):html.index('class="alpha"')]
+    games = lambda html: html[html.index('id="games"'):]
     assert games(strip(grid)).replace(" on", "") == games(strip(listing)).replace(" on", "")
     assert 'data-view="grid"' in grid and 'data-view="list"' in grid
     script = client.get("/static/app.js").text
@@ -390,3 +410,26 @@ def test_a_library_in_two_places_is_one_tab(tmp_path):
         assert "Alpha Quest" in one and "Beta Quest" in one
     finally:
         conn.close()
+
+
+def test_swedish_letters_join_the_bar_only_when_a_title_has_them(tmp_path):
+    path = str(tmp_path / "t.sqlite3")
+    client = TestClient(create_app(path))
+    conn = db.connect(path)
+    try:
+        sid, token = create_source(conn, "folder", "Local")
+        r = client.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {token}"},
+                       json={"generated_at": "2026-12-05T00:00:00Z",
+                             "items": [item("o", "\u00d6oo"), item("p", "Pong"), item("u", "\u00dcber Alles")]})
+        assert r.status_code == 200
+    finally:
+        conn.close()
+    html = client.get("/games?view=grid").text
+    bar = html[html.index('class="alpha"'):]
+    assert 'href="#letter-\u00d6"' in bar and ">\u00c5</i>" not in bar and ">\u00c4</i>" not in bar
+    # Ö comes after Z in the bar and in the list, and the game carries its anchor.
+    assert bar.index(">Z</i>") < bar.index(">\u00d6</i>")
+    assert html.index(">Pong<") < html.index('id="letter-\u00d6"')
+    # \u00dc is not a letter of its own: "\u00dcber Alles" is the first game under U, between Pong and \u00d6oo.
+    assert ">\u00dc</i>" not in bar
+    assert html.index(">Pong<") < html.index('id="letter-U"') < html.index("\u00dcber Alles") < html.index(">\u00d6oo")

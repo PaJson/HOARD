@@ -17,7 +17,6 @@ document.addEventListener("change", (event) => {
     return;
   }
   const key = "hoard-scroll:" + location.pathname + location.search;
-  const anchors = Array.from(scroller.querySelectorAll('[id^="letter-"]'));
 
   function top(element) {
     return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
@@ -29,15 +28,42 @@ document.addEventListener("change", (event) => {
     return head ? head.offsetHeight : 0;
   }
 
+  // The game a letter in the bar was clicked for, if any.
+  let chosen = null;
+
+  // The letter of each game: the id of the last letter anchor at or before it, in page order.
+  const games = Array.from(scroller.querySelectorAll("#games > a.game"));
+  const letterOf = [];
+  let last = null;
+  for (const game of games) {
+    last = game.id.startsWith("letter-") ? game.id : last;
+    letterOf.push(last);
+  }
+
+  // The current letter is that of the first game still in view. Asking "which anchor has reached the top" is not
+  // enough: in the grid one row can hold the end of one letter and the start of the next, both at the same height.
   function markCurrentLetter() {
-    if (!bar) {
+    if (!bar || !games.length) {
       return;
     }
-    let current = anchors.length ? anchors[0].id : null;
-    for (const anchor of anchors) {
-      if (top(anchor) - scroller.scrollTop <= covered() + 24) {
-        current = anchor.id;
+    const line = scroller.scrollTop + covered();
+    let low = 0;
+    let high = games.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (top(games[middle]) + games[middle].offsetHeight / 2 <= line) {
+        low = middle + 1;
+      } else {
+        high = middle;
       }
+    }
+    // The last rows can never reach the top: at the bottom of the list the last game's letter is the current one.
+    const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+    let current = atEnd ? letterOf[games.length - 1] : letterOf[low];
+    // A clicked letter stays marked while its row is the top one, even when that row starts with the letter before,
+    // and at the bottom while its game is in view (a letter near the end cannot scroll to the top).
+    if (chosen && (Math.abs(top(chosen) - top(games[low])) < 2 || (atEnd && top(chosen) >= line))) {
+      current = chosen.id;
     }
     for (const link of bar.querySelectorAll("a")) {
       link.classList.toggle("on", link.getAttribute("href") === "#" + current);
@@ -63,8 +89,11 @@ document.addEventListener("change", (event) => {
         return;
       }
       event.preventDefault();
+      chosen = target;
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
       scroller.scrollTo({ top: top(target) - covered() - 8, behavior: reduced ? "auto" : "smooth" });
+      // At the bottom of the list there may be nowhere to scroll, so no scroll event: mark the letter now.
+      markCurrentLetter();
     });
   }
 

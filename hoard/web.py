@@ -45,10 +45,33 @@ def badge_color(text: str | None, source_color: str | None = None) -> str:
     return f"hsl({zlib.crc32((text or '').encode()) % 360} 55% 38%)"
 
 
+# The letter bar: '#' for titles that start with anything else and A to Z are always there (dimmed when no title
+# starts with them); the Swedish letters Å, Ä and Ö follow Z only when some title starts with them.
+BASE_LETTERS = ["#", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+ALPHABET = [*BASE_LETTERS, *"ÅÄÖ"]
+
+# Letters of their own that do not come apart into a base letter and an accent, or that must not: Danish and
+# Norwegian Æ and Ø go with Ä and Ö, as Swedish sorting has it.
+OWN_LETTERS = {"Å": "Å", "Ä": "Ä", "Ö": "Ö", "Æ": "Ä", "Ø": "Ö"}
+
+
 def letter_of(title: str) -> str:
-    """Return the alphabet-bar group of a title: its first letter without accents, else '#'."""
-    first = unicodedata.normalize("NFD", title.strip()[:1])[:1].upper()
+    """Return the alphabet-bar group of a title: Å, Ä or Ö, else its first letter without accents (Ü is U), else '#'."""
+    first = title.strip()[:1].upper()
+    if first in OWN_LETTERS:
+        return OWN_LETTERS[first]
+    first = unicodedata.normalize("NFD", first)[:1]
     return first if "A" <= first <= "Z" else "#"
+
+
+def title_order(title: str) -> tuple[int, str]:
+    """Return a title's sort key: its letter-bar group first, then the title without case or accents.
+
+    Sorting by the group keeps the list in the bar's order (Å, Ä and Ö after Z, '#' first), so every title sits
+    under the letter the bar shows for it.
+    """
+    plain = "".join(c for c in unicodedata.normalize("NFKD", title) if not unicodedata.combining(c)).casefold()
+    return ALPHABET.index(letter_of(title)), plain
 
 
 @cache
@@ -133,7 +156,7 @@ SORTS = {"title": "Title", "origin": "Origin", "downloads": "Downloads", "size":
 DEFAULT_ORDER = {"title": "asc", "origin": "asc", "downloads": "desc", "size": "desc", "added": "desc",
                  "updated": "desc", "year": "desc"}
 SORT_KEYS = {
-    "title": lambda e: e["title"].casefold(),
+    "title": lambda e: title_order(e["title"]),
     "origin": lambda e: e["badges"][0].casefold() if e["badges"] else "",
     "downloads": lambda e: e["version_count"],
     "size": lambda e: e["total_size"] or 0,
@@ -145,7 +168,6 @@ SORT_KEYS = {
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
 VIEWS = ("grid", "list")
 VIEW_COOKIE = "hoard_layout"
-ALPHABET = ["#", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
 
 # Sections with more rows than this start collapsed on the item page.
 COLLAPSE_OVER = 6
@@ -262,8 +284,9 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
     present = {r[0] for r in conn.execute(
         "SELECT DISTINCT v.role FROM versions v JOIN items i ON i.id = v.item_id"
         f" WHERE {' AND '.join(where)}", params)}
+    # The chosen one stays listed even when a search leaves none of it, so the next change does not drop it.
     has_options = [(role, label) for role, (_tag, label) in EXTRA_ROLES.items()
-                   if role in present]
+                   if role in present or role == has]
 
     if sub:
         where.append(f"(i.subcategory = ? OR ? IN ({ORIGIN_SQL}))")
@@ -313,7 +336,8 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         entry["anchor"] = letter if letter not in seen_letters else None
         seen_letters.add(letter)
     # The bar only makes sense in title order, from A to Z.
-    letters = [(c, c in seen_letters) for c in ALPHABET] if sort == "title" and order == "asc" and entries else []
+    letters = ([(c, c in seen_letters) for c in ALPHABET if c in BASE_LETTERS or c in seen_letters]
+               if sort == "title" and order == "asc" and entries else [])
 
     def link(**changes: str | int | None) -> str:
         """URL of this page with some filters changed; empty ones are left out."""

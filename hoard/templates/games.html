@@ -20,6 +20,10 @@
     <a href="{{ link(library=t.label, sub=none) }}"
        class="{{ 'on' if library == t.label }}">{{ t.label }} <span>{{ t.n }}</span></a>
     {% endfor %}
+    {# On the tab row, so it never wraps onto a line of its own when the toolbar is full. #}
+    <div class="counts" title="A {{ cat.noun }} found in several libraries is listed once; folders counts every copy.">
+      {{ n_games|plural(cat.noun) }} &middot; {{ n_folders|plural('folder') }}
+    </div>
   </nav>
 
   <form class="toolbar" method="get" action="{{ cat.url }}">
@@ -31,23 +35,20 @@
         {% for s in subs %}<option value="{{ s }}" {{ 'selected' if sub == s }}>{{ s }}</option>{% endfor %}
       </select>
     </label>
-    {% if has_options %}
+    {# Every filter is always there (greyed out when there is nothing to pick), so the toolbar keeps its shape. #}
     <label>Has
-      <select name="has">
+      <select name="has" {{ 'disabled' if not has_options }}>
         <option value="">Anything</option>
         {% for role, label in has_options %}<option value="{{ role }}" {{ 'selected' if has == role }}>{{ label }}</option>{% endfor %}
       </select>
     </label>
-    {% endif %}
-    {% if genres or genre %}
     <label>Genre
-      <select name="genre">
+      <select name="genre" {{ 'disabled' if not genres and not genre }}>
         <option value="">Any</option>
         {% for g in genres %}<option value="{{ g }}" {{ 'selected' if genre == g }}>{{ g }}</option>{% endfor %}
         {% if genre and genre not in genres %}<option value="{{ genre }}" selected>{{ genre }}</option>{% endif %}
       </select>
     </label>
-    {% endif %}
     <label>Sort
       <select name="sort">
         {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ cat.origin_label if key == 'origin' else label }}</option>{% endfor %}
@@ -57,13 +58,19 @@
     <span class="seg" aria-label="View">
       {% for v in views %}<a href="{{ link(view=v) }}" data-view="{{ v }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
     </span>
-    <span class="counts" title="A {{ cat.noun }} found in several libraries is listed once; folders counts every copy.">
-      {{ n_games|plural(cat.noun) }} &middot; {{ n_folders|plural('folder') }}
-    </span>
   </form>
 </div></div>
 
 <div class="panel">
+{# Before the list in the page (CSS puts it on the right): a long list arrives in parts, and a bar that came
+   last would narrow the list under the reader's eyes. #}
+{% if letters %}
+<nav class="alpha" aria-label="Jump to letter">
+  {% for c, present in letters %}
+  {% if present %}<a href="#letter-{{ 'hash' if c == '#' else c }}"><i>{{ c }}</i></a>{% else %}<span><i>{{ c }}</i></span>{% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
 <div class="scroller">
 {% if items %}
 {# One set of elements for both layouts: the class on #games says which one is shown, and the browser switches it. #}
@@ -103,12 +110,5 @@
 <p class="empty">No {{ cat.noun }}s found.</p>
 {% endif %}
 </div>
-{% if letters %}
-<nav class="alpha" aria-label="Jump to letter">
-  {% for c, present in letters %}
-  {% if present %}<a href="#letter-{{ 'hash' if c == '#' else c }}"><i>{{ c }}</i></a>{% else %}<span><i>{{ c }}</i></span>{% endif %}
-  {% endfor %}
-</nav>
-{% endif %}
 </div>
 {% endblock %}
