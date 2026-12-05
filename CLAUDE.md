@@ -33,6 +33,49 @@ Agents push snapshots to the server's API. The server stores them, enriches them
 - Epic agent: script around `legendary`.
 - Outside catalogs: IGDB, Steam store, GitHub, MusicBrainz and Cover Art Archive, ROM sources.
 
+## Names, roles and rules (decided 2026-12-05, not built yet)
+
+Use these words in code, pages and docs. Until the rebuild the code still says `version`, `subcategory`, `heading` and version `kind`.
+
+| Word | Meaning |
+| --- | --- |
+| Category | Games, Movies, TV Shows |
+| Library | What a tab shows, a name (`Games (GOG)`); read from one or more sources |
+| Source | One place a library is read from: one `[[library]]` block, later one store account. Source kind `folder`, later `gog`, `steam`, `epic`. Local or remote is not a source kind but a release's delivery |
+| Layout | How a library's folders are arranged (`at-folders`, `children`, `movies`, `shows`) |
+| Item | One game folder (or store entry) in one source; internal |
+| Game (title) | The real game (`works`), what a game page shows; built from items |
+| Release | Today's `versions` row: one downloadable thing (a Scene release folder, the `@GOG` installer set, a `@P2P` folder, an update, a trainer) |
+| Role | Game, DLC, Update or Extra; decides the section of the game page, so at most four: Game · DLC · Updates · Extras |
+| Tag | Extras only: what kind of extra (patch, crack, trainer, manual, covers, ost, maps, requirement, installer...); a label on the row, Extras sorted by tag |
+| Origin | Where a release's files came from (GOG, Scene, P2P, Release, GitHub, GitLab, SCS); drawn as badges |
+| Delivery | Today's version `kind`: files, store, remote |
+| Catalog | IGDB, TMDB: outside catalogs, not sources. The Admin page shows them in one Catalogs section with the categories each serves |
+
+Roles:
+
+- DLC is its own role: Scene game folders mix DLC and updates, and GOG lists DLC separately.
+- Patch is an Extra (tag `patch`): usually a quick bug fix, sometimes a crack, now and then an update. A real update named Patch is fixed by a rule or an override.
+- Notifications default to skipping Extras (replaces today's list of six roles in `HOARD_NTFY_SKIP`).
+
+Folder convention for games, inside a game folder:
+
+- `@GOG`, `@P2P`, `@Release`, `@GitHub`, `@GitLab`, `@SCS`, `@SourceForge`: the game itself; the name is the origin.
+- `@Update` and `@DLC`: role Update and DLC.
+- `@Xtra/<Name>`: role Extra, the tag comes from `<Name>` (`@Xtra/Patches`, `@Xtra/Dox`).
+- A folder without `@`: a Scene release; role and tag from the words in its name.
+- Top-level `@Patch`, `@Crack`, `@Dox`, `@MOD`, `@Requirement`, `@Installer` become `@Xtra/<Name>`; they are still read and the check suggests the move.
+- One games layout then reads all three game libraries and the user's merged Windows folder alike (`at-folders` and `children` become one).
+
+Rules live on the server:
+
+- The folder agent reports what it sees (`@` names, sub-folder and release names); the server classifies, as part of enrichment.
+- Defaults stay in the code, the user's changes go in a database table, so improved defaults still arrive with new releases.
+- Who decides a release's role, strongest first: a manual override per release, then a store's own data (GOG's file list, a store's DLC list), then folder rules. Each release stores who decided and by which rule or source, so store data can replace a folder guess but never the user's choice.
+- An Admin Rules page lists each rule (default or yours) with its matches and examples, releases nothing matched, weak words to confirm, and conflicts; editing a rule reclassifies at once, without a rescan. The folder check (`check-folders.sh`) becomes a page too.
+- Folder rules are built now; store data is added on top when the store agents come.
+- Needs a wipe (schema and snapshot format change).
+
 ## Data model
 
 | Entity | Key fields | Purpose |
@@ -301,11 +344,12 @@ As of 2026-12-05, version 0.4.0. Stage 1 is done; from stage 2 the grouping of c
 
 **Next (in the order the user wants):**
 
-1. The user's own folder cleanup, driven by `./check-folders.sh` on optiplex (report: `/opt/docker/hoard/folder_report.txt`): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
-2. The maintainer goes through the review list on optiplex (109 unsure matches).
-3. Stage 3 needs the store accounts now: ntfy is decided and works, the kinds sent are chosen with `HOARD_NTFY_SKIP`; the choice per source waits for the store agents. The store agents need the maintainer's logins.
-4. Stage 2 continued: matching copies by store ids (with the store agents), title plus year for title groups that hold two different games, the "possible duplicate" confirmation, then the Admin page with the origins table.
-5. Maybe: filters, search and sort refreshing only the panel (htmx) instead of reloading the page; colours and a theme (the user will decide later).
+1. Build "Names, roles and rules" (above). Until then the folder cleanup waits, because its renames change (`@Patches` goes to `@Xtra/Patches`, not `@Patch`).
+2. The user's own folder cleanup, driven by `./check-folders.sh` on optiplex (report: `/opt/docker/hoard/folder_report.txt`): rename the 16 old or plural `@` names (`@Installers` to `@Installer`, `@Requirements`, `@Patches`, `@MODs`, `@Manuals`, `@Tutorials`), move the 57 role-named folders out of `@P2P` (`Crack`, `Dox`, `DLC`, `Updates`...), fix the 17 game folders in `Games` that have no `@` folder (about 11 are store clients named `Client (...)`; decide whether to ignore them or give them their own category later; a few are `Releases`/`Repos`/`Release` missing the `@`), and fix games spelled differently across libraries (the check reports them).
+3. The maintainer goes through the review list on optiplex (109 unsure matches).
+4. Stage 3 needs the store accounts now: ntfy is decided and works, the kinds sent are chosen with `HOARD_NTFY_SKIP`; the choice per source waits for the store agents. The store agents need the maintainer's logins.
+5. Stage 2 continued: matching copies by store ids (with the store agents), title plus year for title groups that hold two different games, the "possible duplicate" confirmation, then the Admin page with the origins table.
+6. Maybe: filters, search and sort refreshing only the panel (htmx) instead of reloading the page; colours and a theme (the user will decide later).
 
 Not verified with a real pointer or real navigation: the letter column's hover effect and the Back button / scroll restore (checked only in a headless browser and by reading the code).
 
