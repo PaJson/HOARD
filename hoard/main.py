@@ -10,7 +10,19 @@ from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
 
-from . import admin_web, classify, db, enrich, events, files, media_lookup, notify, review, web
+from . import (
+    admin_web,
+    classify,
+    db,
+    enrich,
+    events,
+    files,
+    media_lookup,
+    notify,
+    review,
+    rules_web,
+    web,
+)
 from .auth import hash_token
 from .deps import get_conn
 from .schemas import SnapshotIn, SnapshotResult
@@ -53,6 +65,7 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
     app.include_router(review.router)
     app.include_router(events.router)
     app.include_router(admin_web.router)
+    app.include_router(rules_web.router)
 
     @app.get("/api/v1/info")
     def get_info() -> dict[str, str]:
