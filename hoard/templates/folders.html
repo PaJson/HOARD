@@ -4,7 +4,7 @@
 <details class="check"{% if group.findings|length <= 10 %} open{% endif %}>
   <summary>{{ group.title }} <span class="sum">{{ group.findings|length }}</span></summary>
   <ul class="check-list">
-  {% for f in group.findings %}<li><span class="path">{{ f.path }}</span> <span class="meta">{{ f.message }}</span></li>{% endfor %}
+  {% for f in group.findings %}<li><span class="where">{{ f.path }}</span> <span class="meta">{{ f.message }}</span></li>{% endfor %}
   </ul>
 </details>
 {% endmacro %}
