@@ -138,10 +138,23 @@ def test_heartbeat(env):
     url = f"/api/v1/sources/{env['sid']}/heartbeat"
     assert env["client"].post(url).status_code == 401
     r = env["client"].post(url, headers={"Authorization": f"Bearer {env['token']}"})
-    assert r.status_code == 204
+    assert r.status_code == 200 and r.json() == {"rescan": False}
     row = env["conn"].execute("SELECT last_heartbeat_at FROM sources WHERE id=?",
                               (env["sid"],)).fetchone()
     assert row[0] is not None
+
+
+def test_the_heartbeat_hands_out_a_rescan_once_and_only_to_its_source(env):
+    with env["conn"]:
+        env["conn"].execute("INSERT INTO rescans VALUES (?, '2026-12-05T12:00:00Z')", (env["sid"],))
+
+    def beat(sid, token):
+        return env["client"].post(f"/api/v1/sources/{sid}/heartbeat",
+                                  headers={"Authorization": f"Bearer {token}"}).json()["rescan"]
+
+    assert beat(env["sid2"], env["token2"]) is False
+    assert beat(env["sid"], env["token"]) is True
+    assert beat(env["sid"], env["token"]) is False
 
 
 def test_an_agent_may_say_role_and_tag(env):

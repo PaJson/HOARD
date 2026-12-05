@@ -103,15 +103,20 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
                 thread.poke()
         return result
 
-    @app.post("/api/v1/sources/{source_id}/heartbeat", status_code=204)
+    @app.post("/api/v1/sources/{source_id}/heartbeat")
     def post_heartbeat(source_id: int = Depends(source_from_token),
-                       conn: sqlite3.Connection = Depends(get_conn)) -> None:
-        """Record that the agent is alive without changing any data."""
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict[str, bool]:
+        """Record that the agent is alive; answer whether the admin asked for a rescan of this source.
+
+        Answering yes takes the request, so the next heartbeat says no unless the admin asks again.
+        """
         with conn:
             conn.execute(
                 "UPDATE sources SET last_heartbeat_at = ? WHERE id = ?",
                 (db.utcnow_iso(), source_id),
             )
+            taken = conn.execute("DELETE FROM rescans WHERE source_id = ?", (source_id,)).rowcount > 0
+        return {"rescan": taken}
 
     return app
 

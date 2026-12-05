@@ -1,6 +1,7 @@
 """The Admin page (sources, clients, lookups, events, notifications) and signing in and out as admin.
 
-It only shows and tests; tokens are made on the command line (python -m hoard.admin), where they are shown once.
+It shows, tests and asks for rescans; tokens are made on the command line (python -m hoard.admin), where they are
+shown once.
 """
 import asyncio
 import hmac
@@ -12,7 +13,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import admin_auth, enrich, events, notify, tmdb
+from . import admin_auth, db, enrich, events, notify, tmdb
 from .admin_auth import ADMIN
 from .deps import get_conn
 from .igdb import credentials
@@ -35,20 +36,27 @@ templates.env.filters["utc"] = utc
 BEHIND = timedelta(hours=1)
 
 
-def libraries(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Describe every library with its places (one source each): where, item counts, last scan, whether it lags.
+# An agent asks about rescans every half minute (the folder agent's POLL_SECONDS); one silent this long is not asking.
+QUIET = timedelta(minutes=2)
+
+
+def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Describe every library with its places (one source each): where, counts, last scan, lag, a waiting rescan.
 
     A library is the sources with one name: a folder library spread over two disks is two places under one name.
     """
     rows = conn.execute(
         "SELECT s.*, SUM(i.id IS NOT NULL AND i.missing_since IS NULL) AS current,"
-        " SUM(i.missing_since IS NOT NULL) AS missing FROM sources s LEFT JOIN items i ON i.source_id = s.id"
+        " SUM(i.missing_since IS NOT NULL) AS missing,"
+        " (SELECT requested_at FROM rescans WHERE source_id = s.id) AS rescan"
+        " FROM sources s LEFT JOIN items i ON i.source_id = s.id"
         " GROUP BY s.id ORDER BY s.label COLLATE NOCASE, s.id").fetchall()
     newest: dict[str, str] = {}
     for r in rows:
         if r["last_snapshot_at"]:
             newest[r["kind"]] = max(newest.get(r["kind"], ""), r["last_snapshot_at"])
     found: dict[str, dict[str, Any]] = {}
+    now = datetime.now(UTC) if now is None else now
     for r in rows:
         lib = found.setdefault(r["label"], {"name": r["label"], "color": badge_color(r["label"], r["badge_color"]),
                                             "places": []})
@@ -56,7 +64,11 @@ def libraries(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         lib["places"].append({
             "id": r["id"], "kind": r["kind"], "where": r["root_path"] or r["kind"], "current": r["current"] or 0,
             "missing": r["missing"] or 0, "snapshot": last,
-            "behind": bool(last) and _when(newest[r["kind"]]) - _when(last) > BEHIND})
+            "behind": bool(last) and _when(newest[r["kind"]]) - _when(last) > BEHIND,
+            "rescan": r["rescan"], "heartbeat": r["last_heartbeat_at"],
+            # An agent that has not checked in lately will not see the request until it does (if it ever does).
+            "quiet": bool(r["rescan"]) and (not r["last_heartbeat_at"]
+                                            or now - _when(r["last_heartbeat_at"]) > QUIET)})
     return list(found.values())
 
 
@@ -116,6 +128,24 @@ def test_notify(request: Request) -> RedirectResponse:
             outcome = (False, str(e))
     request.app.state.notify_test = {"ok": outcome[0], "text": outcome[1],
                                      "time": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")}
+    return RedirectResponse("/admin", status_code=303)
+
+
+@router.post("/admin/rescan", include_in_schema=False, dependencies=ADMIN)
+async def rescan(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> RedirectResponse:
+    """Ask the agents to scan one place (form field source) or every place now, then go back to the Admin page.
+
+    The agent learns of it from its next heartbeat (the folder agent asks every half minute); asking twice is once.
+    """
+    from .review import form
+
+    wanted = (await form(request)).get("source", "")
+    ids = [row[0] for row in conn.execute("SELECT id FROM sources")]
+    if wanted != "all":
+        ids = [i for i in ids if str(i) == wanted]
+    with conn:
+        conn.executemany("INSERT OR IGNORE INTO rescans (source_id, requested_at) VALUES (?, ?)",
+                         [(i, db.utcnow_iso()) for i in ids])
     return RedirectResponse("/admin", status_code=303)
 
 

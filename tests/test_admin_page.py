@@ -102,3 +102,45 @@ def test_admin_page_groups_the_places_of_a_library_and_flags_one_behind(env):
     first, second = table.index("/srv/Storage1/GOG"), table.index("/srv/Storage2/GOG")
     assert first < second and "behind the others" in table[second:]
     assert "behind the others" not in table[first:second]
+
+
+def beat(env):
+    return env["client"].post(f"/api/v1/sources/{env['sid']}/heartbeat",
+                              headers={"Authorization": f"Bearer {env['token']}"}).json()["rescan"]
+
+
+def test_rescan_asks_the_agent_and_shows_until_it_is_taken(env):
+    other, _ = create_source(env["conn"], "folder", "Games (GOG)", root_path="/srv/Storage1/GOG")
+    beat(env)
+    r = env["client"].post("/admin/rescan", data={"source": str(env["sid"])}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin"
+    page = env["client"].get("/admin").text
+    assert page.count("waiting for the agent") == 1 and "is it running?" not in page
+    assert page.count('<button type="submit" disabled>Rescan</button>') == 1
+    # Asking twice is once, and the first time asked stays.
+    asked = env["conn"].execute("SELECT requested_at FROM rescans").fetchall()
+    env["client"].post("/admin/rescan", data={"source": str(env["sid"])})
+    assert env["conn"].execute("SELECT requested_at FROM rescans").fetchall() == asked
+    assert beat(env) is True
+    assert "waiting for the agent" not in env["client"].get("/admin").text
+    # Rescan all asks every place; a source id that does not exist asks nothing.
+    env["client"].post("/admin/rescan", data={"source": "all"})
+    env["client"].post("/admin/rescan", data={"source": "999"})
+    ids = {row[0] for row in env["conn"].execute("SELECT source_id FROM rescans")}
+    assert ids == {env["sid"], other}
+
+
+def test_rescan_warns_when_the_agent_has_not_checked_in(env):
+    from datetime import UTC, datetime, timedelta
+
+    from hoard.admin_web import libraries
+
+    env["client"].post("/admin/rescan", data={"source": str(env["sid"])})
+    assert "it has not checked in yet: is it running?" in env["client"].get("/admin").text
+    beat_at = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    with env["conn"]:
+        env["conn"].execute("UPDATE sources SET last_heartbeat_at = '2026-12-05T12:00:00Z'")
+        env["conn"].execute("UPDATE rescans SET requested_at = '2026-12-05T12:00:10Z'")
+    place = libraries(env["conn"], now=beat_at + timedelta(minutes=1))[0]["places"][0]
+    assert place["rescan"] and not place["quiet"]
+    assert libraries(env["conn"], now=beat_at + timedelta(minutes=3))[0]["places"][0]["quiet"]

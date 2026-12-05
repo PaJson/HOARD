@@ -27,7 +27,8 @@ sent on its own with its own token, from a credentials file (--credentials) hold
 {"source_id", "token"}}}, which the server writes on start for the blocks in this config. Without --credentials
 all blocks go to one source in one snapshot: source_id from the config and HOARD_AGENT_TOKEN (environment or .env).
 With --every N it keeps running and scans every N minutes; a failed round is logged and retried
-after at most 5 minutes. A share that stops answering fails the round once nothing new was read for
+after at most 5 minutes. Meanwhile it sends a heartbeat every 30 seconds, and scans a place at once when the
+answer says the Admin page asked for it (the Rescan buttons). A share that stops answering fails the round once nothing new was read for
 stall_seconds (config, default 120); while that read stays stuck, later rounds fail at once.
 HOARD_SERVER_URL overrides server_url from the config.
 --check only reads folder names and prints what does not follow the folder rules (wrong @ names,
@@ -178,14 +179,51 @@ def main() -> None:
     run_forever(cfg, libraries, args)
 
 
+# Between scans the agent asks the server this often whether the admin wants a place scanned now (the heartbeat).
+POLL_SECONDS = 30
+
+
 def run_forever(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace,
-                sleep: Callable[[float], None] = time.sleep) -> None:
-    """Scan every args.every minutes until stopped; a failed round is tried again after at most 5 minutes."""
+                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> None:
+    """Scan every args.every minutes until stopped; a failed round is tried again after at most 5 minutes.
+
+    While it waits it sends a heartbeat every POLL_SECONDS and scans at once each place the Admin page asked for.
+    """
     while True:
         ok = run_once(cfg, libraries, args)
         # After a failed round try again sooner (but not in a tight loop) than the normal interval.
-        sleep(60 * (args.every if ok else min(args.every, 5)))
+        due = clock() + 60 * (args.every if ok else min(args.every, 5))
+        while (left := due - clock()) > 0:
+            sleep(min(POLL_SECONDS, left))
+            for place in asked_places(cfg, libraries, args):
+                print(f"[{place or 'all'}] Rescan asked on the Admin page", flush=True)
+                if place is None:
+                    run_once(cfg, libraries, args)
+                else:
+                    run_place(cfg, [lib for lib in libraries if lib.path == place], args, place)
 
+
+def asked_places(cfg: dict[str, Any], libraries: list[Library], args: argparse.Namespace) -> list[str | None]:
+    """Send each source's heartbeat; return the places whose answer asks for a rescan (None: the one source).
+
+    Quiet on errors: the server may be restarting, and a line per place every half minute would flood the log.
+    """
+    if args.dry_run:
+        return []
+    import requests
+
+    base = (os.environ.get("HOARD_SERVER_URL") or cfg.get("server_url") or "").rstrip("/")
+    wanted: list[str | None] = []
+    for place in [lib.path for lib in libraries] if args.credentials else [None]:
+        try:
+            source_id, token = read_credentials(args.credentials, cfg, place)
+            r = requests.post(f"{base}/api/v1/sources/{source_id}/heartbeat",
+                              headers={"Authorization": f"Bearer {token}"}, timeout=10)
+            if r.ok and r.json().get("rescan") is True:
+                wanted.append(place)
+        except (OSError, RuntimeError, ValueError, KeyError, AttributeError, requests.RequestException):
+            continue
+    return wanted
 
 if __name__ == "__main__":
     main()
