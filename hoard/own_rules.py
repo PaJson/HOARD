@@ -184,6 +184,9 @@ def parse_change(form: dict[str, str], rules: Rules) -> Change:
     if action in ("add", "edit"):
         data: dict[str, Any] = {k: form.get(k, "") for k in ("scope", "match", "pattern", "role", "tag", "advice")}
         data["confirm"] = form.get("confirm", "") in ("1", "on", "true")
+        if data["role"] != "extra":
+            # Only an extra has a tag: a rule changed to Game or DLC drops the one it had, instead of being refused.
+            data["tag"] = ""
         data["entries"] = data["scope"] == "at" and form.get("entries", "") in ("1", "on", "true")
         # A new rule goes first in its list unless asked otherwise: usually it is an exception to the others.
         to = 0 if action == "edit" or form.get("place") == "last" else 1

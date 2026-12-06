@@ -12,7 +12,54 @@ function openTarget() {
   target.scrollIntoView();
 }
 window.addEventListener("hashchange", openTarget);
+
+// Folded sections (the Rules page) start closed and stay as they were left, per page, in localStorage; a section
+// marked data-keep (the template's suggestions) is always open. Runs before openTarget, so a link still opens its
+// section. A section is known by its heading's id, else its heading's text without the counts.
+(function () {
+  const folds = Array.from(document.querySelectorAll("details.fold:not([data-keep])"));
+  if (!folds.length) {
+    return;
+  }
+  const key = "hoard-folds:" + location.pathname;
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(key) || "{}");
+  } catch (e) {
+    saved = {};
+  }
+  function name(fold) {
+    const summary = fold.querySelector(":scope > summary");
+    const heading = summary.querySelector("[id]");
+    return heading ? heading.id : summary.textContent.replace(/\d+/g, "").trim();
+  }
+  for (const fold of folds) {
+    if (saved[name(fold)]) {
+      fold.open = true;
+    }
+    fold.addEventListener("toggle", () => {
+      saved[name(fold)] = fold.open;
+      localStorage.setItem(key, JSON.stringify(saved));
+    });
+  }
+  // Open all / Close all: every section on the page, sub-sections too.
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-folds]");
+    if (button) {
+      folds.forEach((fold) => { fold.open = button.dataset.folds === "open"; });
+    }
+  });
+})();
 document.addEventListener("DOMContentLoaded", openTarget);
+
+// Rule form: the tag is only for an extra, so it is switched off (and not sent) while another role is chosen.
+document.addEventListener("change", (event) => {
+  const role = event.target.closest("form.rule-add select[name=role]");
+  const tag = role && role.form.querySelector("[data-extra-only]");
+  if (tag) {
+    tag.disabled = role.value !== "extra";
+  }
+});
 
 // A filter or sort chosen in the games toolbar applies at once, without a button.
 document.addEventListener("change", (event) => {

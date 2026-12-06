@@ -1,37 +1,27 @@
-"""Turn game folders into snapshot items. Reads only; never changes a file.
+"""Walk one place's folders into a tree for the server. Reads only; never changes a file.
 
-It reports what it sees (the @ folder a release sits in, the release's name); the server decides what each release
-is. Any unreadable path raises ScanError, so the caller sends nothing and the server keeps the old catalog. A share
-that hangs is caught by watched_snapshot. The folder layouts and the link-file rule are described just below.
+It lists folders and files with sizes and dates down to the depth the server asks for, totals below it, and decides
+nothing (the server's layouts make games, movies and shows of it). An unreadable path raises ScanError, so nothing is
+sent; a share that hangs is caught by watched_tree. Symbolic links are skipped, as the zip download skips them.
 """
-# Layouts (set per place on the server's Admin page). Both game layouts are read the same way: every entry (file or folder) under
-# an @ folder is one release (names in `bundle` make the whole @ folder one release: GOG installers + .bin parts),
-# and so is every folder without @ (it takes the library's origin). The layout says which the check expects:
-#
-#   at-folders   <game>/@Folder/<entry>   the game in an @ folder named after its origin, @Update, @DLC, @Xtra/<Name>
-#   children     <game>/<release>         Scene release folders (an @Xtra next to them is fine too)
-#   movies       <Title (Year) {tmdb-N}>  the movie folder is one release (see media.py)
-#   shows        <Show {tvdb-N}>/<Season> every season folder is one release (see media.py)
-#
-# Loose .url, .htm and .html files are link files, never part of a game, so they are skipped
-# (their contents are not read). Inside a folder they are left alone: they belong to it.
+# Tree shape (one JSON object per entry, names as the disk spells them, times as UTC text to the second):
+#   listed folder   {"name", "created", "folders": [...], "files": [...]}
+#   folder below the depth   {"name", "created", "size", "count", "newest"}  (bytes, files and newest file time inside)
+#   file            {"name", "created", "size", "modified"}
+# The root is the place's folder itself (level 0); a folder at level `depth` is sent with totals.
 import ctypes
 import os
 import struct
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, NoReturn
-
-LOOSE_SUFFIXES = (".url", ".htm", ".html")
-# Files that are neither a game nor worth a remark.
-IGNORED_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
+from typing import Any
 
 
 class ScanError(Exception):
-    """A library could not be read: the scan is abandoned and nothing is sent."""
+    """A place could not be read: the scan is abandoned and nothing is sent."""
 
 
 class _Progress:
@@ -51,58 +41,13 @@ class _Progress:
 PROGRESS = _Progress()
 
 
-@dataclass
-class Library:
-    """One place of a library, as the server lists it: its folder, how the folder is laid out, its source."""
-    name: str
+@dataclass(frozen=True)
+class Place:
+    """One place to walk, as the server lists it: its source, folder and how deep to list (None: everything)."""
+    source_id: int
+    library: str
     path: str
-    # Empty: from the layout (movies for "movies", tv for "shows", else games).
-    category: str = ""
-    layout: str = "at-folders"
-    # Where the files came from (Scene) or which folder of a movie library (Unsorted). Releases of the game itself in
-    # an @ folder take the folder's name instead (@GOG, @P2P). Empty: the library's name.
-    origin: str | None = None
-    bundle: list[str] = field(default_factory=list)
-    # The source its snapshot replaces (0: not from the server, a test).
-    source_id: int = 0
-
-    def __post_init__(self) -> None:
-        """Take the category from the layout when the config does not name one."""
-        self.category = self.category or LAYOUT_CATEGORY.get(self.layout, "games")
-
-
-# The category a library holds when the server does not say.
-LAYOUT_CATEGORY = {"movies": "movies", "shows": "tv"}
-MEDIA_LAYOUTS = tuple(LAYOUT_CATEGORY)
-# Game folders are read alike; the layout says what the folder check expects in them (see the top of the file).
-GAME_LAYOUTS = ("at-folders", "children")
-
-
-def _raise(err: OSError) -> NoReturn:
-    """Turn an os.walk error into a ScanError (os.walk ignores errors unless told)."""
-    raise ScanError(f"Cannot read {err.filename}: {err.strerror}")
-
-
-def tree_stats(path: str) -> tuple[int, int, float | None]:
-    """(total bytes, file count, newest file mtime or None) of a file or a folder tree.
-    Symlinks are not followed."""
-    try:
-        PROGRESS.touch(path)
-        if os.path.isfile(path):
-            st = os.lstat(path)
-            return st.st_size, 1, st.st_mtime
-        size = count = 0
-        newest = None
-        for root, _dirs, files in os.walk(path, onerror=_raise):
-            for name in files:
-                PROGRESS.touch(os.path.join(root, name))
-                st = os.lstat(os.path.join(root, name))
-                size += st.st_size
-                count += 1
-                newest = st.st_mtime if newest is None else max(newest, st.st_mtime)
-        return size, count, newest
-    except OSError as e:
-        raise ScanError(f"Cannot read {path}: {e.strerror}") from e
+    depth: int | None = None
 
 
 def _iso(timestamp: float | None) -> str | None:
@@ -112,198 +57,146 @@ def _iso(timestamp: float | None) -> str | None:
     return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-# struct statx (linux/stat.h): the birth time is a (seconds: s64, nanoseconds: u32) pair at byte 80.
+# struct statx (linux/stat.h): stx_mask (u32) at 0, stx_size (u64) at 40; each time is (seconds: s64,
+# nanoseconds: u32): the birth time at 80, the modification time at 112.
+STATX_SIZE = 0x200
+STATX_MTIME = 0x40
+STATX_BASIC_STATS = 0x7FF
 STATX_BTIME = 0x800
+STATX_SIZE_OFFSET = 40
 STATX_BTIME_OFFSET = 80
+STATX_MTIME_OFFSET = 112
 AT_FDCWD = -100
 AT_SYMLINK_NOFOLLOW = 0x100
 
 
-def _statx_birthtime(path: str) -> float | None:
-    """Return the creation time through the Linux statx call, or None if it is not available.
+def _statx(path: str) -> tuple[int, float, float | None] | None:
+    """Return (size, modified, born) through the Linux statx call, or None where it is not available.
 
-    Python's os.lstat has no st_birthtime on Linux, but statx does report it for filesystems
-    that store one (ext4, btrfs, CIFS). None also covers old kernels, musl and other platforms.
+    Python's os.lstat has no st_birthtime on Linux, but statx reports it for filesystems that store one (ext4,
+    btrfs, CIFS); one call gives all three, which matters on a share where each call is a network round trip.
     """
     if not sys.platform.startswith("linux"):
         return None
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         buf = ctypes.create_string_buffer(256)
-        rc = libc.statx(AT_FDCWD, os.fsencode(path), AT_SYMLINK_NOFOLLOW, STATX_BTIME, buf)
+        rc = libc.statx(AT_FDCWD, os.fsencode(path), AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME, buf)
     except (OSError, AttributeError):
         return None
     if rc != 0:
         return None
     (mask,) = struct.unpack_from("<I", buf, 0)
-    if not mask & STATX_BTIME:
+    if mask & (STATX_SIZE | STATX_MTIME) != STATX_SIZE | STATX_MTIME:
         return None
-    seconds, nanoseconds = struct.unpack_from("<qI", buf, STATX_BTIME_OFFSET)
-    return seconds + nanoseconds / 1e9
+    (size,) = struct.unpack_from("<Q", buf, STATX_SIZE_OFFSET)
+    seconds, nanoseconds = struct.unpack_from("<qI", buf, STATX_MTIME_OFFSET)
+    born = None
+    if mask & STATX_BTIME:
+        b_seconds, b_nanoseconds = struct.unpack_from("<qI", buf, STATX_BTIME_OFFSET)
+        born = b_seconds + b_nanoseconds / 1e9
+    return size, seconds + nanoseconds / 1e9, born
 
 
-def _created(path: str) -> float | None:
-    """When the entry itself was created on its disk, or None if the filesystem does not say.
+def _stat(path: str) -> tuple[int, float, float | None]:
+    """Return (size, modified, born) of a file or folder without following links; born is None when unknown.
 
     Windows and macOS give st_birthtime; on Linux it comes from statx.
     """
     PROGRESS.touch(path)
+    found = _statx(path)
+    if found is not None:
+        return found
     try:
-        birth = getattr(os.lstat(path), "st_birthtime", None)
+        st = os.lstat(path)
     except OSError as e:
         raise ScanError(f"Cannot read {path}: {e.strerror}") from e
-    return birth if birth is not None else _statx_birthtime(path)
+    return st.st_size, st.st_mtime, getattr(st, "st_birthtime", None)
 
 
-def _listdir(path: str) -> list[os.DirEntry[str]]:
-    """Return the entries of a folder sorted by name, or raise ScanError."""
+def _entries(path: str) -> list[os.DirEntry[str]]:
+    """Return a folder's entries sorted by name (any case), symbolic links left out, or raise ScanError."""
     PROGRESS.touch(path)
     try:
         with os.scandir(path) as it:
-            return sorted(it, key=lambda e: e.name.lower())
+            found = [e for e in it if not e.is_symlink()]
     except OSError as e:
         raise ScanError(f"Cannot read {path}: {e.strerror}") from e
+    return sorted(found, key=lambda e: e.name.lower())
 
 
-def _loose_file(entry: os.DirEntry[str]) -> bool:
-    """True for a loose shortcut or web page: a link file, never a download."""
-    return entry.name.lower().endswith(LOOSE_SUFFIXES) and entry.is_file()
-
-
-def _release(label: str, path: str, origin: str | None = None, folder: str | None = None,
-             role: str | None = None) -> dict[str, Any]:
-    """Build one snapshot release for a file or folder, with size, count and dates.
-
-    `folder` is the @ folder it sits in (without the @). The role is left to the server unless given (media).
-    """
-    size, count, newest = tree_stats(path)
-    return {
-        "label": label,
-        "delivery": "files",
-        **({"role": role} if role else {}),
-        "origin": origin,
-        "folder": folder,
-        # is_dir tells the page whether a row can be expanded, without touching the disk.
-        "location": {"type": "server_path", "path": str(path), "is_dir": os.path.isdir(path)},
-        "size_bytes": size,
-        "file_count": count,
-        "created_at": _iso(_created(path)),
-        "modified_at": _iso(newest),
-    }
-
-
-def _stray(entry: os.DirEntry[str]) -> bool:
-    """Say whether a file is out of place where folders are expected (link files and desktop.ini are not)."""
-    return not entry.is_dir() and not _loose_file(entry) and entry.name.lower() not in IGNORED_FILES
-
-
-def _scan_game(lib: Library, game: os.DirEntry[str], notes: list[dict[str, str]]) -> list[dict[str, Any]]:
-    """Scan one game folder into releases: every entry of an @ folder, and every folder without @.
-
-    Both game layouts are read alike; the layout only tells the folder check which of the two to expect. A folder
-    without @ takes the library's origin (Scene in a Scene library) and the server reads the words in its name.
-    Empty folders (or with no files: no release) and stray files go to `notes`, for the Folder check page.
-    """
-    releases = []
-    entries = _listdir(game.path)
-    if not entries:
-        notes.append({"path": game.name, "kind": "empty"})
-    for entry in entries:
-        if _stray(entry):
-            notes.append({"path": f"{game.name}/{entry.name}", "kind": "loose-file"})
-        if not entry.is_dir():
+def _totals(path: str) -> tuple[int, int, float | None]:
+    """Return (bytes, files, newest modification time) of everything inside a folder."""
+    size = count = 0
+    newest = None
+    for entry in _entries(path):
+        if entry.is_dir(follow_symlinks=False):
+            s, c, n = _totals(entry.path)
+            size, count = size + s, count + c
+            if n is not None:
+                newest = n if newest is None else max(newest, n)
             continue
-        if entry.name.startswith("@"):
-            releases += _scan_at_folder(lib, entry, notes, game.name)
+        PROGRESS.touch(entry.path)
+        try:
+            st = entry.stat(follow_symlinks=False)
+        except OSError as e:
+            raise ScanError(f"Cannot read {entry.path}: {e.strerror}") from e
+        size += st.st_size
+        count += 1
+        newest = st.st_mtime if newest is None else max(newest, st.st_mtime)
+    return size, count, newest
+
+
+def _folder(path: str, name: str, level: int, depth: int | None) -> dict[str, Any]:
+    """Describe a folder: listed with its folders and files above the depth, else as totals."""
+    _size, _modified, born = _stat(path)
+    if depth is not None and level >= depth:
+        size, count, newest = _totals(path)
+        return {"name": name, "created": _iso(born), "size": size, "count": count, "newest": _iso(newest)}
+    folders, files = [], []
+    for entry in _entries(path):
+        if entry.is_dir(follow_symlinks=False):
+            folders.append(_folder(entry.path, entry.name, level + 1, depth))
         else:
-            release = _release(entry.name, entry.path, lib.origin or lib.name)
-            if release["file_count"]:
-                releases.append(release)
-            else:
-                notes.append({"path": f"{game.name}/{entry.name}", "kind": "empty"})
-    return releases
+            size, modified, created = _stat(entry.path)
+            files.append({"name": entry.name, "created": _iso(created), "size": size, "modified": _iso(modified)})
+    return {"name": name, "created": _iso(born), "folders": folders, "files": files}
 
 
-def _scan_at_folder(lib: Library, at: os.DirEntry[str], notes: list[dict[str, str]],
-                    game: str) -> list[dict[str, Any]]:
-    """Scan <game>/@Folder/<entry>: one release per entry, or the whole folder for a `bundle` name (@GOG).
-
-    The server reads the @ name (GOG is the game, Update an update) and, in @Xtra, the entry's name (Dox, Maps).
-    """
-    folder = at.name[1:]
-    children = _listdir(at.path)
-    if not children:
-        notes.append({"path": f"{game}/{at.name}", "kind": "empty"})
-    entries = [at] if folder in lib.bundle else children
-    releases = []
-    for entry in entries:
-        if entry is not at and _loose_file(entry):
-            continue
-        release = _release(entry.name if entry is not at else folder, entry.path, lib.origin, folder)
-        if release["file_count"]:
-            releases.append(release)
-        elif children:
-            # Holds no files (only empty folders): no release, but worth a note. An empty @ folder is noted above.
-            notes.append({"path": f"{game}/{at.name}" + ("" if entry is at else f"/{entry.name}"), "kind": "empty"})
-    return releases
-
-
-def scan_library(lib: Library, notes: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
-    """Scan one library into snapshot items; raise ScanError if it cannot be read.
-
-    Game libraries add what a person may want to tidy (empty folders, stray files) to `notes`, paths relative to
-    the library's folder.
-    """
-    notes = [] if notes is None else notes
-    PROGRESS.touch(lib.path)
-    if not os.path.isdir(lib.path):
-        raise ScanError(f"Library folder not found: {lib.path}")
-    if lib.layout in MEDIA_LAYOUTS:
-        # Imported here: media.py uses this module's helpers.
-        from . import media
-        return media.scan_movies(lib) if lib.layout == "movies" else media.scan_shows(lib)
-    if lib.layout not in GAME_LAYOUTS:
-        raise ScanError(f"Unknown layout '{lib.layout}' for library {lib.name}")
-
-    items = []
-    for game in _listdir(lib.path):
-        if not game.is_dir():
-            if _stray(game):
-                notes.append({"path": game.name, "kind": "loose-file"})
-            continue
-        releases = _scan_game(lib, game, notes)
-        if releases:
-            items.append({"key": f"folder:{game.name}", "category": lib.category, "title": game.name,
-                          "releases": releases})
-    return items
-
-
-def build_snapshot(lib: Library, now: datetime | None = None) -> dict[str, Any]:
-    """Scan one place into a snapshot dict for its source.
-
-    An item's key is its folder name, unique within one place (one source), so renaming a library changes nothing
-    but its tab.
-    """
-    notes: list[dict[str, str]] = []
-    items = scan_library(lib, notes)
+def build_tree(place: Place, now: datetime | None = None) -> dict[str, Any]:
+    """Walk one place into the body the server takes (PUT /api/v1/sources/{id}/tree); raise ScanError if unreadable."""
+    PROGRESS.touch(place.path)
+    if not os.path.isdir(place.path):
+        raise ScanError(f"Folder not found: {place.path}")
+    tree = _folder(place.path, os.path.basename(place.path.rstrip("/\\")), 0, place.depth)
     stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"generated_at": stamp, "items": items, "notes": notes}
+    return {"generated_at": stamp, "depth": place.depth, "tree": tree}
 
 
-# The threads of scans that hung, per place (its path), with the path each hung on. A read stuck in the kernel
+def count_tree(node: dict[str, Any]) -> tuple[int, int, int]:
+    """Return (folders, files, bytes) in a tree, counting what totals stand for."""
+    if "folders" not in node:
+        return (1, int(node["count"]), int(node["size"])) if "count" in node else (0, 1, int(node["size"]))
+    folders, files, size = 1, 0, 0
+    for child in node["folders"] + node["files"]:
+        d, f, s = count_tree(child)
+        folders, files, size = folders + d, files + f, size + s
+    return folders, files, size
+
+
+# The threads of walks that hung, per place (its path), with the path each hung on. A read stuck in the kernel
 # (a CIFS share with the "hard" option) cannot be cancelled, so the thread stays; while it does, later rounds of
 # that place are refused instead of piling up more stuck threads. Other places go on.
 _stuck: dict[str, tuple[threading.Thread, str]] = {}
 
 
-def watched_snapshot(lib: Library, stall_seconds: float) -> dict[str, Any]:
-    """Build the place's snapshot in a thread and raise ScanError if it reads nothing new for stall_seconds.
+def watched_tree(place: Place, stall_seconds: float) -> dict[str, Any]:
+    """Walk the place in a thread and raise ScanError if it reads nothing new for stall_seconds.
 
-    A big library is fine as long as it keeps moving; only a read that hangs (a share that stops answering)
-    trips it. The stuck thread is left behind (daemon) and the next call for the same place refuses to start until
-    it ends.
+    A big place is fine as long as it keeps moving; only a read that hangs (a share that stops answering) trips it.
+    The stuck thread is left behind (daemon) and the next call for the same place refuses to start until it ends.
     """
-    key = lib.path
+    key = place.path
     if key in _stuck:
         thread, path = _stuck[key]
         if thread.is_alive():
@@ -312,9 +205,9 @@ def watched_snapshot(lib: Library, stall_seconds: float) -> dict[str, Any]:
     result: dict[str, Any] = {}
 
     def work() -> None:
-        """Run the scan and keep its snapshot or its error for the caller."""
+        """Run the walk and keep its tree or its error for the caller."""
         try:
-            result["snapshot"] = build_snapshot(lib)
+            result["tree"] = build_tree(place)
         except BaseException as e:  # noqa: BLE001 - handed to the caller, which raises it again
             result["error"] = e
 
@@ -329,4 +222,4 @@ def watched_snapshot(lib: Library, stall_seconds: float) -> dict[str, Any]:
             raise ScanError(f"No answer for {idle:.0f} s while reading {PROGRESS.path}; the share may hang")
     if "error" in result:
         raise result["error"]
-    return result["snapshot"]
+    return result["tree"]

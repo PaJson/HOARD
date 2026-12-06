@@ -29,6 +29,8 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--bg); }
+/* A link to a place on the page (#rule-12) stops below the sticky top bar instead of under it. */
+html { scroll-padding-top: 72px; }
 .top { display: flex; align-items: center; gap: 24px; height: 56px; }
 .brand { font-weight: 700; letter-spacing: .08em; color: var(--text); font-size: 18px; }
 .top nav { display: flex; gap: 18px; }
@@ -94,11 +96,18 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 #pick-wait:not(.htmx-request) { display: none; }
 .pick button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
 .pick button.link:hover { text-decoration: underline; }
+.fold-all button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.fold-all button.link:hover { text-decoration: underline; }
+.fold-all { margin-left: 12px; }
+.adm.layout-patterns { width: auto; }
 .rule-acts { white-space: nowrap; text-align: right; }
 .rule-add { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 12px 0 4px; }
 .rule-add input, .rule-add select { font: inherit; padding: 3px 6px; }
 /* Ends a row of a wrapping form, so it breaks where it makes sense instead of where the width runs out. */
 .form-break { flex-basis: 100%; height: 0; }
+.preview-box { margin: 8px 0 12px; }
+.preview-box p { margin: 4px 0; }
+.preview-list { overflow-wrap: anywhere; }
 .adm.rules td.name, .check-list .where { overflow-wrap: anywhere; }
 h3 .sum, h4 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
 /* A section that folds away with a click on its heading (the Rules page). */
@@ -106,6 +115,9 @@ details.fold > summary { display: flex; align-items: baseline; gap: 6px; cursor:
 details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary::before { content: "\25B8"; color: var(--muted); }
 details.fold[open] > summary::before { content: "\25BE"; }
+/* A fold inside a fold (the scopes under The rules, their unknown names) is indented, with a line down its side, so
+   it reads as part of the section above. */
+details.fold details.fold { margin-left: 6px; padding-left: 16px; border-left: 2px solid var(--line); }
 details.check { margin: 10px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 details.check > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
 details.check > summary .sum { color: var(--muted); font-weight: 400; margin-left: 6px; }
@@ -215,6 +227,9 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 }
 .ptitle { margin-top: 6px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .pmeta { color: var(--muted); font-size: 12px; }
+/* Each piece ("2 downloads", "added 2026-03-20") stays whole: side by side when they fit, else one under the other. */
+.games.grid .pmeta { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.pmeta > span { white-space: nowrap; }
 .lbadges { display: flex; flex-wrap: wrap; gap: 4px; }
 .ltag { margin-left: 6px; }
 /* An extra's kind (Patch, Crack...) in front of its name on the item page. */

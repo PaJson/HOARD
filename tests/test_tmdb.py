@@ -3,8 +3,8 @@ from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import Library, build_snapshot
 
-from agents.folder_agent.scanner import Library, build_snapshot
 from hoard import db, enrich, media_lookup, tmdb
 from hoard.admin import create_source
 from hoard.main import create_app
@@ -133,7 +133,7 @@ def test_movies_and_shows_are_looked_up_by_their_ids_and_shown(tmp_path, monkeyp
 
 def check_lookup(web, conn, app, libs):
     for lib in libs:
-        sid, tok = create_source(conn, "folder", lib.name, root_path=lib.path)
+        sid, tok = create_source(conn, "folder", lib.library, root_path=lib.path)
         assert web.put(f"/api/v1/sources/{sid}/snapshot", headers={"Authorization": f"Bearer {tok}"},
                        json=build_snapshot(lib)).status_code == 200
     client = FakeDetails()

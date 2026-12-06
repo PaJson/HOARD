@@ -1,0 +1,527 @@
+"""Turn a place's folder tree, as the folder agent sent it, into snapshot items with the place's layout.
+
+The agent lists folders and files and decides nothing; this is where a game folder, a release, a movie or a show
+season is recognised (step 6b). A layout is a named record in the database (table `layouts`, edited on the Admin
+page, started from TEMPLATE): game layouts are path patterns (see _game), movies and shows are read by built-in code.
+"""
+import json
+import os
+import re
+import sqlite3
+from dataclasses import dataclass
+from typing import Any
+
+# A layout's kind and the category its libraries hold.
+KINDS = {"games": "games", "movies": "movies", "shows": "tv"}
+# How many folder levels below the place the agent lists for movies and shows (a game layout's depth is its longest
+# pattern's); the folders at that level come as totals. None: all of it (a season counts its videos however deep).
+FIXED_DEPTH: dict[str, int | None] = {"movies": 3, "shows": None}
+# Loose .url, .htm and .html files are link files, never part of a game: skipped (a folder's own are left alone).
+LOOSE_SUFFIXES = (".url", ".htm", ".html")
+# Files that are neither a game nor worth a remark.
+IGNORED_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
+NAME_MAX = 100
+MAX_PATTERNS = 8
+
+
+class TreeError(ValueError):
+    """The tree is not one this layout can read (too shallow, or not in the agent's shape)."""
+
+
+@dataclass(frozen=True)
+class Layout:
+    """A named way to lay out a library's folders: its kind, its patterns and whether each is expected there.
+
+    A pattern that is not expected is still read (nothing disappears), but the Folder check calls what it takes
+    misplaced. Movies and shows show their pattern as text only; their code is built in.
+    """
+    name: str
+    kind: str
+    patterns: tuple[tuple[str, bool], ...]
+    about: str = ""
+
+    @property
+    def category(self) -> str:
+        """Return the category its libraries hold."""
+        return KINDS[self.kind]
+
+    @property
+    def depth(self) -> int | None:
+        """Return how many folder levels the agent must list (None: all)."""
+        if self.kind != "games":
+            return FIXED_DEPTH[self.kind]
+        return max(len(text.split("/")) for text, _expected in self.patterns)
+
+    def game_patterns(self) -> list["Pattern"]:
+        """Return the parsed patterns, group patterns first (a marked folder is a group before it is a release)."""
+        found = [parse_pattern(text, expected) for text, expected in self.patterns]
+        return sorted(found, key=lambda p: p.marker is None)
+
+
+TEMPLATE = (
+    Layout("at-folders", "games", (("{game}/@{group}/{release}", True), ("{game}/{folder}", False)),
+           "the game in an @ folder named after its origin (@P2P, @GOG), @Update, @DLC, @Xtra/<Name>"),
+    Layout("children", "games", (("{game}/{folder}", True), ("{game}/@{group}/{release}", True)),
+           "Scene release folders, the words in a name say what it is; @ folders may sit next to them"),
+    Layout("movies", "movies", (("{title} ({year}) {tmdb-N}", True),), "the whole movie folder is one release"),
+    Layout("shows", "shows", (("{show}/Season NN", True),), "every season is a release, other folders are extras"),
+)
+
+
+def deep_enough(layout: Layout, depth: int | None) -> bool:
+    """Say whether a tree listed to `depth` holds what the layout reads."""
+    need = layout.depth
+    return depth is None or (need is not None and depth >= need)
+
+
+# --- Stored layouts -------------------------------------------------------------------------------------------------
+
+def _of_row(row: sqlite3.Row) -> Layout:
+    """Build a Layout from its table row."""
+    return Layout(row["name"], row["kind"], tuple((str(t), bool(e)) for t, e in json.loads(row["patterns"])),
+                  row["about"])
+
+
+def seed(conn: sqlite3.Connection) -> bool:
+    """Fill an empty layouts table from the template; return True when it did."""
+    if conn.execute("SELECT 1 FROM layouts LIMIT 1").fetchone():
+        return False
+    with conn:
+        for layout in TEMPLATE:
+            _insert(conn, layout)
+    return True
+
+
+def _insert(conn: sqlite3.Connection, layout: Layout) -> None:
+    """Store a new layout (inside the caller's transaction)."""
+    conn.execute("INSERT INTO layouts (name, kind, patterns, about) VALUES (?,?,?,?)",
+                 (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about))
+
+
+def load(conn: sqlite3.Connection) -> dict[str, Layout]:
+    """Return every layout by name: games first, then movies and shows, each by name."""
+    rows = conn.execute("SELECT * FROM layouts ORDER BY CASE kind WHEN 'games' THEN 0 WHEN 'movies' THEN 1 ELSE 2"
+                        " END, name COLLATE NOCASE").fetchall()
+    return {r["name"]: _of_row(r) for r in rows}
+
+
+def get(conn: sqlite3.Connection, name: str) -> Layout | None:
+    """Return one layout by name, or None."""
+    row = conn.execute("SELECT * FROM layouts WHERE name = ?", (name,)).fetchone()
+    return _of_row(row) if row else None
+
+
+def users(conn: sqlite3.Connection, name: str) -> list[int]:
+    """Return the ids of the folder places that use a layout."""
+    return [r[0] for r in conn.execute("SELECT id FROM sources WHERE kind = 'folder' AND layout = ? ORDER BY id",
+                                       (name,))]
+
+
+def save(conn: sqlite3.Connection, old: str | None, layout: Layout) -> None:
+    """Store a new layout (`old` None) or replace one; a new name is given to every place that used the old one."""
+    with conn:
+        if old is None:
+            _insert(conn, layout)
+            return
+        conn.execute("UPDATE layouts SET name = ?, kind = ?, patterns = ?, about = ? WHERE name = ?",
+                     (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about, old))
+        if layout.name != old:
+            conn.execute("UPDATE sources SET layout = ? WHERE kind = 'folder' AND layout = ?", (layout.name, old))
+
+
+def delete(conn: sqlite3.Connection, name: str) -> None:
+    """Delete a layout no place uses; raise ValueError when one does."""
+    if users(conn, name):
+        raise ValueError(f"The layout {name} is used by a place: give the place another layout first.")
+    with conn:
+        conn.execute("DELETE FROM layouts WHERE name = ?", (name,))
+
+
+def from_form(fields: dict[str, str], known: dict[str, Layout], old: Layout | None) -> tuple[Layout, list[str]]:
+    """Read a game layout from the Layouts page's form; return it with what is wrong with it.
+
+    The form has rows `pattern_N` and `expected_N` (on or missing); empty rows are left out. Editing a movies or
+    shows layout changes only its name and note.
+    """
+    name = " ".join(fields.get("name", "").split())
+    about = " ".join(fields.get("about", "").split())
+    errors = []
+    if not name:
+        errors.append("Give the layout a name.")
+    if len(name) > NAME_MAX or len(about) > 200:
+        errors.append(f"A name may be at most {NAME_MAX} characters, a note 200.")
+    if name in known and (old is None or old.name != name):
+        errors.append(f"There is already a layout called {name}.")
+    if old is not None and old.kind != "games":
+        return Layout(name, old.kind, old.patterns, about), errors
+    patterns = []
+    for n in range(MAX_PATTERNS):
+        text = "/".join(part.strip() for part in fields.get(f"pattern_{n}", "").split("/")).strip("/")
+        if not text:
+            continue
+        try:
+            parse_pattern(text)
+        except ValueError as e:
+            errors.append(str(e))
+        patterns.append((text, fields.get(f"expected_{n}") == "on"))
+    if not patterns:
+        errors.append("Give the layout at least one pattern.")
+    if len({t for t, _e in patterns}) != len(patterns):
+        errors.append("A pattern is written twice.")
+    return Layout(name, "games", tuple(patterns), about), errors
+
+
+# --- Reading the tree -----------------------------------------------------------------------------------------------
+
+def is_folder(node: dict[str, Any]) -> bool:
+    """Say whether a node is a folder (listed, or sent as totals)."""
+    return "folders" in node or "count" in node
+
+
+def entries(node: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return a listed folder's folders and files together, sorted by name in any case (as the agent read them)."""
+    return sorted(node.get("folders", []) + node.get("files", []), key=lambda n: str(n["name"]).lower())
+
+
+def totals(node: dict[str, Any]) -> tuple[int, int, str | None]:
+    """Return (bytes, files, newest modification time) of a file or of everything inside a folder."""
+    if not is_folder(node):
+        return int(node["size"]), 1, node.get("modified")
+    if "count" in node:
+        return int(node["size"]), int(node["count"]), node.get("newest")
+    size = count = 0
+    newest = None
+    for child in node["folders"] + node["files"]:
+        s, c, n = totals(child)
+        size, count = size + s, count + c
+        # The times are UTC text of one shape, so the latest sorts last.
+        if n is not None and (newest is None or n > newest):
+            newest = n
+    return size, count, newest
+
+
+def _release(label: str, node: dict[str, Any], path: str, origin: str | None = None, folder: str | None = None,
+             role: str | None = None) -> dict[str, Any]:
+    """Build one snapshot release for a file or folder of the tree, with size, count and dates.
+
+    `folder` is the @ folder it sits in (without the @). The role is left to the rules unless given (media).
+    """
+    size, count, newest = totals(node)
+    return {
+        "label": label,
+        "delivery": "files",
+        **({"role": role} if role else {}),
+        "origin": origin,
+        "folder": folder,
+        # is_dir tells the page whether a row can be expanded, without touching the disk.
+        "location": {"type": "server_path", "path": path, "is_dir": is_folder(node)},
+        "size_bytes": size,
+        "file_count": count,
+        "created_at": node.get("created"),
+        "modified_at": newest,
+    }
+
+
+def _loose_file(node: dict[str, Any]) -> bool:
+    """True for a loose shortcut or web page: a link file, never a download."""
+    return not is_folder(node) and str(node["name"]).lower().endswith(LOOSE_SUFFIXES)
+
+
+def _stray(node: dict[str, Any]) -> bool:
+    """Say whether a file is out of place where folders are expected (link files and desktop.ini are not)."""
+    return not is_folder(node) and not _loose_file(node) and str(node["name"]).lower() not in IGNORED_FILES
+
+
+# --- Games ----------------------------------------------------------------------------------------------------------
+# A game layout is a list of path patterns below the place: `{game}` a game folder, `@{group}` a folder whose name
+# starts with the marker before `{group}` (its entries are releases), `{release}` a folder or file that is one
+# release, `{file}` / `{folder}` only a file / a folder. The first pattern that takes an entry of a game folder decides.
+TAKES = {"{release}": "release", "{file}": "file", "{folder}": "folder"}
+
+
+@dataclass(frozen=True)
+class Pattern:
+    """One parsed game pattern: the group marker (None without a group level), what its last level takes, and
+    whether the Folder check expects what it takes."""
+    marker: str | None
+    takes: str
+    text: str = ""
+    expected: bool = True
+
+    def fits(self, node: dict[str, Any]) -> bool:
+        """Say whether a node is what the last level takes (a release is either a folder or a file)."""
+        return self.takes == "release" or (self.takes == "folder") == is_folder(node)
+
+
+def parse_pattern(text: str, expected: bool = True) -> Pattern:
+    """Read `{game}/@{group}/{release}`, `{game}/{folder}` and the like; raise ValueError for anything else."""
+    parts = text.strip().split("/")
+    if parts[0] != "{game}" or len(parts) not in (2, 3) or parts[-1] not in TAKES:
+        raise ValueError(f"Not a game pattern: {text!r}. It starts with {{game}}, may have a group level like "
+                         "@{group}, and ends with {release}, {file} or {folder}.")
+    marker = None
+    if len(parts) == 3:
+        if not parts[1].endswith("{group}") or len(parts[1]) == len("{group}") or "{" in parts[1][:-7]:
+            raise ValueError(f"The middle level must be a marker and {{group}}, like @{{group}}: {text!r}")
+        marker = parts[1][:-len("{group}")]
+    return Pattern(marker, TAKES[parts[-1]], text.strip(), expected)
+
+
+def pattern_of(group: str | None, is_dir: bool, patterns: list[Pattern]) -> Pattern | None:
+    """Return the pattern that took a stored release: `group` is its group folder's full name (None when it sits
+    straight in the game folder), `is_dir` whether it is a folder. The Folder check reads the pattern's mark."""
+    if group is not None:
+        return next((p for p in patterns if p.marker is not None and group.startswith(p.marker)), None)
+    return next((p for p in patterns if p.marker is None and (p.takes == "release" or (p.takes == "folder") == is_dir)),
+                None)
+
+
+def _game(place: Any, game: dict[str, Any], path: str, patterns: list[Pattern],
+          notes: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Read one game folder into releases with the layout's patterns: the first that takes an entry decides.
+
+    A release straight in the game folder takes the place's origin (Scene in a Scene library) and the rules read
+    the words in its name. Empty folders (or with no files: no release) and stray files go to `notes`, for the
+    Folder check page; a file no pattern takes is a stray file.
+    """
+    name = game["name"]
+    releases = []
+    children = entries(game)
+    if not children:
+        notes.append({"path": name, "kind": "empty"})
+    for entry in children:
+        if _loose_file(entry):
+            # A link file is never a release, whatever the patterns say.
+            continue
+        where = os.path.join(path, entry["name"])
+        pattern = next((p for p in patterns if (p.marker is not None and is_folder(entry)
+                                                 and entry["name"].startswith(p.marker))
+                        or (p.marker is None and p.fits(entry)
+                            and not any(q.marker and entry["name"].startswith(q.marker) for q in patterns))), None)
+        if pattern is None:
+            # No pattern takes it: a file is a stray (unless a link file or desktop.ini), a folder is skipped.
+            if _stray(entry):
+                notes.append({"path": f"{name}/{entry['name']}", "kind": "loose-file"})
+            continue
+        if pattern.marker is not None:
+            releases += _group(place, entry, where, pattern, notes, name)
+            continue
+        release = _release(entry["name"], entry, where, place.origin or place.library)
+        if release["file_count"]:
+            releases.append(release)
+        else:
+            notes.append({"path": f"{name}/{entry['name']}", "kind": "empty"})
+    return releases
+
+
+def _group(place: Any, group: dict[str, Any], path: str, pattern: Pattern, notes: list[dict[str, str]],
+           game: str) -> list[dict[str, Any]]:
+    """Read <game>/@Group/<entry>: one release per entry the pattern takes, or the whole folder for a `bundle` name.
+
+    The rules read the group's name (GOG is the game, Update an update) and, in an extras folder, the entry's name.
+    """
+    folder = group["name"][len(pattern.marker or ""):]
+    children = entries(group)
+    if not children:
+        notes.append({"path": f"{game}/{group['name']}", "kind": "empty"})
+    whole = folder in place.bundle
+    releases = []
+    for entry in [group] if whole else children:
+        if not whole and (_loose_file(entry) or not pattern.fits(entry)):
+            continue
+        where = path if whole else os.path.join(path, entry["name"])
+        release = _release(folder if whole else entry["name"], entry, where, place.origin or None, folder)
+        if release["file_count"]:
+            releases.append(release)
+        elif children:
+            # Holds no files (only empty folders): no release, but worth a note. An empty group is noted above.
+            notes.append({"path": f"{game}/{group['name']}" + ("" if whole else f"/{entry['name']}"),
+                          "kind": "empty"})
+    return releases
+
+
+def _games(place: Any, layout: Layout, tree: dict[str, Any], notes: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Read a game library: one item per game folder that holds a release; stray files at the top are noted."""
+    patterns = layout.game_patterns()
+    items = []
+    for game in entries(tree):
+        if not is_folder(game):
+            if _stray(game):
+                notes.append({"path": game["name"], "kind": "loose-file"})
+            continue
+        releases = _game(place, game, os.path.join(place.path, game["name"]), patterns, notes)
+        if releases:
+            items.append({"key": f"folder:{game['name']}", "category": layout.category, "title": game["name"],
+                          "releases": releases})
+    return items
+
+
+# --- Movies and shows -----------------------------------------------------------------------------------------------
+# Folders follow the media servers' naming: `Title (Year) {tmdb-123}` for a movie, `Show {tvdb-456}/Season 01 (2020)`
+# for a show. The id in braces becomes an external id, so copies in several libraries are one movie and the server
+# can look it up without guessing.
+
+VIDEO_SUFFIXES = (".mkv", ".mp4", ".avi", ".m4v", ".webm", ".ts", ".m2ts", ".wmv", ".mov", ".mpg", ".mpeg",
+                  ".iso", ".vob")
+# {tmdb-65}, {tvdb-78020}, {imdb-tt0083922}: the id a media server matches the folder by.
+ID_TAG = re.compile(r"\s*\{(tmdb|tvdb|imdb)-([^}]+)\}", re.IGNORECASE)
+EDITION_TAG = re.compile(r"\{edition-([^}]+)\}", re.IGNORECASE)
+YEAR = re.compile(r"\((\d{4})(?:-\d{4})?\)")
+# [BluRay - 1080p - H264 - Eng (AC3 5.1) - ...]: source, resolution and codec come first.
+QUALITY = re.compile(r"\[([^\]]+)\]")
+RESOLUTION = re.compile(r"(?<![a-z0-9])(\d{3,4}p)(?![a-z0-9])", re.IGNORECASE)
+SEASON = re.compile(r"^season\s*(\d+)", re.IGNORECASE)
+SPECIALS = "specials"
+
+
+def ids_of(name: str) -> tuple[str, dict[str, str]]:
+    """Split a folder name into its title (the braces removed) and its ids: ('8 Mile (2002)', {'tmdb': '65'})."""
+    ids = {m.group(1).lower(): m.group(2).strip() for m in ID_TAG.finditer(name)}
+    return " ".join(ID_TAG.sub("", name).split()), ids
+
+
+def year_of(title: str) -> int | None:
+    """Return the year in brackets in a title, the first one of a range: 'Season 03 (1988-1989)' -> 1988."""
+    m = YEAR.search(title)
+    return int(m.group(1)) if m else None
+
+
+def is_video(name: str) -> bool:
+    """True for a video file name."""
+    return name.lower().endswith(VIDEO_SUFFIXES)
+
+
+def quality(name: str) -> str:
+    """Return a short description of a video file: 'BluRay 1080p H264 · Extended', or its resolution, or ''."""
+    edition = EDITION_TAG.search(name)
+    m = QUALITY.search(name)
+    if m:
+        text = " ".join(p.strip() for p in m.group(1).split(" - ")[:3])
+    else:
+        res = RESOLUTION.search(name)
+        text = res.group(1) if res else ""
+    if edition:
+        text = f"{text} · {edition.group(1)}" if text else edition.group(1)
+    return text
+
+
+def _videos(node: dict[str, Any]) -> list[str]:
+    """Return the names of the video files directly in a folder, sorted."""
+    return [e["name"] for e in entries(node) if not is_folder(e) and is_video(e["name"])]
+
+
+def _movie(place: Any, folder: dict[str, Any], path: str, key: str, category: str,
+           collection: str | None = None) -> dict[str, Any] | None:
+    """Build the item of one movie folder: the whole folder is one release, labelled by its video files."""
+    title, ids = ids_of(folder["name"])
+    labels = list(dict.fromkeys(q for q in (quality(v) for v in _videos(folder)) if q))
+    release = _release(" / ".join(labels) or "Movie", folder, path, place.origin or place.library, role="main")
+    if not release["file_count"]:
+        return None
+    fields: dict[str, Any] = {"year": year_of(title)}
+    if collection:
+        fields["collection"] = collection
+    return {"key": key, "category": category, "title": title, "external_ids": ids, "fields": fields,
+            "releases": [release]}
+
+
+def _movies(place: Any, tree: dict[str, Any], category: str) -> list[dict[str, Any]]:
+    """Read `<movie>/...` folders; a folder without an id whose sub-folders have ids is a collection of movies."""
+    items = []
+    for entry in entries(tree):
+        if not is_folder(entry):
+            continue
+        key = f"folder:{entry['name']}"
+        path = os.path.join(place.path, entry["name"])
+        inner = [] if ids_of(entry["name"])[1] else [d for d in entries(entry)
+                                                     if is_folder(d) and ids_of(d["name"])[1]]
+        if inner:
+            # Modstrilogin (2001)/Det sociala arvet (1993) {tmdb-56504}/...: each one is a movie of its own.
+            found = [_movie(place, d, os.path.join(path, d["name"]), f"{key}/{d['name']}", category,
+                            collection=entry["name"])
+                     for d in inner]
+        else:
+            found = [_movie(place, entry, path, key, category)]
+        items.extend(i for i in found if i)
+    return items
+
+
+def _count_videos(node: dict[str, Any]) -> int:
+    """Count the video files anywhere inside a folder (the shows layout lists everything, so none are totals)."""
+    return sum(_count_videos(e) if is_folder(e) else int(is_video(e["name"])) for e in entries(node))
+
+
+def _show(place: Any, folder: dict[str, Any], path: str, category: str) -> dict[str, Any] | None:
+    """Build the item of one show: every season (and Specials) is a release, other folders are extras.
+
+    `fields.season_episodes` counts the episodes per season number ("0" is Specials); the server compares it with
+    the last scan to tell a new season from new episodes, so renaming a season folder is no news.
+    """
+    title, ids = ids_of(folder["name"])
+    releases, seasons, episodes, first_year = [], 0, 0, None
+    per_season: dict[str, int] = {}
+    origin = place.origin or place.library
+    for entry in entries(folder):
+        where = os.path.join(path, entry["name"])
+        if is_folder(entry):
+            season = SEASON.match(entry["name"])
+            if season or entry["name"].lower() == SPECIALS:
+                count = _count_videos(entry)
+                label = f"{entry['name']} · {count} episode{'' if count == 1 else 's'}"
+                release = _release(label, entry, where, origin, role="main")
+                number = str(int(season.group(1))) if season else "0"
+                per_season[number] = per_season.get(number, 0) + count
+                if season:
+                    seasons += 1
+                    episodes += count
+                    if int(season.group(1)) == 1 or first_year is None:
+                        first_year = year_of(entry["name"]) or first_year
+            else:
+                release = _release(entry["name"], entry, where, origin, role="extra")
+        elif is_video(entry["name"]):
+            release = _release(entry["name"], entry, where, origin, role="main")
+        else:
+            continue  # posters, .nfo files and the like next to the seasons
+        if release["file_count"]:
+            releases.append(release)
+    if not releases:
+        return None
+    return {"key": f"folder:{folder['name']}", "category": category, "title": title, "external_ids": ids,
+            "releases": releases,
+            "fields": {"year": year_of(title) or first_year, "seasons": seasons, "episodes": episodes,
+                       "season_episodes": per_season}}
+
+
+def _shows(place: Any, tree: dict[str, Any], category: str) -> list[dict[str, Any]]:
+    """Read `<show>/Season NN/...` folders into one item per show."""
+    found = [_show(place, e, os.path.join(place.path, e["name"]), category) for e in entries(tree) if is_folder(e)]
+    return [i for i in found if i]
+
+
+# --- The whole place ------------------------------------------------------------------------------------------------
+
+def read_tree(place: Any, layout: Layout | None, tree: dict[str, Any],
+              depth: int | None) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Turn a place's tree into (items, notes) with its layout; raise TreeError for a tree it cannot read.
+
+    `place` is a places.Place (library, path, origin, bundle). Paths in the releases are the place's folder joined
+    with the names, as the agent and the server see the same folders at the same paths.
+    """
+    if layout is None:
+        raise TreeError(f"Unknown layout {place.layout!r}")
+    if not deep_enough(layout, depth):
+        raise TreeError(f"The layout {layout.name} needs folders listed {layout.depth or 'all the way'} "
+                        f"down; this tree goes {depth} down")
+    notes: list[dict[str, str]] = []
+    try:
+        if "folders" not in tree:
+            raise TreeError("The tree's top is not a listed folder")
+        if layout.kind == "movies":
+            items = _movies(place, tree, layout.category)
+        elif layout.kind == "shows":
+            items = _shows(place, tree, layout.category)
+        else:
+            items = _games(place, layout, tree, notes)
+    except (KeyError, TypeError, AttributeError) as e:
+        raise TreeError(f"The tree is not in the agent's shape: {e!r}") from e
+    return items, notes

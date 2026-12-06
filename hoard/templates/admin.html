@@ -9,6 +9,15 @@ disks, shares, later store accounts); each place is a source, scanned on its own
 cannot be read. The folder agent asks for its places before every scan, so a change here needs no restart. The grey
 text says what reads a place (<em>folder</em>: the folder agent) and its source id.</p>
 {% if done %}<p class="ok">{{ done }}</p>{% endif %}
+{% if rename %}
+<form method="post" action="/admin/libraries/rename" class="adm-test warn-box">
+  <input type="hidden" name="old" value="{{ rename }}">
+  <label>Rename the library {{ rename }} to <input name="new" required maxlength="100" size="24" value="{{ rename }}" autofocus></label>
+  <button type="submit">Rename</button> <a href="/admin#libraries">Cancel</a>
+  {% for e in errors %}<span class="warn-text">{{ e }}</span>{% endfor %}
+  <span class="meta">Every place of it gets the new name; only the tab changes. The name of another library joins the two.</span>
+</form>
+{% endif %}
 {% if doomed %}
 <form method="post" action="/admin/places" class="adm-test warn-box">
   <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ doomed.id }}">
@@ -29,7 +38,8 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   {% for lib in libraries %}
   {% for p in lib.places %}
   <tr{% if not loop.first %} class="more"{% endif %}>
-    <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>{% endif %}</td>
+    <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>
+      <a class="rule-link" href="/admin?rename={{ lib.name|urlencode }}#libraries" title="Rename this library: every place of it at once">Rename</a>{% endif %}</td>
     <td>{{ p.where }} <span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
     <td>{% if p.layout %}{{ p.layout }}{% if p.origin %} <span class="meta">origin {{ p.origin }}</span>{% endif %}{% if p.bundle %} <span class="meta">whole: {% for b in p.bundle %}@{{ b }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}{% endif %}</td>
     <td class="num">{{ p.current }}</td>
@@ -48,7 +58,8 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
 </table>
 
 <h3 id="place">{% if form.id %}Change the place {{ form.path }}{% else %}Add a place{% endif %}</h3>
-{% if errors %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if preview %}{% include '_place_preview.html' %}{% endif %}
+{% if errors and not rename %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
 {% if agents %}
 <form method="post" action="/admin/places" class="rule-add">
   <input type="hidden" name="action" value="{{ 'edit' if form.id else 'add' }}">
@@ -59,18 +70,19 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   <button type="button" hx-get="/admin/pick" hx-include="#place-path" hx-target="#pick" hx-swap="outerHTML" hx-indicator="#pick-wait">Browse&hellip;</button>
   <span id="pick-wait" class="htmx-indicator meta">looking&hellip;</span>
   <span class="form-break"></span>
-  <label>layout <select name="layout">{% for key, (category, text) in layouts.items() %}<option value="{{ key }}" title="{{ text }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ category }})</option>{% endfor %}</select></label>
+  <label>layout <select name="layout">{% for key, lay in layouts.items() %}<option value="{{ key }}" title="{{ lay.about }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ lay.category }})</option>{% endfor %}</select></label>
   <label>origin <input name="origin" maxlength="100" size="8" placeholder="GOG" value="{{ form.origin }}"></label>
   <label title="@ folders whose files are one release (GOG's installer and its .bin parts)">read whole <input name="bundle" maxlength="200" size="8" placeholder="GOG" value="{{ form.bundle }}"></label>
-  <button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <a href="/admin#libraries">Cancel</a>{% endif %}
+  <button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <button type="submit" formaction="/admin/places/preview#place" title="What these settings would make of the place's last scan, before saving">Preview</button> <a href="/admin#libraries">Cancel</a>{% endif %}
 </form>
 <div id="pick"></div>
 <datalist id="library-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
 <p class="meta"><em>Library</em>: the tab's name; a second place with the same name joins that tab. <em>Folder</em>:
 the path as the folder agent sees it; <em>Browse</em> picks it from the folders the server sees (the same ones in
 Docker), and a new folder is checked when it is saved. A share that does not answer within a few seconds (a sleeping
-PC) is saved unchecked. <em>Layout</em>:
-{% for key, (category, text) in layouts.items() %}<code>{{ key }}</code> {{ text }}{{ '; ' if not loop.last else '.' }}{% endfor %}
+PC) is saved unchecked. <em>Layout</em>: how the library's folders are laid out, from the <a href="/admin/layouts">Layouts</a>
+page:
+{% for key, lay in layouts.items() %}<code>{{ key }}</code> {{ lay.about }}{{ '; ' if not loop.last else '.' }}{% endfor %}
 <em>Origin</em>: where the releases came from (Scene), shown as a badge; empty: the library's name. In game libraries
 the game itself in an @ folder takes the folder's name instead (@GOG, @P2P). <em>Read whole</em>: @ folder names,
 comma-separated, whose content is one release. A new folder, layout, origin or read-whole list makes the next scan a
@@ -84,7 +96,9 @@ baseline, so it reports no news.</p>
 <p><a href="/admin/rules">Rules</a> <span class="meta">what decides each release's section and tag, with what each
 rule matched</span><br>
 <a href="/admin/folders">Folder check</a> <span class="meta">game folders that do not follow the rules, from the last
-scans</span></p>
+scans</span><br>
+<a href="/admin/layouts">Layouts</a> <span class="meta">how a library's folders are laid out: name them, write their
+patterns, see what a change does before saving it</span></p>
 
 <h2>Clients <span class="sum">{{ clients|length }}</span></h2>
 <p class="meta">Programs that follow the updates (the events API). Make one with

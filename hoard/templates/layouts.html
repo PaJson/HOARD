@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Layouts &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block content %}
+<h1>Layouts</h1>
+<p class="meta">A layout says how a library's folders are laid out, so HOARD knows which folder is a game and which
+are its releases. Each place on the <a href="/admin">Admin page</a> picks one. A game layout is a list of patterns;
+the first pattern that takes a folder or file in a game folder decides. A pattern that is not expected is still read
+(nothing disappears), but the <a href="/admin/folders">Folder check</a> calls what it takes misplaced. A change is
+applied at once to the last scan of every place that uses the layout, without a rescan and without news; Preview
+shows what it would do first.</p>
+{% if done %}<p class="ok">{{ done }}</p>{% endif %}
+{% if errors %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if delete %}
+<div class="warn-box"><p>Delete the layout <strong>{{ delete }}</strong>? No place uses it.</p>
+  <form method="post" action="/admin/layouts/delete" class="rule-btn"><input type="hidden" name="name" value="{{ delete }}"><button type="submit">Delete</button></form>
+  <a href="/admin/layouts">Cancel</a></div>
+{% endif %}
+
+<table class="adm">
+  <thead><tr><th>Layout</th><th>Holds</th><th>Patterns</th><th>Used by</th><th></th></tr></thead>
+  <tbody>
+  {% for name, lay in layouts.items() %}
+  {% set used = users.get(name, []) %}
+  <tr>
+    <td><strong>{{ name }}</strong>{% if lay.about %}<br><span class="meta">{{ lay.about }}</span>{% endif %}</td>
+    <td>{{ lay.category }}</td>
+    <td>{% for text, expected in lay.patterns %}<code>{{ text }}</code>{% if lay.kind != 'games' %} <span class="meta">built in</span>{% elif not expected %} <span class="meta">read, not expected</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+    <td>{% for u in used %}{{ u.library }} <span class="meta">{{ u.path }}</span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="meta">no place</span>{% endfor %}</td>
+    <td class="rule-acts"><a class="rule-link" href="/admin/layouts?edit={{ name|urlencode }}#form">Edit</a>{% if lay.kind == 'games' %}<a class="rule-link" href="/admin/layouts?copy={{ name|urlencode }}#form">Copy</a>{% endif %}{% if not used %}<a class="rule-link" href="/admin/layouts?delete={{ name|urlencode }}">Delete</a>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2 id="form">{% if old %}Change the layout {{ old.name }}{% else %}Add a game layout{% endif %}</h2>
+{% if previews is not none %}
+{% if not previews %}<p class="meta">No place uses this layout yet, so there is nothing to preview.</p>{% endif %}
+{% for u in previews %}
+<h3>{{ u.library }} <span class="sum">{{ u.path }}</span></h3>
+{% with preview = u.preview %}{% include '_place_preview.html' %}{% endwith %}
+{% endfor %}
+{% endif %}
+<form method="post" action="/admin/layouts/apply" class="layout-form">
+  {% if old %}<input type="hidden" name="old" value="{{ old.name }}">{% endif %}
+  <p><label>name <input name="name" required maxlength="100" size="20" value="{{ form.name }}"></label>
+    <label>note <input name="about" maxlength="200" size="60" placeholder="what a folder in it looks like" value="{{ form.about }}"></label></p>
+  {% if old and old.kind != 'games' %}
+  <p class="meta">{% for text, expected in old.patterns %}<code>{{ text }}</code> {% endfor %}is read by built-in code
+    (ids in braces, quality labels, seasons and episodes): only the name and note can change.</p>
+  {% else %}
+  <table class="adm layout-patterns">
+    <thead><tr><th>Pattern</th><th>Expected</th></tr></thead>
+    <tbody>{% for n in rows %}<tr><td><input name="pattern_{{ n }}" maxlength="200" size="36" value="{{ form['pattern_' ~ n] }}"{% if n == 0 %} placeholder="{game}/@{group}/{release}"{% endif %}></td>
+      <td><input type="checkbox" name="expected_{{ n }}" aria-label="expected"{{ ' checked' if form['expected_' ~ n] == 'on' }}></td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  <p><button type="submit">{{ 'Save' if old else 'Add' }}</button>{% if old %} <button type="submit" formaction="/admin/layouts/preview#form" title="What these patterns would make of the last scan of each place that uses the layout, before saving">Preview</button>{% endif %}
+    <a href="/admin/layouts">Cancel</a></p>
+</form>
+<p class="meta">A pattern is the path below the place, one level per <code>/</code>:
+<code>{game}</code> a game folder (its name is the title), then either <code>{release}</code> (a folder or file that
+is one release, named by itself), <code>{folder}</code> (only a folder) or <code>{file}</code> (only a file), or a
+group level <code>@{group}</code> and one of those: a folder whose name starts with the marker before
+<code>{group}</code> (<code>@</code> here) holds releases, and the rest of its name (P2P, GOG, Update, Xtra) is what
+the <a href="/admin/rules">rules</a> read. Group patterns are tried before the others, so a marked folder is never
+taken as a release. A file no pattern takes is a loose file in the Folder check; a folder no pattern takes is left
+out. Examples: <code>{game}/@{group}/{release}</code> games whose releases sit in @ folders; <code>{game}/{folder}</code> Scene
+release folders or <code>Game/1.0/</code>; <code>{game}/{file}</code> installers straight in a game folder, each a
+release.</p>
+{% endblock %}

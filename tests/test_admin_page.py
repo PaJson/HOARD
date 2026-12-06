@@ -33,7 +33,7 @@ def test_admin_page_shows_sources_clients_and_counts(env):
     put(env, "a", "b")
     put(env, "a", "c")
     page = env["client"].get("/admin").text
-    assert ">Local</span></td>" in page and "Desktop" in page
+    assert ">Local</span>" in page and "Desktop" in page
     # Two current items, one missing; three events: c new, b missing (the first scan was the baseline).
     assert '<td class="num">2</td>' in page and '<td class="num">1</td>' in page
     assert "2 events" in page and "1 unread" in page and "1 item went missing" in page
@@ -333,3 +333,36 @@ def test_the_picker_is_for_the_admin_only(env, tmp_path, monkeypatch, visitor):
     srv(tmp_path, monkeypatch)
     r = env["client"].get("/admin/pick", follow_redirects=False)
     assert r.status_code in (303, 307) and "Storage1" not in r.text
+
+
+@pytest.mark.usefixtures("folders_exist")
+def test_a_library_is_renamed_with_all_its_places_at_once(env, tmp_path):
+    client, conn = places_env(env, tmp_path), env["conn"]
+    for disk in ("Storage1", "Storage2"):
+        change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="at-folders")
+    change(client, action="add", library="Movies", path="/srv/Media/Movies", layout="movies")
+    page = client.get("/admin").text
+    assert 'href="/admin?rename=Games%20%28GOG%29#libraries"' in page
+    assert 'Rename the library Games (GOG) to' in client.get("/admin", params={"rename": "Games (GOG)"}).text
+
+    r = client.post("/admin/libraries/rename", data={"old": "Games (GOG)", "new": " GOG  games "},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/admin?done=renamed#libraries"
+    labels = [row[0] for row in conn.execute("SELECT label FROM sources WHERE kind = 'folder' ORDER BY id")]
+    assert labels[-3:] == ["GOG games", "GOG games", "Movies"]
+    # Nothing is scanned again: a name only names the tab.
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 3  # the first scans of the new places
+
+    # The name of another library joins the two; an empty name is refused and changes nothing.
+    r = client.post("/admin/libraries/rename", data={"old": "Movies", "new": "GOG games"}, follow_redirects=False)
+    assert r.headers["location"] == "/admin?done=joined#libraries"
+    r = client.post("/admin/libraries/rename", data={"old": "GOG games", "new": "  "})
+    assert r.status_code == 400 and "Give the library a name." in r.text
+    r = client.post("/admin/libraries/rename", data={"old": "Nope", "new": "X"})
+    assert r.status_code == 400 and "There is no library" in r.text
+    assert {row[0] for row in conn.execute("SELECT label FROM sources WHERE kind = 'folder'")} == {"GOG games", "Local"}
+
+
+def test_renaming_a_library_is_for_the_admin_only(env, visitor):
+    r = env["client"].post("/admin/libraries/rename", data={"old": "Local", "new": "X"}, follow_redirects=False)
+    assert r.status_code == 403

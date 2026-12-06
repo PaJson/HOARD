@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import admin_auth, db, enrich, events, folder_pick, notify, places, tmdb
+from . import admin_auth, db, enrich, events, folder_pick, layouts, notify, places, tmdb, trees
 from .admin import delete_source
 from .admin_auth import ADMIN
 from .categories import CATEGORIES
@@ -123,6 +123,9 @@ DONE = {
     "rescan": "Saved. The agent scans the place again within half a minute; that scan reports no news, as the "
               "place now looks different to the comparison.",
     "deleted": "Place deleted with its items.",
+    "reread": "Saved and applied at once to the place's last scan; that reports no news.",
+    "renamed": "Library renamed: its tab has the new name; nothing was scanned again and nothing is news.",
+    "joined": "Library renamed to the name of another one: its places joined that library's tab.",
 }
 # Added to what the page says when the folder could not be looked at in time (saved anyway).
 UNCHECKED = ("added", "rescan")
@@ -142,8 +145,13 @@ def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, st
 
 
 def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, delete: int | None = None,
-           done: str = "", fields: dict[str, str] | None = None, errors: list[str] | None = None) -> HTMLResponse:
-    """Render the Admin page, with the place form filled in for an edit or after a refused change."""
+           done: str = "", fields: dict[str, str] | None = None, errors: list[str] | None = None,
+           rename: str = "", preview: dict[str, Any] | None = None) -> HTMLResponse:
+    """Render the Admin page, with the place form filled in for an edit or after a refused change.
+
+    `rename` names a library whose rename form is shown (with `errors` after a refused rename); `preview` is what
+    the place form's settings would make of the place's last scan (trees.preview).
+    """
     covers = request.app.state.covers
     doomed = conn.execute("SELECT s.id, s.label, s.root_path, COUNT(i.id) AS items FROM sources s"
                           " LEFT JOIN items i ON i.source_id = s.id WHERE s.id = ? GROUP BY s.id",
@@ -152,11 +160,13 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
         "libraries": libraries(conn),
         "names": sorted({r[0] for r in conn.execute("SELECT label FROM sources")}, key=str.casefold),
         "agents": places.folder_agents(conn),
-        "layouts": places.LAYOUTS,
+        "layouts": layouts.load(conn),
         "form": _place_form(conn, edit, fields),
         "errors": errors or [],
         "done": DONE.get(done.removesuffix("-slow"), "") + (SLOW_NOTE if done.endswith("-slow") else ""),
         "doomed": doomed,
+        "preview": preview,
+        "rename": rename if conn.execute("SELECT 1 FROM sources WHERE label = ?", (rename,)).fetchone() else "",
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
         "catalogs": catalogs(conn),
         "cached": conn.execute("SELECT COUNT(*) FROM api_cache").fetchone()[0],
@@ -170,10 +180,60 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
 
 
 @router.get("/admin", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
-def admin(request: Request, edit: int | None = None, delete: int | None = None, done: str = "",
+def admin(request: Request, edit: int | None = None, delete: int | None = None, done: str = "", rename: str = "",
           conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the Admin page (?edit=ID fills the place form, ?delete=ID asks before deleting a place)."""
-    return render(request, conn, edit, delete, done)
+    """Render the Admin page (?edit=ID fills the place form, ?delete=ID asks first, ?rename=NAME renames a library)."""
+    return render(request, conn, edit, delete, done, rename=rename)
+
+
+@router.post("/admin/places/preview", include_in_schema=False, dependencies=ADMIN)
+async def preview_place(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Show what the edited place's settings would make of its last scan, with the form still filled in; saves nothing.
+
+    A new folder cannot be previewed: the server only has the old folder's tree until the agent scans the new one.
+    """
+    from .review import form
+
+    fields = await form(request)
+    place, errors = places.from_form(fields, layouts.load(conn))
+    source_id = int(fields["id"]) if fields.get("id", "").isdigit() else None
+    before = places.read(conn, source_id) if source_id is not None else None
+    if before is None:
+        errors.append("Only a place that is already there can be previewed.")
+    if errors:
+        return render(request, conn, fields=fields, errors=errors)
+    assert before is not None and source_id is not None  # an error above otherwise
+    if before.path != place.path:
+        found = {"ok": False, "why": "The folder changes: the agent scans the new folder after you save, so there is "
+                                     "no scan of it to preview yet."}
+    else:
+        found = await asyncio.to_thread(trees.preview, conn, source_id, place, request.app.state.rules)
+    return render(request, conn, fields=fields, preview=found)
+
+
+@router.post("/admin/libraries/rename", include_in_schema=False, dependencies=ADMIN)
+async def rename_library(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Give a library (every source with its name) a new name: one change instead of one per place.
+
+    Items are keyed by folder name, so only the tab changes. A name another library has joins the two.
+    """
+    from .review import form
+
+    fields = await form(request)
+    old, new = fields.get("old", ""), " ".join(fields.get("new", "").split())
+    errors = []
+    if not conn.execute("SELECT 1 FROM sources WHERE label = ?", (old,)).fetchone():
+        errors.append(f"There is no library {old!r}.")
+    if not new:
+        errors.append("Give the library a name.")
+    elif len(new) > places.NAME_MAX:
+        errors.append(f"A name may be at most {places.NAME_MAX} characters.")
+    if errors:
+        return render(request, conn, errors=errors, rename=old)
+    joined = new != old and conn.execute("SELECT 1 FROM sources WHERE label = ?", (new,)).fetchone() is not None
+    with conn:
+        conn.execute("UPDATE sources SET label = ? WHERE label = ?", (new, old))
+    return RedirectResponse(f"/admin?done={'joined' if joined else 'renamed'}#libraries", status_code=303)
 
 
 @router.post("/admin/places", include_in_schema=False, dependencies=ADMIN)
@@ -191,7 +251,7 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
         if places.read(conn, source_id) is not None:
             delete_source(conn, source_id)
         return RedirectResponse("/admin?done=deleted#libraries", status_code=303)
-    place, errors = places.from_form(fields)
+    place, errors = places.from_form(fields, layouts.load(conn))
     agents = places.folder_agents(conn)
     agent = next((a["id"] for a in agents if str(a["id"]) == fields.get("agent")), agents[0]["id"] if agents else None)
     if action == "edit" and source_id is not None:
@@ -223,6 +283,11 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
     else:
         assert source_id is not None  # checked above
         done = "rescan" if places.update(conn, source_id, place) else "saved"
+        if done == "rescan" and trees.reread(conn, source_id, request.app.state.rules):
+            # The kept tree already shows the folder with the new settings: no need to walk it again.
+            with conn:
+                conn.execute("DELETE FROM rescans WHERE source_id = ?", (source_id,))
+            done = "reread"
     if slow and done in UNCHECKED:
         done += "-slow"
     return RedirectResponse(f"/admin?done={done}#libraries", status_code=303)

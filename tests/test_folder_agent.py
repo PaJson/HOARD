@@ -1,7 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
+from helpers import Library, build_snapshot, scan_library
 
-from agents.folder_agent.scanner import Library, ScanError, build_snapshot, scan_library
+from agents.folder_agent.scanner import ScanError
 from hoard import db
 from hoard.admin import create_source
 from hoard.main import create_app
@@ -213,9 +214,9 @@ class Served:
     def _call(self, verb):
         import requests
 
-        def call(url, headers=None, json=None, timeout=None):
+        def call(url, headers=None, json=None, data=None, timeout=None):
             self.calls.append((verb, url.removeprefix("http://hoard")))
-            kwargs = {"json": json} if json is not None else {}
+            kwargs = {"json": json} if json is not None else {"content": data} if data is not None else {}
             answer = getattr(self.client, verb)(url.removeprefix("http://hoard"), headers=headers, **kwargs)
             answer.ok = answer.is_success
 
@@ -267,7 +268,7 @@ def test_the_agent_scans_the_places_set_on_the_admin_page(tmp_path, server):
 
     assert run_once(server["agent"]) is True
     puts = [url for verb, url in server["served"].calls if verb == "put"]
-    assert puts == ["/api/v1/sources/1/snapshot", "/api/v1/sources/2/snapshot"]
+    assert puts == ["/api/v1/sources/1/tree", "/api/v1/sources/2/tree"]
     rows = conn.execute("SELECT s.label, i.title, r.label AS release, r.origin FROM releases r"
                         " JOIN items i ON i.id = r.item_id JOIN sources s ON s.id = i.source_id").fetchall()
     # @GOG is read whole (its name is the release); in disk2 a release folder is a release, a loose file a note.
@@ -314,35 +315,38 @@ def test_run_once_reports_a_failed_round_when_the_server_is_unreachable(monkeypa
     assert "Could not ask the server for the places: down" in capsys.readouterr().err
 
 
-def test_created_uses_statx_when_the_platform_has_no_birthtime(tmp_path, monkeypatch):
+def test_stat_uses_statx_where_it_answers_and_lstat_otherwise(tmp_path, monkeypatch):
     import os
 
     from agents.folder_agent import scanner
 
     folder = tmp_path / "Game"
     folder.mkdir()
-    # Fake an os.lstat result without st_birthtime, as on Linux.
+    monkeypatch.setattr(scanner, "_statx", lambda p: (5, 1700000000.0, 1700000000.5))
+    assert scanner._stat(str(folder)) == (5, 1700000000.0, 1700000000.5)
+
+    # Without statx (other platforms) os.lstat answers; an st_birthtime is used when the platform has one.
     real = os.lstat(folder)
+    monkeypatch.setattr(scanner, "_statx", lambda p: None)
     monkeypatch.setattr(scanner.os, "lstat", lambda p: os.stat_result(tuple(real)))
-    monkeypatch.setattr(scanner, "_statx_birthtime", lambda p: 1700000000.5)
-    assert scanner._created(str(folder)) == 1700000000.5
-
-    # Without any answer the date stays unknown.
-    monkeypatch.setattr(scanner, "_statx_birthtime", lambda p: None)
-    assert scanner._created(str(folder)) is None
+    assert scanner._stat(str(folder))[2] is None
 
 
-def test_statx_birthtime_is_none_or_plausible(tmp_path):
+def test_statx_is_none_or_plausible(tmp_path):
+    import os
     import sys
     import time
 
     from agents.folder_agent import scanner
 
-    (tmp_path / "f").write_text("x")
-    born = scanner._statx_birthtime(str(tmp_path / "f"))
+    (tmp_path / "f").write_text("xyz")
+    found = scanner._statx(str(tmp_path / "f"))
     if not sys.platform.startswith("linux"):
-        assert born is None
+        assert found is None
     else:
+        assert found is not None
+        size, modified, born = found
+        assert size == 3 and abs(modified - os.lstat(tmp_path / "f").st_mtime) < 0.01
         # Not every filesystem stores a birth time (tmpfs often does not).
         assert born is None or abs(time.time() - born) < 3600
 
@@ -369,22 +373,22 @@ def test_a_hanging_share_fails_the_scan_and_later_rounds_wait_for_it(tmp_path, m
     from agents.folder_agent import scanner
 
     make(tmp_path, "Slow/Game B/@P2P/setup.exe")
-    lib = Library("Slow", str(tmp_path / "Slow"))
+    place = scanner.Place(1, "Slow", str(tmp_path / "Slow"), 3)
     release = _hang_on(monkeypatch, "Slow")
     try:
         with pytest.raises(ScanError, match="No answer .* while reading .*Slow"):
-            scanner.watched_snapshot(lib, stall_seconds=0.3)
+            scanner.watched_tree(place, stall_seconds=0.3)
         # The stuck read cannot be cancelled: the next round refuses to start another one.
         with pytest.raises(ScanError, match="still stuck"):
-            scanner.watched_snapshot(lib, stall_seconds=0.3)
+            scanner.watched_tree(place, stall_seconds=0.3)
     finally:
         release.set()
-    stuck, path = scanner._stuck[lib.path]
+    stuck, path = scanner._stuck[place.path]
     assert "Slow" in path
     stuck.join(5)
     # Once the share answers again, scanning works as before.
-    snapshot = scanner.watched_snapshot(lib, stall_seconds=5)
-    assert [i["title"] for i in snapshot["items"]] == ["Game B"]
+    body = scanner.watched_tree(place, stall_seconds=5)
+    assert [f["name"] for f in body["tree"]["folders"]] == ["Game B"]
 
 
 def test_a_slow_but_moving_scan_is_not_a_hang(tmp_path, monkeypatch):
@@ -401,15 +405,15 @@ def test_a_slow_but_moving_scan_is_not_a_hang(tmp_path, monkeypatch):
 
     monkeypatch.setattr(scanner.os, "scandir", slow)
     # Each read takes a third of the limit, the whole scan much longer than it.
-    snapshot = scanner.watched_snapshot(Library("Games", str(tmp_path)), stall_seconds=0.3)
-    assert len(snapshot["items"]) == 6
+    body = scanner.watched_tree(scanner.Place(1, "Games", str(tmp_path), 3), stall_seconds=0.3)
+    assert len(body["tree"]["folders"]) == 6
 
 
 def test_scan_errors_come_through_the_watchdog(tmp_path):
     from agents.folder_agent import scanner
 
     with pytest.raises(ScanError, match="not found"):
-        scanner.watched_snapshot(Library("Gone", str(tmp_path / "gone")), stall_seconds=5)
+        scanner.watched_tree(scanner.Place(1, "Gone", str(tmp_path / "gone")), stall_seconds=5)
 
 
 class FakeClock:
@@ -511,11 +515,11 @@ def test_a_hanging_library_fails_only_its_own_source(tmp_path, server, monkeypat
     release = _hang_on(monkeypatch, "Slow")
     try:
         assert run_once(agent) is False
-        assert [url for verb, url in puts if verb == "put"] == ["/api/v1/sources/2/snapshot"]
+        assert [url for verb, url in puts if verb == "put"] == ["/api/v1/sources/2/tree"]
         assert "Slow] Scan failed, nothing sent: No answer" in capsys.readouterr().err
         # While Slow's read is stuck, its next round fails at once and Games still goes out.
         assert run_once(agent) is False
-        assert [url for verb, url in puts if verb == "put"] == ["/api/v1/sources/2/snapshot"] * 2
+        assert [url for verb, url in puts if verb == "put"] == ["/api/v1/sources/2/tree"] * 2
         assert "Slow] Scan failed, nothing sent: The previous scan is still stuck" in capsys.readouterr().err
     finally:
         release.set()
@@ -548,3 +552,132 @@ def test_the_scan_notes_folders_it_skips_for_holding_no_files(tmp_path):
     assert sorted(n["path"] for n in snapshot["notes"]) == [
         "Bundled/@GOG", "Game/@Xtra/Setup Video", "Game/Old release"]
     assert [i["title"] for i in snapshot["items"]] == ["Game"]
+
+
+def test_new_settings_are_previewed_on_the_last_scan_then_applied_without_a_rescan(tmp_path, server):
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "lib/Game A/@GOG/setup.exe", 100)
+    make(tmp_path, "lib/Game A/@GOG/setup-1.bin", 100)
+    make(tmp_path, "lib/Game B/@P2P/Game.B.v1/game.exe", 100)
+    client, conn = server["client"], server["conn"]
+    path = str(tmp_path / "lib")
+    add_place(client, library="Games", path=path, layout="at-folders")
+    assert run_once(server["agent"]) is True
+    assert conn.execute("SELECT COUNT(*) FROM trees").fetchone()[0] == 1
+    fields = {"action": "edit", "id": "1", "library": "Games", "path": path, "layout": "at-folders", "origin": ""}
+
+    # Reading @GOG whole: its two files become one release. The preview says so and saves nothing.
+    page = client.post("/admin/places/preview", data={**fields, "bundle": "GOG"}).text
+    assert "Games 2 &rarr; 2" in page and "releases 3 &rarr; 2" in page and "Releases that would change" in page
+    assert "setup-1.bin" in page and conn.execute("SELECT bundle FROM sources").fetchone()[0] == "[]"
+    # Unchanged settings change nothing; a layout that needs a deeper scan, or a new folder, cannot be previewed.
+    assert "Nothing would change." in client.post("/admin/places/preview", data=fields).text
+    assert "not list folders deep enough" in client.post("/admin/places/preview",
+                                                         data={**fields, "layout": "shows"}).text
+    other = tmp_path / "other"
+    other.mkdir()
+    assert "no scan of it to preview yet" in client.post("/admin/places/preview",
+                                                         data={**fields, "path": str(other)}).text
+
+    # Saving applies it to the kept tree at once: no rescan asked, no news.
+    conn.execute("DELETE FROM rescans")
+    conn.commit()
+    r = client.post("/admin/places", data={**fields, "bundle": "GOG"}, follow_redirects=False)
+    assert r.headers["location"] == "/admin?done=reread#libraries"
+    labels = sorted(row[0] for row in conn.execute("SELECT label FROM releases"))
+    assert labels == ["GOG", "Game.B.v1"]
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+    # A new folder drops the kept tree and asks the agent for a scan instead.
+    r = client.post("/admin/places", data={**fields, "bundle": "GOG", "path": str(other)}, follow_redirects=False)
+    assert r.headers["location"] == "/admin?done=rescan#libraries"
+    assert conn.execute("SELECT COUNT(*) FROM trees").fetchone()[0] == 0
+
+
+def test_the_tree_endpoint_refuses_what_it_cannot_read(tmp_path, server):
+    import gzip
+    import json
+
+    client = server["client"]
+    make(tmp_path, "lib/Game A/@P2P/setup.exe", 100)
+    add_place(client, library="Games", path=str(tmp_path / "lib"), layout="shows")
+    headers = {"Authorization": f"Bearer {server['agent'].token}"}
+    tree = {"name": "lib", "created": None, "folders": [], "files": []}
+
+    def put(body, gz=False):
+        data = json.dumps(body).encode()
+        extra = {"Content-Encoding": "gzip"} if gz else {}
+        return client.put("/api/v1/sources/1/tree", content=gzip.compress(data) if gz else data,
+                          headers={**headers, **extra})
+
+    # The shows layout needs everything listed; a tree cut at 3 levels is refused, as is an empty one.
+    assert "needs folders listed" in put({"generated_at": "2026-12-05T00:00:00Z", "depth": 3, "tree": tree}).text
+    assert put({"generated_at": "2026-12-05T00:00:00Z", "depth": None, "tree": tree}, gz=True).status_code == 422
+    assert put({"tree": tree}).status_code == 422
+    assert client.put("/api/v1/sources/1/tree", content=b"not gzip", headers={**headers, "Content-Encoding": "gzip"}
+                      ).status_code == 422
+
+
+def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tmp_path, server):
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "lib/Game A/@P2P/Game.A.v1/game.exe", 100)
+    make(tmp_path, "lib/Game A/setup.exe", 100)
+    client, conn = server["client"], server["conn"]
+    add_place(client, library="Games", path=str(tmp_path / "lib"), layout="at-folders")
+    assert run_once(server["agent"]) is True
+    page = client.get("/admin/layouts").text
+    assert "at-folders" in page and "children" in page and "{game}/{folder}" in page and "Games" in page
+
+    # A pattern for files straight in a game folder: the preview shows the installer becoming a release.
+    form = {"old": "at-folders", "name": "at-folders", "about": "",
+            "pattern_0": "{game}/@{group}/{release}", "expected_0": "on",
+            "pattern_1": "{game}/{folder}", "pattern_2": "{game}/{file}", "expected_2": "on"}
+    page = client.post("/admin/layouts/preview", data=form).text
+    assert "releases 1 &rarr; 2" in page and "setup.exe" in page
+    assert conn.execute("SELECT COUNT(*) FROM releases").fetchone()[0] == 1
+    # Saving under a new name renames it for the place and applies the patterns to the kept tree: no rescan, no news.
+    conn.execute("DELETE FROM rescans")
+    conn.commit()
+    r = client.post("/admin/layouts/apply", data={**form, "name": "mine"}, follow_redirects=False)
+    assert r.headers["location"] == "/admin/layouts?done=saved"
+    assert conn.execute("SELECT layout FROM sources").fetchone()[0] == "mine"
+    assert sorted(row[0] for row in conn.execute("SELECT label FROM releases")) == ["Game.A.v1", "setup.exe"]
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+    # The Folder check reads each pattern's mark: the installer is expected now, an @ folder no longer is.
+    page = client.get("/admin/folders").text
+    assert "Game A/setup.exe" not in page
+    client.post("/admin/layouts/apply", data={**form, "old": "mine", "name": "mine", "expected_0": ""})
+    page = client.get("/admin/folders").text
+    assert "Group folder the layout does not expect" in page and "Game A/@P2P" in page
+    # The agent is told how deep the patterns need; a layout in use cannot be deleted, an unused one can.
+    headers = {"Authorization": f"Bearer {server['agent'].token}"}
+    places = client.get("/api/v1/agents/me/places", headers=headers).json()["places"]
+    assert [(p["layout"], p["depth"]) for p in places] == [("mine", 3)]
+    assert "is used by a place" in client.post("/admin/layouts/delete", data={"name": "mine"}).text
+    assert client.post("/admin/layouts/delete", data={"name": "children"}, follow_redirects=False).status_code == 303
+    assert "children" not in [r[0] for r in conn.execute("SELECT name FROM layouts")]
+
+
+def test_the_layout_form_refuses_bad_patterns_and_names(server):
+    client = server["client"]
+    form = {"name": "x", "pattern_0": "{title}/{release}"}
+    assert "Not a game pattern" in client.post("/admin/layouts/apply", data=form).text
+    assert "at least one pattern" in client.post("/admin/layouts/apply", data={"name": "x"}).text
+    assert "already a layout called" in client.post("/admin/layouts/apply",
+                                                    data={"name": "movies", "pattern_0": "{game}/{file}"}).text
+    r = client.post("/admin/layouts/apply", data={"name": "flat", "pattern_0": "{game}/{file}", "expected_0": "on"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/admin/layouts?done=added"
+    from hoard import layouts
+
+    flat = layouts.get(server["conn"], "flat")
+    assert flat is not None and flat.depth == 2
+    # Movies and shows keep their built-in reading: only the name and note change.
+    client.post("/admin/layouts/apply", data={"old": "movies", "name": "films", "about": "mine",
+                                              "pattern_0": "{game}/{file}"})
+    films = layouts.get(server["conn"], "films")
+    assert films is not None
+    assert (films.kind, films.patterns, films.about) == ("movies", (("{title} ({year}) {tmdb-N}", True),), "mine")

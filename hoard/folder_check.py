@@ -18,6 +18,7 @@ RULE_TITLES = {
     "role-in-origin": "Folder inside an origin folder that looks like its own kind",
     "outside-at-folder": "Folder next to the @ folders (scanned with the library's origin, but it belongs in one)",
     "no-at-folder": "Game folder without any @ folder (its folders are scanned with the library's origin)",
+    "unexpected-group": "Group folder the layout does not expect here (read all the same)",
     "unknown-xtra": "Entry in @Xtra that no rule knows (an extra without a tag; hint only)",
     "loose-file": "Loose file where only folders are expected (ignored)",
     "empty": "Empty folder",

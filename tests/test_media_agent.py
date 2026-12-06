@@ -1,5 +1,6 @@
-from agents.folder_agent import media
-from agents.folder_agent.scanner import Library, scan_library
+from helpers import Library, scan_library
+
+from hoard import layouts as media
 
 
 def make(root, rel, size=10):
@@ -80,8 +81,39 @@ def test_a_show_has_a_release_per_season_and_extras(tmp_path):
                    "Specials · 1 episode": ("main", 1), "Subs": ("extra", 1)}
 
 
-def test_the_config_category_wins_over_the_layout():
-    assert Library("x", "/x", layout="movies").category == "movies"
-    assert Library("x", "/x", layout="shows").category == "tv"
-    assert Library("x", "/x").category == "games"
-    assert Library("x", "/x", layout="movies", category="films").category == "films"
+def test_the_category_and_depth_come_from_the_layout():
+    from helpers import LAYOUTS
+
+    assert {name: (lay.category, lay.depth) for name, lay in LAYOUTS.items()} == {
+        "at-folders": ("games", 3), "children": ("games", 3), "movies": ("movies", 3), "shows": ("tv", None)}
+    from hoard import layouts
+
+    assert layouts.Layout("flat", "games", (("{game}/{release}", True),)).depth == 2
+
+
+def test_game_patterns_are_read_and_a_file_pattern_takes_loose_files(tmp_path, monkeypatch):
+    import pytest
+
+    from hoard import layouts
+
+    assert layouts.parse_pattern("{game}/@{group}/{release}") == layouts.Pattern("@", "release",
+                                                                                 "{game}/@{group}/{release}")
+    assert layouts.parse_pattern("{game}/{folder}", False) == layouts.Pattern(None, "folder", "{game}/{folder}", False)
+    for bad in ("{game}", "{title}/{release}", "{game}/{group}/{release}", "{game}/@{group}/{x}", "{game}/a/b/c"):
+        with pytest.raises(ValueError):
+            layouts.parse_pattern(bad)
+    for f in ("Game/setup.exe", "Game/@GOG/setup.exe", "Game/Game.v1-GRP/a.rar", "Game/Homepage.url"):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    lib = Library("Games", str(tmp_path))
+    notes = []
+    (game,) = scan_library(lib, notes)
+    assert sorted(r["label"] for r in game["releases"]) == ["Game.v1-GRP", "setup.exe"]
+    assert notes == [{"path": "Game/setup.exe", "kind": "loose-file"}]
+    # With a pattern for files straight in a game folder, the file is a release and no longer a stray.
+    files = layouts.Layout("files", "games", (("{game}/@{group}/{release}", True), ("{game}/{folder}", False),
+                                              ("{game}/{file}", True)))
+    notes = []
+    (game,) = scan_library(lib, notes, layout=files)
+    assert sorted(r["label"] for r in game["releases"]) == ["Game.v1-GRP", "setup.exe", "setup.exe"]
+    assert notes == []

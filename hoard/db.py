@@ -4,6 +4,8 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 
+from . import layouts
+
 DEFAULT_DB_PATH = "data/hoard.sqlite3"
 
 # Before v1.0 there are no migrations: change the schema here, delete data/hoard.sqlite3*,
@@ -21,7 +23,7 @@ CREATE TABLE IF NOT EXISTS agents (
 );
 
 -- One place a library is read from (label = the library's name, a tab). A folder place has its path, its layout
--- (at-folders, children, movies, shows), the origin of its releases and the @ folders read whole (bundle, a JSON
+-- (a name in table layouts), the origin of its releases and the @ folders read whole (bundle, a JSON
 -- list); the Admin page edits them and the agent asks for them (GET /api/v1/agents/me/places).
 CREATE TABLE IF NOT EXISTS sources (
     id                INTEGER PRIMARY KEY,
@@ -207,6 +209,26 @@ CREATE TABLE IF NOT EXISTS rescans (
     requested_at TEXT NOT NULL
 );
 
+-- The ways a library's folders may be laid out (hoard/layouts.py), started from its TEMPLATE and edited on the
+-- Layouts page; a folder place names one (sources.layout). kind: games, movies or shows. patterns: a JSON list of
+-- [pattern, expected] (a game layout's are read; movies and shows show theirs, their code is built in).
+CREATE TABLE IF NOT EXISTS layouts (
+    id       INTEGER PRIMARY KEY,
+    name     TEXT NOT NULL UNIQUE,
+    kind     TEXT NOT NULL,
+    patterns TEXT NOT NULL,
+    about    TEXT NOT NULL DEFAULT ''
+);
+
+-- Each folder place's last tree from the folder agent (gzipped JSON as hoard/layouts.py reads it), so a changed
+-- layout, origin or bundle applies to it at once, without a rescan. depth: how deep it was listed (NULL: all).
+CREATE TABLE IF NOT EXISTS trees (
+    source_id    INTEGER PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+    generated_at TEXT NOT NULL,
+    depth        INTEGER,
+    body         BLOB NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
 CREATE INDEX IF NOT EXISTS idx_sources_agent ON sources(agent_id);
 CREATE INDEX IF NOT EXISTS idx_events_read ON events(read);
@@ -235,6 +257,7 @@ def init_db(path: str) -> None:
     # closing() so the file handle is released even if the schema fails
     with closing(connect(path)) as conn:
         conn.executescript(SCHEMA)
+        layouts.seed(conn)
         if path != ":memory:":
             conn.execute("PRAGMA journal_mode = WAL")
         conn.commit()

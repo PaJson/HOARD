@@ -289,7 +289,8 @@ def test_filesize():
 
 def test_cards_show_when_a_game_was_added(web):
     html = web[0].get("/games").text
-    assert re.search(r"\d+ downloads? &middot; added \d{4}-\d\d-\d\d", card_meta(html, "Zeta Game"))
+    # Each piece stays whole, so "added" never parts from its date when the card is narrow.
+    assert re.search(r"<span>\d+ downloads?</span><span>added \d{4}-\d\d-\d\d</span>", card_meta(html, "Zeta Game"))
 
 
 def card_meta(html, title):

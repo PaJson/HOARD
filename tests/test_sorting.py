@@ -101,7 +101,8 @@ def test_the_letter_bar_is_only_for_title_from_a_to_z(client):
 
 def test_the_poster_shows_the_size_when_sorted_by_it(client):
     def meta_lines(query):
-        return re.findall(r'class="pmeta">([^<]*)', client.get(f"/games?view=grid&{query}").text)
+        found = re.findall(r'class="pmeta">(.*?)</div>', client.get(f"/games?view=grid&{query}").text)
+        return [re.sub(r"<[^>]+>", " ", line) for line in found]
 
     assert any("2.93 KiB" in line for line in meta_lines("sort=size"))  # Alpha, 3000 bytes
     assert not any("KiB" in line for line in meta_lines(""))

@@ -39,7 +39,7 @@ Places are added, changed and deleted on the Admin page (`/admin`, Libraries). A
 - an origin (where its releases came from, shown as a badge; empty: the library's name);
 - for games, the `@` folders whose whole content is one release (`GOG`: an installer and its `.bin` parts).
 
-The agent asks for its places before every scan (`GET /api/v1/agents/me/places`), so a change needs no restart. Items are keyed by their folder names, so renaming a library only renames its tab: no news, nothing missing. A new place's first scan only sets what it has, and so does the next scan after its folder, layout, origin or `@` folders changed, so neither floods the Updates page. Deleting a place takes its items, releases and events with it; catalog matches and review choices belong to titles, not places, so they stay. On the command line:
+The agent asks for its places before every scan (`GET /api/v1/agents/me/places`), so a change needs no restart. It only lists the folders and files it finds (with sizes and dates) and sends that tree; the server's layouts decide what is a game, a release, a movie or a season, and keep the last tree, so a changed layout, origin or `@` folder list applies at once, without a rescan. Items are keyed by their folder names, so renaming a library only renames its tab: no news, nothing missing. A new place's first scan only sets what it has, and so does the next scan after its folder, layout, origin or `@` folders changed, so neither floods the Updates page. Deleting a place takes its items, releases and events with it; catalog matches and review choices belong to titles, not places, so they stay. On the command line:
 
 ```
 docker compose exec hoard python -m hoard.admin list-sources              # id, kind, library, path, layout

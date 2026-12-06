@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import events, own_rules, rule_set
+from . import events, layouts, own_rules, rule_set
 from .admin_auth import ADMIN
 from .classify import MATCHES, ROLES, SCOPES, Rules, release_words, scope_of, tokens_of
 from .deps import get_conn
@@ -43,7 +43,8 @@ WORDS = 40
 # What a role is called on the game page (its section).
 ROLE_LABEL = {"main": "Game", "dlc": "DLC", "update": "Update", "extra": "Extra"}
 # The heading of each scope's list on the Rules page.
-SECTION_TITLES = {"at": "@ folder names", "xtra": "Names in an extras folder", "release": "Release names (without @)"}
+SECTION_TITLES = {"at": "Group folder names (@GOG, @Update)", "xtra": "Names in an extras folder",
+                  "release": "Release names (not in a group folder)"}
 # What the agent's notes say when they carry no message of their own.
 NOTE_TEXT = {"empty": "empty folder (no files inside)", "loose-file": "a file where only folders are expected (not scanned)"}
 
@@ -271,10 +272,29 @@ def export_rules(request: Request, conn: sqlite3.Connection = Depends(get_conn))
 
 # --- Folder check ---------------------------------------------------------------------------------------------------
 
+def _where(row: sqlite3.Row) -> tuple[list[str], bool]:
+    """Return a release's path split in folder names, and whether it is a folder."""
+    location = json.loads(row["location"] or "{}")
+    return location.get("path", "").replace("\\", "/").rstrip("/").split("/"), bool(location.get("is_dir", True))
+
+
 def _whole_folder(row: sqlite3.Row) -> bool:
-    """Say whether a release is its whole @ folder (a `bundle` name such as @GOG: installers and their parts)."""
-    path = json.loads(row["location"] or "{}").get("path", "")
-    return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] == f"@{row['folder']}"
+    """Say whether a release is its whole group folder (a `bundle` name such as @GOG: installers and their parts).
+
+    An entry of a group is named by itself; the whole folder is named by the group without its marker.
+    """
+    return row["folder"] is not None and _where(row)[0][-1] != row["label"]
+
+
+def _group_name(row: sqlite3.Row) -> str:
+    """Return the full name of the group folder a release sits in (@GOG), marker and all, read from its path.
+
+    A path that does not show it (a store agent's) gives the @ marker, the only one before layouts were editable.
+    """
+    parts = _where(row)[0]
+    name = parts[-1] if _whole_folder(row) else parts[-2] if len(parts) > 1 else ""
+    folder = row["folder"]
+    return name if name.endswith(folder) and len(name) > len(folder) else f"@{folder}"
 
 
 def _origin_folder(folder: str, rules: Rules) -> bool:
@@ -283,14 +303,24 @@ def _origin_folder(folder: str, rules: Rules) -> bool:
     return hit is None or hit.rule.role == "main"
 
 
-def check_game(title: str, rows: list[sqlite3.Row], layout: str, rules: Rules) -> list[Finding]:
-    """Judge one game folder from its releases.
+def check_game(title: str, rows: list[sqlite3.Row], layout: layouts.Layout, rules: Rules) -> list[Finding]:
+    """Judge one game folder from its releases, by the mark of the layout's pattern that took each.
 
-    at-folders expects only @ folders; children expects Scene release folders, with @ folders next to them.
+    A release straight in the game folder by an expected pattern is read as a Scene release name; by one that is
+    not expected it is misplaced (next to the @ folders, or a game folder without any). A group folder by a pattern
+    that is not expected is reported too; its names are judged all the same.
     """
     found: list[Finding | None] = []
-    ats = sorted({r["folder"] for r in rows if r["folder"] is not None}, key=str.casefold)
-    found += [judge_at_name(f"{title}/@{folder}", folder, rules) for folder in ats]
+    patterns = layout.game_patterns()
+    groups = sorted({(r["folder"], _group_name(r)) for r in rows if r["folder"] is not None},
+                    key=lambda g: g[1].casefold())
+    ats = [folder for folder, _name in groups]
+    found += [judge_at_name(f"{title}/{name}", folder, rules) for folder, name in groups]
+    for folder, name in groups:
+        pattern = layouts.pattern_of(name, True, patterns)
+        if pattern is not None and not pattern.expected:
+            found.append(Finding("unexpected-group", f"{title}/{name}",
+                                 f"the layout {layout.name} reads {pattern.text} but does not expect it"))
     for r in rows:
         folder = r["folder"]
         if scope_of(folder, r["label"], rules)[0] == "xtra":
@@ -298,13 +328,15 @@ def check_game(title: str, rows: list[sqlite3.Row], layout: str, rules: Rules) -
         elif folder is not None and _origin_folder(folder, rules) and not _whole_folder(r):
             found.append(judge_entry(f"{title}/@{folder}/{r['label']}", r["label"], folder, title, rules))
     plain = [r for r in rows if r["folder"] is None]
-    if layout == "children":
-        found += [judge_release(f"{title}/{r['label']}", r["label"], title, rules) for r in plain]
-    elif plain and not ats:
+    marks = [bool((p := layouts.pattern_of(None, _where(r)[1], patterns)) and p.expected) for r in plain]
+    found += [judge_release(f"{title}/{r['label']}", r["label"], title, rules)
+              for r, ok in zip(plain, marks, strict=True) if ok]
+    misplaced = [r for r, ok in zip(plain, marks, strict=True) if not ok]
+    if misplaced and not ats:
         found.append(Finding("no-at-folder", title, "no @ folder; it holds: "
-                             + ", ".join(r["label"] for r in plain[:4])))
+                             + ", ".join(r["label"] for r in misplaced[:4])))
     else:
-        found += [judge_outside(f"{title}/{r['label']}", r["label"], rules) for r in plain]
+        found += [judge_outside(f"{title}/{r['label']}", r["label"], rules) for r in misplaced]
     return [f for f in found if f is not None]
 
 
@@ -317,8 +349,10 @@ def grouped(findings: list[Finding]) -> list[dict[str, Any]]:
 def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
     """Build the Folder check page: per place (source) of a game library its findings, then spellings across them.
 
-    A place's layout is set on the Admin page; a place without one (not a folder) is read as at-folders.
+    A place's layout is set on the Admin page; a place without one (not a folder) is judged as at-folders.
     """
+    known = layouts.load(conn)
+    fallback = known.get("at-folders") or next(lay for lay in layouts.TEMPLATE if lay.name == "at-folders")
     by_source: dict[int, dict[str, list[sqlite3.Row]]] = {}
     for row in game_releases(conn):
         by_source.setdefault(row["source_id"], {}).setdefault(row["title"], []).append(row)
@@ -333,11 +367,13 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
         games = by_source.get(src["id"], {})
         if not games and src["id"] not in notes:
             continue
-        layout = src["layout"] or "at-folders"
+        layout = known.get(src["layout"] or "")
+        if layout is None or layout.kind != "games":
+            layout = fallback
         findings = [f for title, rows in games.items() for f in check_game(title, rows, layout, rules)]
         findings += notes.get(src["id"], [])
         titles.append((src["label"], list(games)))
-        places.append({"id": src["id"], "name": src["label"], "where": src["root_path"] or "", "layout": layout,
+        places.append({"id": src["id"], "name": src["label"], "where": src["root_path"] or "", "layout": src["layout"] or "",
                        "snapshot": src["last_snapshot_at"], "games": len(games),
                        "problems": sum(not f.hint for f in findings), "hints": sum(f.hint for f in findings),
                        "groups": grouped(findings)})

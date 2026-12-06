@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import Library, scan_library
 
-from agents.folder_agent.scanner import Library, scan_library
 from hoard import db
 from hoard.admin import create_source
 from hoard.main import create_app
