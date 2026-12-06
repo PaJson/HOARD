@@ -181,6 +181,8 @@ SORT_KEYS = {
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
 VIEWS = ("grid", "list")
 VIEW_COOKIE = "hoard_layout"
+# "off" in this cookie hides the origin badges on the posters; the page script writes it when the box is ticked off.
+BADGES_COOKIE = "hoard_badges"
 
 
 
@@ -444,7 +446,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         "genre": genre, "genres": found["genres"], "list_query": list_query(found),
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "reversed": order != DEFAULT_ORDER[sort], "count_label": f"{cat.count_noun.capitalize()}s",
-        "view": view, "views": VIEWS, "letters": letters,
+        "view": view, "views": VIEWS, "letters": letters, "badges": request.cookies.get(BADGES_COOKIE) != "off",
         "n_games": len(entries), "n_copies": sum(1 for e in entries if e["game_copies"] > 1),
     })
     if chosen:
@@ -655,6 +657,8 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
         "description": next((c["description"] for c in copies if c["description"]), None)
         or (work["description"] if work else None),
         "folders": len(copies), "added": added,
+        # The same DLC / UPD / EXTRA labels as on the list's posters: which other kinds of release the title holds.
+        "tags": [EXTRA_ROLES[s["role"]][0] for s in sections if s["role"] in EXTRA_ROLES],
         # Only worth showing when something arrived after the game itself.
         "updated": updated if updated != added else "",
         "links": links, "missing": item["missing_since"],

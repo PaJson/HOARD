@@ -66,6 +66,8 @@
       </select>
       <a class="reverse" href="{{ link(dir='asc' if order == 'desc' else 'desc') }}" title="Reverse the order">{{ '\u25b2' if order == 'asc' else '\u25bc' }}</a>
     </label>
+    {# Shown or hidden by the browser (no request); remembered in a cookie the server reads. #}
+    <label class="badge-toggle" title="Show the origin badges on the posters"><input type="checkbox" id="badge-toggle" {{ 'checked' if badges }}> Badges</label>
     <span class="seg" aria-label="View" hx-boost="false">
       {% for v in views %}<a href="{{ link(view=v) }}" data-view="{{ v }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
     </span>
@@ -85,7 +87,7 @@
 <div class="scroller">
 {% if items %}
 {# One set of elements for both layouts: the class on #games says which one is shown, and the browser switches it. #}
-<div class="games {{ view }}" id="games" hx-boost="false">
+<div class="games {{ view }}{{ '' if badges else ' no-badges' }}" id="games" hx-boost="false">
   <div class="lhead" hx-boost="true">
     {{ th('title', 'Title') }}
     {{ th('origin', cat.origin_label, 'c-origin') }}
@@ -101,7 +103,7 @@
       {% if it.cover %}<img src="/covers/{{ it.cover }}.jpg" alt="" loading="lazy" decoding="async">{% else %}
       <span class="initial">{{ it.title[:1]|upper }}</span>{% endif %}
       {% if it.badges %}
-      <span class="badges">{{ badge_list(it, 2) }}</span>
+      <span class="badges">{{ badge_list(it, 3) }}</span>
       {% endif %}
       {% if it.tags %}
       <span class="tags">{% for t in it.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>

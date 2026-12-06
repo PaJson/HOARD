@@ -29,6 +29,9 @@
       {% if origins %}
       <span class="badges">{% for b in origins %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
       {% endif %}
+      {% if tags %}
+      <span class="tags">{% for t in tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>
+      {% endif %}
     </div>
     {% if added or updated %}
     <p class="meta dates">{% if added %}Added: {{ added }}{% endif %}{% if added and updated %}<br>{% endif %}{% if updated %}Updated: {{ updated }}{% endif %}</p>

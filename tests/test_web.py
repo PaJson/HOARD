@@ -189,7 +189,7 @@ def item_id(client, key):
         conn.close()
 
 
-def test_more_than_two_badges_collapse_into_a_counter(web):
+def test_more_than_three_badges_collapse_into_a_counter(web):
     client = web[0]
     origins = ["GitHub", "GitLab", "P2P", "Release", "SCS"]
     push(client, "Many", item("many", "Many Origins", releases=[
@@ -197,9 +197,9 @@ def test_more_than_two_badges_collapse_into_a_counter(web):
 
     block = card(client.get("/games").text, "Many Origins")
 
-    assert ">GitHub<" in block and ">GitLab<" in block
-    assert ">P2P<" not in block and ">+3<" in block
-    assert 'title="P2P, Release, SCS"' in block
+    assert ">GitHub<" in block and ">GitLab<" in block and ">P2P<" in block
+    assert ">Release<" not in block and ">+2<" in block
+    assert 'title="Release, SCS"' in block
     page = client.get(f"/games/{item_id(client, 'many')}").text
     assert all(f">{o}<" in page for o in origins)  # the item page keeps every badge
 
@@ -436,6 +436,17 @@ def test_grid_and_list_are_the_same_markup_so_the_browser_can_switch_without_ask
     assert 'data-view="grid"' in grid and 'data-view="list"' in grid
     script = client.get("/static/app.js").text
     assert 'a[data-view]' in script and "hoard_layout=" in script
+
+
+def test_badges_can_be_switched_off_and_the_choice_is_remembered(web):
+    client = web[0]
+    on = client.get("/games?view=grid").text
+    assert 'class="games grid" id="games"' in on and 'id="badge-toggle" checked' in on
+    assert "hoard_badges=" in client.get("/static/app.js").text
+    client.cookies.set("hoard_badges", "off")
+    off = client.get("/games?view=grid").text
+    assert 'class="games grid no-badges" id="games"' in off and 'id="badge-toggle" checked' not in off
+    assert ".games.no-badges .badges" in client.get("/static/style.css").text
 
 
 def test_view_cookie_can_be_written_by_the_page_script(web):

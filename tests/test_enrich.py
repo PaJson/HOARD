@@ -490,6 +490,15 @@ def test_companies_of_games_matched_earlier_are_filled_in_when_nothing_else_wait
     assert worker.round(conn) == 1 and len(catalog.asked) == 2
 
 
+def test_the_game_page_poster_has_the_same_role_labels_as_the_list(site):
+    web, conn, _catalog, _ids, items, _put, _covers = site
+    assert 'class="tags"' not in web.get(f"/games/{items['Prey']}").text
+    conn.execute("UPDATE releases SET role = 'extra' WHERE item_id = ?", (items["Prey"],))
+    conn.commit()
+    page = web.get(f"/games/{items['Prey']}").text
+    assert '<span class="tags"><span class="tag">EXTRA</span></span>' in page
+
+
 def test_company_names_are_shortened():
     from hoard.web import company_names
 
