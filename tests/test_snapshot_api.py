@@ -131,6 +131,8 @@ def test_health_answers_without_sign_in(env):
     r = env["client"].get("/health")
     assert r.status_code == 200
     assert r.json() == {"status": "ok", "version": app_info.__version__}
+    head = env["client"].head("/health")
+    assert head.status_code == 200 and head.content == b""
 
 
 def test_health_is_503_when_the_database_cannot_be_read(env):
@@ -140,6 +142,7 @@ def test_health_is_503_when_the_database_cannot_be_read(env):
     r = env["client"].get("/health")
     assert r.status_code == 503
     assert r.json()["status"] == "error"
+    assert env["client"].head("/health").status_code == 503
 
 
 def test_favicon_and_logo_are_served(env):

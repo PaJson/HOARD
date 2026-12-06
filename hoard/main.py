@@ -85,11 +85,12 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
         return {"name": app_info.APP_NAME, "version": app_info.__version__,
                 "api": app_info.API_VERSION}
 
-    @app.get("/health", response_model=None)
+    # HEAD too: Homer's Ping card and some monitors ask with HEAD, and FastAPI only answers the methods listed.
+    @app.api_route("/health", methods=["GET", "HEAD"], response_model=None)
     def get_health() -> dict[str, str] | JSONResponse:
         """Answer 200 when the server runs and its database can be read, else 503 (for uptime monitors).
 
-        Nothing secret in it and no sign-in needed: Uptime Kuma or the container's health check ask it.
+        Nothing secret in it and no sign-in needed: Uptime Kuma, Homer or the container's health check ask it.
         """
         try:
             with closing(db.connect(db_path)) as conn:
