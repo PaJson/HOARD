@@ -1,5 +1,6 @@
-{# The Libraries table's body on the Admin page; while a rescan is asked or running it fetches itself again. #}
-<tbody id="libraries-body"{% if polling %} hx-get="/admin/libraries" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
+{# The Libraries table's body on the Admin page: it fetches itself again every minute (scheduled scans), and every
+   5 s while a rescan is asked or running. #}
+<tbody id="libraries-body" hx-get="/admin/libraries" hx-trigger="every {{ '5s' if polling else '60s' }}" hx-swap="outerHTML">
   {% for lib in libraries %}
   {% for p in lib.places %}
   <tr{% if not loop.first %} class="more"{% endif %}>

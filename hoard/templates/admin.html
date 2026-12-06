@@ -43,7 +43,8 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
 <form method="post" action="/admin/rescan" class="adm-test">
   <input type="hidden" name="source" value="all">
   <button type="submit" {{ 'disabled' if not libraries }}>Rescan all</button>
-  <span class="meta">The agents check for a rescan every half minute; the table follows the scans until they are in.</span>
+  <span class="meta">The folder agent scans every place on its own schedule (every 6 hours as compose starts it) and
+  checks every half minute for a Rescan asked here, which starts at once. The table keeps itself up to date.</span>
 </form>
 <table class="adm">
   <thead><tr><th>Library</th><th>Where</th><th>Layout</th><th class="num">Items</th><th class="num">Missing</th>

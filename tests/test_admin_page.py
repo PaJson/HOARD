@@ -136,7 +136,7 @@ def test_rescan_asks_the_agent_and_shows_until_it_is_taken(env):
     assert "scanning since" in body and 'hx-trigger="every 5s"' in body
     put(env, "a")
     body = env["client"].get("/admin/libraries").text
-    assert "scanning since" not in body and "hx-trigger" not in body
+    assert "scanning since" not in body and 'hx-trigger="every 60s"' in body  # back to following scheduled scans
     assert env["conn"].execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
     # Rescan all asks every place; a source id that does not exist asks nothing.
     env["client"].post("/admin/rescan", data={"source": "all"})
