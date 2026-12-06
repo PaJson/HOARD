@@ -118,18 +118,22 @@ itself.</p>{% endif %}
   <label>compared by <select name="match">{% for key, name in matches.items() %}<option value="{{ key }}"{{ ' selected' if key == form.match }}>{{ name }}</option>{% endfor %}</select></label>
   <label>with <input name="pattern" required maxlength="200" placeholder="unlocker|unlockers" value="{{ form.pattern }}"></label>
   <label>becomes <select name="role">{% for key, name in roles.items() %}<option value="{{ key }}"{{ ' selected' if key == form.role }}>{{ name }}</option>{% endfor %}</select></label>
-  <label>tag <input name="tag" maxlength="24" placeholder="for an extra: trainer" size="14" list="tag-list" value="{{ form.tag }}"></label>
+  <label title="Only an extra has a tag; new tags are named under Tags below">tag <select name="tag" data-extra-only{{ ' disabled' if form.role != 'extra' }}>
+    <option value="">no tag</option>
+    {% for t in tags %}<option value="{{ t.tag }}"{{ ' selected' if t.tag == form.tag }}>{{ t.label or t.tag }} ({{ t.tag }})</option>{% endfor %}
+    {% if form.tag and form.tag not in tags|map(attribute='tag')|list %}<option value="{{ form.tag }}" selected>{{ form.tag }} (new)</option>{% endif %}
+  </select></label>
   <label><input type="checkbox" name="confirm" value="1"{{ ' checked' if form.confirm }}> ask me to confirm</label>
   <label title="For an @ folder: each entry in it is one release, read by the rules for names in an extras folder"><input type="checkbox" name="entries" value="1"{{ ' checked' if form.entries }}> extras folder (@ folders only)</label>
   <label>advice <input name="advice" maxlength="200" size="28" placeholder="move it to @Xtra/{name}" value="{{ form.advice }}"></label>
   {% if not form.id %}<label>put it <select name="place"><option value="first">first in its list</option><option value="last">last in its list</option></select></label>{% endif %}
   <button type="submit">Preview</button>{% if form.id %} <a href="/admin/rules#rule-{{ form.id }}">Cancel</a>{% endif %}
 </form>
-<datalist id="tag-list">{% for t in tags %}<option value="{{ t.tag }}">{{ t.label }}</option>{% endfor %}</datalist>
 <p class="meta">A pattern is compared with the whole name, or with each word of a release name. <code>|</code> separates
 alternatives, <code>*</code> is any text, <code>?</code> one character, <code>[abc]</code> one of these:
 <code>*Unlocker*</code> matches any name with Unlocker in it, <code>patch|patches</code> either word. A new rule goes
-first in its list (it decides before the others) unless you put it last. <em>Ask me to confirm</em> lists what it decides below;
+first in its list (it decides before the others) unless you put it last. Only an extra has a <em>tag</em>; a new
+tag is named under <a href="#tags">Tags</a> first. <em>Ask me to confirm</em> lists what it decides below;
 <em>advice</em> is what the Folder check says about a folder it decided (<code>{name}</code> is the folder's name).</p>
 </details>
 

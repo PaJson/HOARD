@@ -29,6 +29,8 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--bg); }
+/* A link to a place on the page (#rule-12) stops below the sticky top bar instead of under it. */
+html { scroll-padding-top: 72px; }
 .top { display: flex; align-items: center; gap: 24px; height: 56px; }
 .brand { font-weight: 700; letter-spacing: .08em; color: var(--text); font-size: 18px; }
 .top nav { display: flex; gap: 18px; }

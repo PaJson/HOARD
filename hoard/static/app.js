@@ -52,6 +52,15 @@ window.addEventListener("hashchange", openTarget);
 })();
 document.addEventListener("DOMContentLoaded", openTarget);
 
+// Rule form: the tag is only for an extra, so it is switched off (and not sent) while another role is chosen.
+document.addEventListener("change", (event) => {
+  const role = event.target.closest("form.rule-add select[name=role]");
+  const tag = role && role.form.querySelector("[data-extra-only]");
+  if (tag) {
+    tag.disabled = role.value !== "extra";
+  }
+});
+
 // A filter or sort chosen in the games toolbar applies at once, without a button.
 document.addEventListener("change", (event) => {
   const select = event.target.closest("form.toolbar select");

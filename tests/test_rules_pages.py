@@ -149,7 +149,7 @@ def test_rules_can_be_edited_moved_and_deleted(env):
 
 @pytest.mark.parametrize("fields,reason", [
     ({"action": "add", "scope": "release", "pattern": "", "role": "extra"}, "pattern"),
-    ({"action": "add", "scope": "release", "pattern": "x", "role": "dlc", "tag": "t"}, "tag"),
+    ({"action": "add", "scope": "release", "pattern": "x", "role": "extra", "tag": "two words"}, "tag"),
     ({"action": "off", "id": "999"}, "no longer exists"),
     ({"action": "take", "key": "nope"}, "no such rule"),
     ({"action": "import", "text": "[[rule]]\nscope = 1\n"}, "Rule 1"),
@@ -276,3 +276,16 @@ def test_rules_pages_are_for_the_admin_only(env, visitor):
     for url in ("/admin/rules/preview", "/admin/rules/apply", "/admin/rules/ignore", "/admin/rules/tag"):
         assert env["client"].post(url, data={"action": "empty", "tag": "x", "label": "y"}).status_code == 403
     assert env["conn"].execute("SELECT COUNT(*) FROM rules").fetchone()[0] == before
+
+
+def test_a_rule_changed_to_the_game_itself_drops_its_tag(env):
+    conn = env["conn"]
+    (rule_id,) = conn.execute("SELECT id FROM rules WHERE pattern = 'cracked'").fetchone()
+    page = env["client"].get(f"/admin/rules?edit={rule_id}").text
+    # The tag is a drop-down of the named tags, with the rule's own selected.
+    assert '<select name="tag" data-extra-only>' in page and '<option value="crack" selected>' in page
+    fields = {"action": "edit", "id": str(rule_id), "scope": "release", "match": "word", "pattern": "cracked",
+              "role": "main", "tag": "crack", "confirm": "1"}
+    preview, applied = change(env, **fields)
+    assert preview.status_code == 200 and applied.status_code == 303
+    assert conn.execute("SELECT role, tag FROM rules WHERE id = ?", (rule_id,)).fetchone()[:] == ("main", None)
