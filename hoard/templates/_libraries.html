@@ -4,9 +4,9 @@
   {% for p in lib.places %}
   <tr{% if not loop.first %} class="more"{% endif %}>
     <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>
-      <a class="rule-link" href="/admin?rename={{ lib.name|urlencode }}#libraries" title="Rename this library: every place of it at once">Rename</a>{% endif %}</td>
-    <td>{{ p.where }} <span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
-    <td>{% if p.layout %}{{ p.layout }}{% if p.origin %} <span class="meta">origin {{ p.origin }}</span>{% endif %}{% if p.bundle %} <span class="meta">whole: {% for b in p.bundle %}@{{ b }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}{% endif %}</td>
+      <br><a class="rule-link lib-rename" href="/admin?rename={{ lib.name|urlencode }}#libraries" title="Rename this library: every place of it at once">Rename</a>{% endif %}</td>
+    <td>{{ p.where }}<br><span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
+    <td>{% if p.layout %}{{ p.layout }}{% if p.origin or p.bundle %}<br><span class="meta">{% if p.origin %}origin {{ p.origin }}{% endif %}{% if p.origin and p.bundle %} &middot; {% endif %}{% if p.bundle %}whole: {% for b in p.bundle %}@{{ b }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</span>{% endif %}{% endif %}</td>
     <td class="num">{{ p.current }}</td>
     <td class="num">{% if p.missing %}<a href="/admin?missing={{ p.id }}#libraries" title="Which items, and forget them now">{{ p.missing }}</a>{% endif %}</td>
     <td>{{ p.snapshot|utc if p.snapshot else 'never' }}{% if p.behind %} <span class="warn-text">behind the others: missed a scan?</span>{% endif %}
