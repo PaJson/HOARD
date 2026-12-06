@@ -61,13 +61,58 @@ document.addEventListener("change", (event) => {
   }
 });
 
-// A filter or sort chosen in the games toolbar applies at once, without a button.
+// A filter or sort chosen in the games toolbar applies at once, without a button. Another sort starts in its own
+// order, so the kept reversed order goes.
 document.addEventListener("change", (event) => {
   const select = event.target.closest("form.toolbar select");
   if (select) {
+    if (select.name === "sort") {
+      select.form.querySelector("input[data-dir]")?.remove();
+    }
     select.form.requestSubmit();
   }
 });
+
+// The games toolbar's search applies as you type: half a second after the last key, so a word is typed out
+// first; Enter applies at once and the × clears it. The page is built again by the server, so the field gets the
+// keyboard back afterwards, with the caret where it was.
+(function () {
+  const input = document.querySelector("form.toolbar input[data-live]");
+  if (!input) {
+    return;
+  }
+  const KEY = "hoard-search-caret";
+  let timer = null;
+  function remember() {
+    sessionStorage.setItem(KEY, String(input.selectionStart ?? input.value.length));
+  }
+  function apply() {
+    clearTimeout(timer);
+    remember();
+    input.form.requestSubmit();
+  }
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(apply, 500);
+  });
+  input.form.addEventListener("submit", () => {
+    clearTimeout(timer);
+    if (document.activeElement === input) {
+      remember();  // Enter in the field
+    }
+  });
+  input.form.querySelector("[data-clear]")?.addEventListener("click", () => {
+    input.value = "";
+    apply();
+  });
+  const caret = sessionStorage.getItem(KEY);
+  if (caret !== null) {
+    sessionStorage.removeItem(KEY);
+    input.focus();
+    const at = Math.min(Number(caret), input.value.length);
+    input.setSelectionRange(at, at);
+  }
+})();
 
 // Games page: the list scrolls inside .scroller with the A-Z bar beside it. This keeps the bar's
 // letter in step with the list, scrolls to a letter without piling up history entries, and

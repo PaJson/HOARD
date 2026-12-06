@@ -309,7 +309,8 @@ def test_filesize():
 def test_cards_show_when_a_game_was_added(web):
     html = web[0].get("/games").text
     # Each piece stays whole, so "added" never parts from its date when the card is narrow.
-    assert re.search(r"<span>\d+ downloads?</span><span>added \d{4}-\d\d-\d\d</span>", card_meta(html, "Zeta Game"))
+    # The date first, then the downloads.
+    assert re.search(r"<span>added \d{4}-\d\d-\d\d</span><span>\d+ downloads?</span>", card_meta(html, "Zeta Game"))
 
 
 def card_meta(html, title):
@@ -481,3 +482,14 @@ def test_swedish_letters_join_the_bar_only_when_a_title_has_them(tmp_path):
     # \u00dc is not a letter of its own: "\u00dcber Alles" is the first game under U, between Pong and \u00d6oo.
     assert ">\u00dc</i>" not in bar
     assert html.index(">Pong<") < html.index('id="letter-U"') < html.index("\u00dcber Alles") < html.index(">\u00d6oo")
+
+
+def test_the_search_field_is_named_after_its_list_and_keeps_a_reversed_order(web):
+    client = web[0]
+    page = client.get("/games").text
+    assert 'placeholder="Search Games"' in page and "data-clear" in page and "data-live" in page
+    assert 'name="dir"' not in page  # the order of its own: nothing to keep
+    page = client.get("/games?sort=title&dir=desc").text
+    assert '<input type="hidden" name="dir" value="desc" data-dir>' in page
+    # Inside a library tab the field says which.
+    assert 'placeholder="Search Games (GOG)"' in client.get("/games?library=Games+%28GOG%29").text

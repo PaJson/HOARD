@@ -404,6 +404,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         "library": library, "origin": origin, "has": has, "has_options": found["has_options"], "q": q,
         "genre": genre, "genres": found["genres"], "list_query": list_query(found),
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
+        "reversed": order != DEFAULT_ORDER[sort],
         "view": view, "views": VIEWS, "letters": letters,
         "n_games": len(entries), "n_copies": sum(1 for e in entries if e["game_copies"] > 1),
     })
