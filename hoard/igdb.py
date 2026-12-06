@@ -23,8 +23,10 @@ IMAGE_URL = "https://images.igdb.com/igdb/image/upload/t_cover_big/{}.jpg"
 IMAGE_ID = re.compile(r"^[a-z0-9]{1,40}$")
 MIN_INTERVAL = 0.3
 CACHE_DAYS = 30
+# Who made and who published a game: each involved company says in which roles it took part.
+COMPANY_FIELDS = "involved_companies.company.name, involved_companies.developer, involved_companies.publisher"
 FIELDS = ("name, slug, url, summary, first_release_date, genres.name, cover.image_id, alternative_names.name,"
-          " game_type.type, version_parent, platforms")
+          " game_type.type, version_parent, platforms, " + COMPANY_FIELDS)
 # IGDB's platform ids of computers (read from its platforms endpoint): Linux, PC (Microsoft Windows), DOS, Mac,
 # Web browser (fan and Flash games).
 WEB_BROWSER = 82
@@ -41,11 +43,27 @@ def credentials() -> tuple[str, str] | None:
     return (cid, secret) if cid and secret else None
 
 
+def companies_of(game: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Return the names of a game's developers and of its publishers (a company may be both), in IGDB's order."""
+    developers: list[str] = []
+    publishers: list[str] = []
+    for link in game.get("involved_companies") or []:
+        name = (link.get("company") or {}).get("name")
+        if not name:
+            continue
+        if link.get("developer") and name not in developers:
+            developers.append(name)
+        if link.get("publisher") and name not in publishers:
+            publishers.append(name)
+    return developers, publishers
+
+
 def candidate(game: dict[str, Any]) -> dict[str, Any]:
     """Turn one IGDB game record into the plain candidate the matching and the pages use."""
     stamp = game.get("first_release_date")
     kind = (game.get("game_type") or {}).get("type") or ""
     platforms = set(game.get("platforms") or [])
+    developers, publishers = companies_of(game)
     return {
         "igdb_id": game["id"], "name": game.get("name") or "",
         "alt_names": [a["name"] for a in game.get("alternative_names") or [] if a.get("name")],
@@ -57,6 +75,7 @@ def candidate(game: dict[str, Any]) -> dict[str, Any]:
         # Whether it runs on a computer; None when IGDB lists no platforms (common for small games).
         "computer": bool(COMPUTERS & platforms) if platforms else None,
         "browser_only": WEB_BROWSER in platforms and not (COMPUTERS - {WEB_BROWSER}) & platforms,
+        "developers": developers, "publishers": publishers,
     }
 
 
@@ -127,6 +146,14 @@ class Igdb:
     def named(self, conn: sqlite3.Connection, term: str) -> list[dict[str, Any]]:
         """Return the games named exactly this (case ignored); search can miss them ("CONTROL" found no Control)."""
         return self._cached_query(conn, f'fields {FIELDS}; where name ~ "{term}"; limit 10;')
+
+    def companies(self, ids: list[int]) -> dict[int, tuple[list[str], list[str]]]:
+        """Return (developers, publishers) for each of these IGDB game ids, in one request (for works matched earlier)."""
+        marks = ",".join(str(int(i)) for i in ids)
+        games = self.query("games", f"fields {COMPANY_FIELDS}; where id = ({marks}); limit {len(ids)};")
+        found = {int(g["id"]): companies_of(g) for g in games}
+        # A game IGDB did not return has no company data to wait for: an empty answer settles it.
+        return {i: found.get(i, ([], [])) for i in ids}
 
     def _cached_query(self, conn: sqlite3.Connection, body: str) -> list[dict[str, Any]]:
         """Run a games query, from the cache when it was asked within CACHE_DAYS, and return candidates."""

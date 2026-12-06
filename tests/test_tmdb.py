@@ -10,9 +10,11 @@ from hoard.admin import create_source
 from hoard.main import create_app
 
 MOVIE = {"id": 65, "title": "8 Mile", "original_title": "8 Mile", "overview": "A rapper from Detroit.", "release_date": "2002-11-08",
-         "genres": [{"id": 18, "name": "Drama"}, {"id": 10402, "name": "Music"}], "poster_path": "/7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg"}
+         "genres": [{"id": 18, "name": "Drama"}, {"id": 10402, "name": "Music"}], "poster_path": "/7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg",
+         "production_companies": [{"id": 1, "name": "Imagine Entertainment"}, {"id": 2, "name": "Universal Pictures"}]}
 SHOW = {"id": 1490, "name": "ALF", "overview": "An alien lives with a family.", "first_air_date": "1986-09-22",
-        "genres": [{"id": 35, "name": "Comedy"}], "poster_path": None}
+        "genres": [{"id": 35, "name": "Comedy"}], "poster_path": None,
+        "production_companies": [{"id": 3, "name": "Alien Productions"}], "networks": [{"id": 6, "name": "NBC"}]}
 
 
 class FakeResponse:
@@ -54,6 +56,7 @@ def test_cover_ids_and_work_fields():
     assert tmdb.cover_id("/../x.jpg") is None and tmdb.cover_id(None) is None
     fields = tmdb.work_fields("movies", MOVIE)
     assert fields == {"title": "8 Mile", "original_title": "8 Mile", "description": "A rapper from Detroit.", "genres": ["Drama", "Music"],
+                      "developers": ["Imagine Entertainment", "Universal Pictures"], "publishers": [],
                       "release_year": 2002, "cover": "tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa",
                       "url": "https://www.themoviedb.org/movie/65", "tmdb_id": "65"}
     assert tmdb.work_fields("tv", SHOW)["url"] == "https://www.themoviedb.org/tv/1490"
@@ -99,7 +102,8 @@ class FakeDetails:
 
     def details(self, conn, category, system, value):
         self.asked.append((category, system, value))
-        return {("movies", "65"): MOVIE, ("tv", "78020"): SHOW}.get((category, value))
+        # A show found by its tvdb id (78020) is stored under its TMDB id (1490), which a later ask uses.
+        return {("movies", "65"): MOVIE, ("tv", "78020"): SHOW, ("tv", "1490"): SHOW}.get((category, value))
 
     def search(self, conn, category, query):
         self.asked.append((category, "search", query))
@@ -158,15 +162,23 @@ def check_lookup(web, conn, app, libs):
     assert '<option value="Drama"' in grid
     page = web.get(f"/movies/{items['8 Mile (2002)']}").text
     assert "A rapper from Detroit." in page and "Drama, Music" in page and "otherwise approved by TMDB" in page and "/static/tmdb.svg?v=" in page
-    row = page.split('<p class="meta catalog">')[1].split("</p>")[0]
-    assert row == ('2002 · Drama, Music · <a href="https://www.themoviedb.org/movie/65" target="_blank"'
-                   ' rel="noopener noreferrer">TMDB</a>')
+    assert page.split('<p class="meta catalog">')[1].split("</p>")[0] == (
+        "2002 · Drama, Music · Studio: Imagine Entertainment, Universal Pictures")
+    assert page.split('<p class="meta catalog-notes">')[1].split("</p>")[0] == (
+        '<a href="https://www.themoviedb.org/movie/65" target="_blank" rel="noopener noreferrer">TMDB</a>')
     # A title in other words than the folder's (TMDB's English one for a Swedish name) is shown.
     conn.execute("UPDATE works SET title = 'Eight Mile' WHERE group_key = 'tmdb:65'")
     conn.commit()
-    assert "2002 · Drama, Music · TMDB: “Eight Mile” · <a" in web.get(f"/movies/{items['8 Mile (2002)']}").text
+    assert "TMDB: “Eight Mile” · <a" in web.get(f"/movies/{items['8 Mile (2002)']}").text
     assert "TMDB: not found under this id · <a" in web.get(f"/movies/{items['Gone (2001)']}").text
-    assert "An alien lives with a family." in web.get(f"/tv-shows/{items['ALF']}").text
+    show = web.get(f"/tv-shows/{items['ALF']}").text
+    assert "An alien lives with a family." in show and "Studio: Alien Productions · Network: NBC" in show
+    # Works matched before companies were kept (NULL) are filled in from TMDB's answers once nothing else waits.
+    conn.execute("UPDATE works SET developers = NULL, publishers = NULL")
+    conn.commit()
+    assert media_lookup.fill_companies(conn, client) == 2
+    assert "Studio: Alien Productions · Network: NBC" in web.get(f"/tv-shows/{items['ALF']}").text
+    assert media_lookup.fill_companies(conn, client) == 0
     assert web.get("/covers/tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg").content.startswith(b"poster")
     admin = web.get("/admin").text
     movies = admin[admin.index("<td>Movies</td>"):]

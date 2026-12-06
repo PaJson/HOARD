@@ -146,11 +146,22 @@ def test_candidate_from_an_igdb_record():
     assert c == {"igdb_id": 7, "name": "Halo: Reach", "alt_names": ["Halo Reach"], "year": 2010,
                  "summary": "Noble Team.", "genres": ["Shooter"], "cover": "co1abc",
                  "url": "https://www.igdb.com/games/halo-reach", "type": "Main Game", "main_game": True,
-                 "computer": None, "browser_only": False}
+                 "computer": None, "browser_only": False, "developers": [], "publishers": []}
     assert candidate({"id": 10, "platforms": [6, 48]})["computer"] is True
     assert candidate({"id": 11, "platforms": [22]})["computer"] is False
     assert candidate({"id": 8, "game_type": {"type": "Main Game"}, "version_parent": 7})["main_game"] is False
     assert candidate({"id": 9})["year"] is None
+
+
+def test_developers_and_publishers_from_the_involved_companies():
+    game = {"id": 7, "involved_companies": [
+        {"company": {"name": "Bungie"}, "developer": True, "publisher": False},
+        {"company": {"name": "Microsoft"}, "developer": False, "publisher": True},
+        {"company": {"name": "Bungie"}, "developer": True, "publisher": True},
+        {"company": {}, "developer": True, "publisher": True}]}
+    c = candidate(game)
+    assert (c["developers"], c["publishers"]) == (["Bungie"], ["Microsoft", "Bungie"])
+    assert candidate({"id": 8})["developers"] == []
 
 
 # --- The IGDB client (with a fake HTTP session) --------------------------------------------------------------------
@@ -272,6 +283,10 @@ class FakeCatalog:
         self.terms.append(f"named {term}")
         return [c for c in self.answers.get(f"named {term}", [])]
 
+    def companies(self, ids):
+        self.asked = [*getattr(self, "asked", []), list(ids)]
+        return {i: (["Bungie"], ["Microsoft", "Bungie"]) if i == 1 else ([], []) for i in ids}
+
 
 CATALOG = {
     "Halo: Reach": [cand(1, "Halo: Reach", year=2010, cover="co1")],
@@ -339,10 +354,13 @@ def test_the_game_page_and_the_list_show_the_catalog_data(site):
     web, _conn, _catalog, ids, items, _put, _covers = site
     page = web.get(f"/games/{items['Halo- Reach']}").text
     assert '<img src="/covers/co1.jpg"' in page and "About Halo: Reach" in page
-    row = page.split('<p class="meta catalog">')[1].split("</p>")[0]
-    # "Halo- Reach" is IGDB's "Halo: Reach" in folder spelling, so IGDB's title is not repeated.
-    assert row.startswith("2010 · ") and "IGDB: " not in row and '>IGDB</a>' in row
-    assert row.endswith(f' · matched by name · <a href="/review/{ids["Halo- Reach"]}">Change</a>')
+    facts = page.split('<p class="meta catalog">')[1].split("</p>")[0]
+    notes = page.split('<p class="meta catalog-notes">')[1].split("</p>")[0]
+    # Row 1 holds the facts; row 2 the catalog's title (not repeated here: "Halo- Reach" is IGDB's "Halo: Reach"
+    # in folder spelling), the link and the way to change it.
+    assert facts.startswith("2010 · ") and "IGDB" not in facts
+    assert "IGDB: " not in notes and '>IGDB</a>' in notes
+    assert notes.endswith(f' · matched by name · <a href="/review/{ids["Halo- Reach"]}">Change</a>')
     assert "not sure which game" in web.get(f"/games/{items['Prey']}").text
     listing = web.get("/games?view=grid").text
     assert listing.count('src="/covers/co1.jpg"') == 1  # one entry for both Halo folders
@@ -438,6 +456,54 @@ def test_covers_are_served_only_when_a_work_names_them(site):
     assert r.status_code == 200 and r.content == b"image co2"
     assert web.get("/covers/co9.jpg").status_code == 404
     assert web.get("/covers/..%2Fsecret.jpg").status_code == 404
+
+
+def test_a_match_keeps_the_companies_and_the_page_shows_them(site):
+    web, conn, catalog, ids, items, _put, covers = site
+    # The fixture's candidates carry no companies (as stored before they were read): NULL, to be asked for.
+    assert work(conn, ids["Halo- Reach"])["developers"] is None
+    catalog.answers["Halo: Reach"] = [cand(1, "Halo: Reach", year=2010, cover="co1") | {
+        "developers": ["Bungie"], "publishers": ["Microsoft", "Bungie"]}]
+    conn.execute("UPDATE works SET status = 'pending' WHERE id = ?", (ids["Halo- Reach"],))
+    conn.commit()
+    assert enrich.enrich_pending(conn, catalog, covers) == 1
+    halo = work(conn, ids["Halo- Reach"])
+    assert json.loads(halo["developers"]) == ["Bungie"] and json.loads(halo["publishers"]) == ["Microsoft", "Bungie"]
+    page = web.get(f"/games/{items['Halo- Reach']}").text
+    # The publisher is named only when it is someone other than the developer.
+    assert "Developer: Bungie" in page and "Publisher: Microsoft" in page and "Publisher: Microsoft, Bungie" not in page
+
+
+def test_companies_of_games_matched_earlier_are_filled_in_when_nothing_else_waits(site):
+    _web, conn, catalog, ids, _items, _put, covers = site
+    # Halo and Prey are matched without companies (NULL); Prey is not matched alone, so only Halo has an igdb id.
+    assert enrich.fill_companies(conn, catalog) == 1
+    assert catalog.asked == [[1]]
+    halo = work(conn, ids["Halo- Reach"])
+    assert json.loads(halo["developers"]) == ["Bungie"] and json.loads(halo["publishers"]) == ["Microsoft", "Bungie"]
+    assert enrich.fill_companies(conn, catalog) == 0  # nothing left: not asked again
+    assert len(catalog.asked) == 1
+    # The worker does it too once no work waits.
+    conn.execute("UPDATE works SET developers = NULL WHERE id = ?", (ids["Halo- Reach"],))
+    conn.commit()
+    worker = enrich.Worker(":memory:", covers, catalog)
+    assert worker.round(conn) == 1 and len(catalog.asked) == 2
+
+
+def test_the_game_page_poster_has_the_same_role_labels_as_the_list(site):
+    web, conn, _catalog, _ids, items, _put, _covers = site
+    assert 'class="tags"' not in web.get(f"/games/{items['Prey']}").text
+    conn.execute("UPDATE releases SET role = 'extra' WHERE item_id = ?", (items["Prey"],))
+    conn.commit()
+    page = web.get(f"/games/{items['Prey']}").text
+    assert '<span class="tags"><span class="tag">EXTRA</span></span>' in page
+
+
+def test_company_names_are_shortened():
+    from hoard.web import company_names
+
+    assert company_names(["A", "B", "C"]) == "A, B, C"
+    assert company_names(["A", "B", "C", "D", "E"]) == "A, B, C and 2 more"
 
 
 def test_without_credentials_no_worker_starts(tmp_path, monkeypatch):
@@ -589,6 +655,6 @@ def test_igdbs_title_shows_when_the_folder_has_another_of_its_names(site):
     enrich.enrich_pending(conn, catalog, covers)
     item = conn.execute("SELECT id FROM items WHERE title = 'Biohazard 4'").fetchone()["id"]
     page = web.get(f"/games/{item}").text
-    assert "2005 · RPG · IGDB: “Resident Evil 4” · <a" in page
+    assert "2005 · RPG</p>" in page and "IGDB: “Resident Evil 4” · <a" in page
     # The catalog row comes before the source line.
     assert page.index('class="meta catalog"') < page.index("Library: Local")

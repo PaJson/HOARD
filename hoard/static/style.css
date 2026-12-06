@@ -214,6 +214,20 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .arrow { font-size: 10px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg a { padding: 5px 12px; color: var(--muted); font-size: 13px; }
+/* The view group: icon buttons for Grid and List, and the badges switch, which is drawn like a badge: filled when
+   on, an empty outline when off. */
+.view-group { align-items: stretch; }
+.view-group a { display: flex; align-items: center; padding: 5px 10px; }
+/* In the group the arrow is a plain cell like the others, not a button of its own. */
+.view-group .reverse { border: 0; border-right: 1px solid var(--line); border-radius: 0; font-size: 12px; }
+.badge-switch { display: flex; align-items: center; padding: 0 9px; background: var(--panel); border: 0; border-left: 1px solid var(--line); cursor: pointer; }
+/* Drawn like a badge: a rounded rectangle. On: filled with the accent colour and a white knob on the right. Off:
+   an empty grey outline and the knob on the left. */
+.badge-switch .track { fill: var(--accent); stroke: var(--accent); stroke-width: 1.5; }
+.badge-switch .knob { fill: #fff; transition: x .12s; }
+.badge-switch[aria-pressed="false"] .track { fill: none; stroke: var(--muted); }
+.badge-switch[aria-pressed="false"] .knob { fill: var(--muted); x: 3.5px; }
+.badge-switch:hover .track { stroke: var(--accent); }
 .seg a.on { background: var(--accent); color: #fff; }
 .seg a:hover { text-decoration: none; }
 .counts { color: var(--muted); font-size: 13px; margin-left: auto; align-self: center; }
@@ -242,16 +256,19 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .cover { overflow: hidden; }
 .cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cover .initial { font-size: 56px; font-weight: 700; color: var(--muted); opacity: .5; }
+/* Bottom right: most titles are printed in the upper half of a cover and would be hidden. */
 .badges {
-  position: absolute; top: 8px; right: 8px;
+  position: absolute; bottom: 8px; right: 8px;
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
 }
+.games.no-badges .badges { display: none; }
 .badge {
   padding: 1px 8px; border-radius: 4px;
   color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em;
 }
 .cover.no-game { background: transparent; border-style: dashed; }
-.tags { position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
+/* Bottom left, in the half the badges leave free; a long row wraps instead of running under them. */
+.tags { position: absolute; left: 8px; bottom: 8px; max-width: 50%; display: flex; flex-wrap: wrap; gap: 4px; }
 .tag {
   padding: 0 6px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: .04em;
   background: var(--panel); color: var(--text); border: 1px solid var(--line);
@@ -323,7 +340,19 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
   border: 1px solid var(--line); border-radius: 6px;
 }
 .back:hover { text-decoration: none; border-color: var(--accent); color: var(--accent); }
-.item-head { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+/* The title is above the poster and the text always beside it. The poster column (poster and dates) sets the
+   height; the description (and links) fill what is left of it under the info rows and scroll when longer.
+   Stacked, with no scrolling, on a narrow screen. */
+.item-head { display: flex; gap: 24px; align-items: stretch; }
+.item-head .side { flex: none; width: 180px; }
+.item-head .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.item-head .info > * { flex: none; }
+.item-head .info .meta:first-child { margin-top: 0; }
+.item-head .dates { margin-top: 8px; font-size: 13px; }
+/* flex-basis 0 keeps the description's own height out of the row's height, so it cannot push the row taller; the
+   minimum keeps a few lines even when the info rows above are many. */
+.item-head .desc { flex: 1 1 0; min-height: 5em; overflow-y: auto; margin-top: 8px; padding-right: 8px; }
+.item-head .desc > p:first-child { margin-top: 0; }
 .cover.large { width: 180px; flex: none; }
 .meta { color: var(--muted); margin: 0; }
 .warn { color: var(--warn); }
@@ -422,10 +451,13 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
 }
 
 @media (max-width: 560px) {
+  .item-head { flex-direction: column; }
+  .item-head .desc { flex: none; overflow: visible; }
   .top { gap: 14px; }
   .top nav { gap: 12px; overflow-x: auto; scrollbar-width: none; }
   .cands { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .cover.large { width: 120px; }
+  .item-head .side { width: 120px; }
   .vrow { grid-template-columns: minmax(0, 1fr) 90px 100px; }
   .vrow .files, .vrow .date { display: none; }
   .games.list .game, .lhead { grid-template-columns: minmax(0, 1fr) 100px; }

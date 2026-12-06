@@ -94,7 +94,7 @@ def test_games_toolbar_uses_selects_and_keeps_the_choice(web):
     html = web[0].get("/games?origin=GOG&sort=added").text
     assert 'class="chrome"' in html and 'class="toolbar"' in html
     assert '<option value="GOG" selected>' in html and '<option value="added" selected>' in html
-    assert 'name="has"' in html and 'class="seg"' in html
+    assert 'name="has"' in html and 'class="seg view-group"' in html
     # The genre filter is there even with no catalog lookup (greyed out), and the counts sit on the tab row, so
     # neither the toolbar's shape nor the counts' place changes from tab to tab.
     assert '<select name="genre" disabled>' in html
@@ -189,7 +189,7 @@ def item_id(client, key):
         conn.close()
 
 
-def test_more_than_two_badges_collapse_into_a_counter(web):
+def test_more_than_three_badges_collapse_into_a_counter(web):
     client = web[0]
     origins = ["GitHub", "GitLab", "P2P", "Release", "SCS"]
     push(client, "Many", item("many", "Many Origins", releases=[
@@ -197,9 +197,9 @@ def test_more_than_two_badges_collapse_into_a_counter(web):
 
     block = card(client.get("/games").text, "Many Origins")
 
-    assert ">GitHub<" in block and ">GitLab<" in block
-    assert ">P2P<" not in block and ">+3<" in block
-    assert 'title="P2P, Release, SCS"' in block
+    assert ">GitHub<" in block and ">GitLab<" in block and ">P2P<" in block
+    assert ">Release<" not in block and ">+2<" in block
+    assert 'title="Release, SCS"' in block
     page = client.get(f"/games/{item_id(client, 'many')}").text
     assert all(f">{o}<" in page for o in origins)  # the item page keeps every badge
 
@@ -438,6 +438,17 @@ def test_grid_and_list_are_the_same_markup_so_the_browser_can_switch_without_ask
     assert 'a[data-view]' in script and "hoard_layout=" in script
 
 
+def test_badges_can_be_switched_off_and_the_choice_is_remembered(web):
+    client = web[0]
+    on = client.get("/games?view=grid").text
+    assert 'class="games grid" id="games"' in on and 'id="badge-toggle" class="badge-switch" aria-pressed="true"' in on
+    assert "hoard_badges=" in client.get("/static/app.js").text
+    client.cookies.set("hoard_badges", "off")
+    off = client.get("/games?view=grid").text
+    assert 'class="games grid no-badges" id="games"' in off and 'aria-pressed="false"' in off
+    assert ".games.no-badges .badges" in client.get("/static/style.css").text
+
+
 def test_view_cookie_can_be_written_by_the_page_script(web):
     r = web[0].get("/games?view=list")
     cookie = r.headers["set-cookie"]
@@ -503,4 +514,4 @@ def test_the_list_swaps_in_place_and_keeps_the_search_field(web):
     assert '<div id="browse" hx-boost="true" hx-target="#browse" hx-select="#browse" hx-swap="outerHTML">' in page
     assert 'id="q" hx-preserve' in page and 'data-search="Search Games"' in page
     assert 'id="games" hx-boost="false"' in page and '<div class="lhead" hx-boost="true">' in page
-    assert 'class="seg" aria-label="View" hx-boost="false"' in page
+    assert 'class="seg view-group" aria-label="View" hx-boost="false"' in page

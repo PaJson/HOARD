@@ -181,6 +181,8 @@ SORT_KEYS = {
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
 VIEWS = ("grid", "list")
 VIEW_COOKIE = "hoard_layout"
+# "off" in this cookie hides the origin badges on the posters; the page script writes it when the box is ticked off.
+BADGES_COOKIE = "hoard_badges"
 
 
 
@@ -444,7 +446,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         "genre": genre, "genres": found["genres"], "list_query": list_query(found),
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "reversed": order != DEFAULT_ORDER[sort], "count_label": f"{cat.count_noun.capitalize()}s",
-        "view": view, "views": VIEWS, "letters": letters,
+        "view": view, "views": VIEWS, "letters": letters, "badges": request.cookies.get(BADGES_COOKIE) != "off",
         "n_games": len(entries), "n_copies": sum(1 for e in entries if e["game_copies"] > 1),
     })
     if chosen:
@@ -474,13 +476,20 @@ def show(request: Request, item_id: int, f: ListQuery = Depends(),
     return item_page(request, CATEGORIES["tv"], item_id, conn, f)
 
 
+def company_names(names: list[str], shown: int = 3) -> str:
+    """Join company names, the first few only: 'A, B, C and 2 more'."""
+    if len(names) <= shown:
+        return ", ".join(names)
+    return f"{', '.join(names[:shown])} and {len(names) - shown} more"
+
+
 def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dict[str, str],
                  admin: bool = False, heading: libraries.Title | None = None) -> list[dict[str, Any]]:
     """Return the parts of the catalog row under the heading: year, genres, the catalog's links and its state.
 
     `title` is the folder's name. Whichever of it and the catalog's title the heading does not show is named here,
     unless it is the heading in other words (the year in brackets, case and punctuation do not count). A part with
-    `url` is a link, `here` marks a link inside HOARD.
+    `url` is a link, `here` marks a link inside HOARD, `fact` one of the facts about the work (the page's first row).
     """
     system = cat.lookup.upper()
     # Searched by name (every game; a movie or show without an id): a match may be wrong, so the admin can change it.
@@ -488,9 +497,16 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
     parts: list[dict[str, Any]] = []
     if work and work["status"] == "matched":
         if work["release_year"]:
-            parts.append({"text": str(work["release_year"])})
+            parts.append({"text": str(work["release_year"]), "fact": True})
         if genres := json.loads(work["genres"] or "[]"):
-            parts.append({"text": ", ".join(genres)})
+            parts.append({"text": ", ".join(genres), "fact": True})
+        developers = json.loads(work["developers"] or "[]")
+        publishers = json.loads(work["publishers"] or "[]")
+        if developers:
+            parts.append({"text": f"{cat.maker_label}: {company_names(developers)}", "fact": True})
+        # The publisher is named when it is someone else (a studio that publishes its own game says it once).
+        if others := [p for p in publishers if p not in developers]:
+            parts.append({"text": f"{cat.publisher_label}: {company_names(others)}", "fact": True})
         if heading and heading.catalog:
             # The heading is the catalog's: the folder's own name is the one to mention.
             if matching.normalize(matching.search_term(title)) != matching.normalize(heading.text):
@@ -641,6 +657,8 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
         "description": next((c["description"] for c in copies if c["description"]), None)
         or (work["description"] if work else None),
         "folders": len(copies), "added": added,
+        # The same DLC / UPD / EXTRA labels as on the list's posters: which other kinds of release the title holds.
+        "tags": [EXTRA_ROLES[s["role"]][0] for s in sections if s["role"] in EXTRA_ROLES],
         # Only worth showing when something arrived after the game itself.
         "updated": updated if updated != added else "",
         "links": links, "missing": item["missing_since"],
