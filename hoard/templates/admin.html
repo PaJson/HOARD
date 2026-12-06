@@ -10,13 +10,20 @@ disks, shares, later store accounts); each place is a source, scanned on its own
 cannot be read. The folder agent asks for its places before every scan, so a change here needs no restart. The grey
 text says what reads a place (<em>folder</em>: the folder agent) and its source id.</p>
 {% if done %}<p class="ok">{{ done }}</p>{% endif %}
-{% if rename %}
-<form method="post" action="/admin/libraries/rename" class="adm-test warn-box">
-  <input type="hidden" name="old" value="{{ rename }}">
-  <label>Rename the library {{ rename }} to <input name="new" required maxlength="100" size="24" value="{{ rename }}" autofocus></label>
-  <button type="submit">Rename</button> <a href="/admin#libraries">Cancel</a>
-  {% for e in errors %}<span class="warn-text">{{ e }}</span>{% endfor %}
-  <span class="meta">Every place of it gets the new name; only the tab changes. The name of another library joins the two.</span>
+{% if library %}
+<form method="post" action="/admin/libraries/settings" class="settings warn-box" id="library-form">
+  <input type="hidden" name="old" value="{{ library.name }}">
+  {% for e in errors %}<p class="warn-text">{{ e }}</p>{% endfor %}
+  {% call row("Every place of it gets the new name; only the tab changes. The name of another library joins the two, which keep that library's settings.") %}
+    <label>Name <input name="new" required maxlength="100" size="24" value="{{ library.name }}" autofocus></label>{% endcall %}
+  {% call row("Where its titles come from, first choice first: a catalog gives its title once a " ~ ('game' if 'games' in library.categories else 'title') ~ " is matched there, and the next choice is tried when it is not. The folder's own name is always the last resort. In this library's tab these choices decide; where its titles meet another library's (the All tab, a page with copies in both), a catalog either library chose wins, the library with the oldest copy first.") %}
+    {% for slot in library.slots %}<label>{{ loop.index }}.
+      <select name="title{{ loop.index }}">{% if not loop.first %}<option value="">(nothing)</option>{% endif %}
+        {% for key, name in library.choices %}<option value="{{ key }}" {{ 'selected' if key == slot }}>{{ name }}</option>{% endfor %}
+      </select></label>{% endfor %}{% endcall %}
+  {% if library.media %}{% call row("TMDB gives a movie's or show's title in its original language; with this on, the international title follows in brackets when it is not the same: <em>Jägarna (The Hunters)</em>.") %}
+    <label><input type="checkbox" name="international" {{ 'checked' if library.international }}> Show the international title too</label>{% endcall %}{% endif %}
+  {% call row('') %}<button type="submit">Save</button> <a href="/admin#libraries">Cancel</a>{% endcall %}
 </form>
 {% endif %}
 {% if gone %}
@@ -53,7 +60,7 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
 
 <h3 id="place">{% if form.id %}Change the place {{ form.path }}{% else %}Add a place{% endif %}</h3>
 {% if preview %}{% include '_place_preview.html' %}{% endif %}
-{% if errors and not rename %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if errors and not library %}<ul class="warn-text">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
 {% if agents %}
 <form method="post" action="/admin/places" class="settings">
   <input type="hidden" name="action" value="{{ 'edit' if form.id else 'add' }}">

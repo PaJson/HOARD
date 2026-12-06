@@ -9,7 +9,7 @@ from hoard import db, enrich, media_lookup, tmdb
 from hoard.admin import create_source
 from hoard.main import create_app
 
-MOVIE = {"id": 65, "title": "8 Mile", "overview": "A rapper from Detroit.", "release_date": "2002-11-08",
+MOVIE = {"id": 65, "title": "8 Mile", "original_title": "8 Mile", "overview": "A rapper from Detroit.", "release_date": "2002-11-08",
          "genres": [{"id": 18, "name": "Drama"}, {"id": 10402, "name": "Music"}], "poster_path": "/7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg"}
 SHOW = {"id": 1490, "name": "ALF", "overview": "An alien lives with a family.", "first_air_date": "1986-09-22",
         "genres": [{"id": 35, "name": "Comedy"}], "poster_path": None}
@@ -53,7 +53,7 @@ def test_cover_ids_and_work_fields():
     assert tmdb.cover_id("/7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg") == "tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa"
     assert tmdb.cover_id("/../x.jpg") is None and tmdb.cover_id(None) is None
     fields = tmdb.work_fields("movies", MOVIE)
-    assert fields == {"title": "8 Mile", "description": "A rapper from Detroit.", "genres": ["Drama", "Music"],
+    assert fields == {"title": "8 Mile", "original_title": "8 Mile", "description": "A rapper from Detroit.", "genres": ["Drama", "Music"],
                       "release_year": 2002, "cover": "tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa",
                       "url": "https://www.themoviedb.org/movie/65", "tmdb_id": "65"}
     assert tmdb.work_fields("tv", SHOW)["url"] == "https://www.themoviedb.org/tv/1490"

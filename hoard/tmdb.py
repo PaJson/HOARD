@@ -115,7 +115,9 @@ def work_fields(category: str, answer: dict[str, Any]) -> dict[str, Any]:
     """Turn a TMDB movie or show into the work's columns: title, description, genres, year, cover, url, tmdb id."""
     kind = "movie" if category == "movies" else "tv"
     date = answer.get("release_date") or answer.get("first_air_date") or ""
-    return {"title": answer.get("title") or answer.get("name"), "description": answer.get("overview") or None,
+    return {"title": answer.get("title") or answer.get("name"),
+            "original_title": answer.get("original_title") or answer.get("original_name"),
+            "description": answer.get("overview") or None,
             "genres": [g["name"] for g in answer.get("genres") or [] if g.get("name")],
             "release_year": int(date[:4]) if date[:4].isdigit() else None,
             "cover": cover_id(answer.get("poster_path")),

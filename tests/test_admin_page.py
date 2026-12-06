@@ -415,10 +415,14 @@ def test_a_library_is_renamed_with_all_its_places_at_once(env, tmp_path):
         change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="group-folders")
     change(client, action="add", library="Movies", path="/srv/Media/Movies", layout="movies")
     page = client.get("/admin").text
-    assert 'href="/admin?rename=Games%20%28GOG%29#libraries"' in page
-    assert 'Rename the library Games (GOG) to' in client.get("/admin", params={"rename": "Games (GOG)"}).text
+    assert 'href="/admin?library=Games%20%28GOG%29#library-form"' in page
+    form = client.get("/admin", params={"library": "Games (GOG)"}).text
+    assert 'name="new" required maxlength="100" size="24" value="Games (GOG)"' in form
+    # A games library is offered IGDB for its titles, and no international title (that is for movies and shows).
+    assert '<option value="igdb"' in form and "tmdb" not in form.split('id="library-form"')[1].split("</form>")[0]
+    assert "Show the international title too" not in form
 
-    r = client.post("/admin/libraries/rename", data={"old": "Games (GOG)", "new": " GOG  games "},
+    r = client.post("/admin/libraries/settings", data={"old": "Games (GOG)", "new": " GOG  games "},
                     follow_redirects=False)
     assert r.headers["location"] == "/admin?done=renamed#libraries"
     labels = [row[0] for row in conn.execute("SELECT label FROM sources WHERE kind = 'folder' ORDER BY id")]
@@ -427,15 +431,15 @@ def test_a_library_is_renamed_with_all_its_places_at_once(env, tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 3  # the first scans of the new places
 
     # The name of another library joins the two; an empty name is refused and changes nothing.
-    r = client.post("/admin/libraries/rename", data={"old": "Movies", "new": "GOG games"}, follow_redirects=False)
+    r = client.post("/admin/libraries/settings", data={"old": "Movies", "new": "GOG games"}, follow_redirects=False)
     assert r.headers["location"] == "/admin?done=joined#libraries"
-    r = client.post("/admin/libraries/rename", data={"old": "GOG games", "new": "  "})
+    r = client.post("/admin/libraries/settings", data={"old": "GOG games", "new": "  "})
     assert r.status_code == 400 and "Give the library a name." in r.text
-    r = client.post("/admin/libraries/rename", data={"old": "Nope", "new": "X"})
+    r = client.post("/admin/libraries/settings", data={"old": "Nope", "new": "X"})
     assert r.status_code == 400 and "There is no library" in r.text
     assert {row[0] for row in conn.execute("SELECT label FROM sources WHERE kind = 'folder'")} == {"GOG games", "Local"}
 
 
 def test_renaming_a_library_is_for_the_admin_only(env, visitor):
-    r = env["client"].post("/admin/libraries/rename", data={"old": "Local", "new": "X"}, follow_redirects=False)
+    r = env["client"].post("/admin/libraries/settings", data={"old": "Local", "new": "X"}, follow_redirects=False)
     assert r.status_code == 403

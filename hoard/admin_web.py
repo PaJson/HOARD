@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import admin_auth, enrich, events, folder_pick, layouts, notify, places, tmdb, trees
+from . import libraries as library_settings
 from .admin import delete_source
 from .admin_auth import ADMIN
 from .categories import CATEGORIES, item_url
@@ -65,9 +66,18 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
             newest[r["kind"]] = max(newest.get(r["kind"], ""), r["last_snapshot_at"])
     found: dict[str, dict[str, Any]] = {}
     now = datetime.now(UTC) if now is None else now
+    settings = library_settings.load(conn)
+    known = layouts.load(conn)
     for r in rows:
-        lib = found.setdefault(r["label"], {"name": r["label"], "color": badge_color(r["label"], r["badge_color"]),
-                                            "places": []})
+        lib = found.get(r["label"])
+        if lib is None:
+            own = library_settings.get(settings, r["label"])
+            lib = found[r["label"]] = {
+                "name": r["label"], "color": badge_color(r["label"], r["badge_color"]), "places": [],
+                "titles": own.titles, "international": own.international, "categories": set(),
+                "title_text": ", then ".join(library_settings.SOURCE_NAMES[t] for t in own.titles)}
+        if (layout := known.get(r["layout"] or "")) is not None:
+            lib["categories"].add(layout.category)
         last = r["last_snapshot_at"]
         lib["places"].append({
             "id": r["id"], "kind": r["kind"], "where": r["root_path"] or r["kind"], "current": r["current"] or 0,
@@ -131,8 +141,9 @@ DONE = {
     "deleted": "Place deleted with its items.",
     "forgot": "The missing items were forgotten.",
     "reread": "Saved and applied at once to the place's last scan; that reports no news.",
-    "renamed": "Library renamed: its tab has the new name; nothing was scanned again and nothing is news.",
-    "joined": "Library renamed to the name of another one: its places joined that library's tab.",
+    "library": "Library saved: its titles follow the new settings at once; nothing was scanned again.",
+    "renamed": "Library renamed and saved: its tab has the new name; nothing was scanned again and nothing is news.",
+    "joined": "Library renamed to the name of another one: its places joined that library's tab and its settings.",
 }
 # Added to what the page says when the folder could not be looked at in time (saved anyway).
 UNCHECKED = ("added", "rescan")
@@ -149,6 +160,20 @@ def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, st
         return {"layout": layouts.DEFAULT}
     return {"id": str(edit), "library": place.library, "path": place.path, "layout": place.layout,
             "origin": place.origin, "bundle": ", ".join(place.bundle)}
+
+
+def library_form(lib: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return what a library's settings form offers: its title list, padded to the slots, and the choices per slot.
+
+    The choices are the folder's name and the catalogs of the categories its places hold (IGDB for games).
+    """
+    if lib is None:
+        return None
+    offered = [library_settings.FOLDER] + [c.lookup for c in CATEGORIES.values()
+                                           if c.key in lib["categories"] and c.lookup]
+    choices = [(key, library_settings.SOURCE_NAMES[key]) for key in dict.fromkeys(offered)]
+    slots = (lib["titles"] + [""] * library_settings.TITLE_SLOTS)[:library_settings.TITLE_SLOTS]
+    return {**lib, "choices": choices, "slots": slots, "media": bool(lib["categories"] & {"movies", "tv"})}
 
 
 def polling(found: list[dict[str, Any]]) -> bool:
@@ -172,10 +197,10 @@ def missing(conn: sqlite3.Connection, source_id: int | None) -> dict[str, Any] |
 
 def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, delete: int | None = None,
            done: str = "", fields: dict[str, str] | None = None, errors: list[str] | None = None,
-           rename: str = "", preview: dict[str, Any] | None = None, gone: int | None = None) -> HTMLResponse:
+           library: str = "", preview: dict[str, Any] | None = None, gone: int | None = None) -> HTMLResponse:
     """Render the Admin page, with the place form filled in for an edit or after a refused change.
 
-    `rename` names a library whose rename form is shown (with `errors` after a refused rename); `preview` is what
+    `library` names a library whose settings form is shown (with `errors` after a refused save); `preview` is what
     the place form's settings would make of the place's last scan (trees.preview); `gone` a source whose missing
     items are listed with a button that forgets them.
     """
@@ -196,7 +221,7 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
         "done": DONE.get(done.removesuffix("-slow"), "") + (SLOW_NOTE if done.endswith("-slow") else ""),
         "doomed": doomed,
         "preview": preview,
-        "rename": rename if conn.execute("SELECT 1 FROM sources WHERE label = ?", (rename,)).fetchone() else "",
+        "library": library_form(next((lib for lib in found if lib["name"] == library), None)),
         "clients": conn.execute("SELECT id, label, created_at FROM clients ORDER BY id").fetchall(),
         "catalogs": catalogs(conn),
         "cached": conn.execute("SELECT COUNT(*) FROM api_cache").fetchone()[0],
@@ -210,13 +235,13 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
 
 
 @router.get("/admin", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
-def admin(request: Request, edit: int | None = None, delete: int | None = None, done: str = "", rename: str = "",
+def admin(request: Request, edit: int | None = None, delete: int | None = None, done: str = "", library: str = "",
           missing: int | None = None, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the Admin page; ?edit=ID fills the place form, ?delete=ID asks first.
 
-    ?rename=NAME shows the form that renames a library, ?missing=ID lists a place's missing items.
+    ?library=NAME shows a library's settings (name, titles), ?missing=ID lists a place's missing items.
     """
-    return render(request, conn, edit, delete, done, rename=rename, gone=missing)
+    return render(request, conn, edit, delete, done, library=library, gone=missing)
 
 
 @router.get("/admin/libraries", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
@@ -266,11 +291,12 @@ async def preview_place(request: Request, conn: sqlite3.Connection = Depends(get
     return render(request, conn, fields=fields, preview=found)
 
 
-@router.post("/admin/libraries/rename", include_in_schema=False, dependencies=ADMIN)
-async def rename_library(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
-    """Give a library (every source with its name) a new name: one change instead of one per place.
+@router.post("/admin/libraries/settings", include_in_schema=False, dependencies=ADMIN)
+async def library_settings_save(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Save a library's settings: its name (every source with it at once) and where its titles come from.
 
-    Items are keyed by folder name, so only the tab changes. A name another library has joins the two.
+    Items are keyed by folder name, so a new name only changes the tab. A name another library has joins the two,
+    which keep that library's settings. Titles follow the settings at once: nothing is scanned or stored again.
     """
     from .review import form
 
@@ -284,11 +310,14 @@ async def rename_library(request: Request, conn: sqlite3.Connection = Depends(ge
     elif len(new) > places.NAME_MAX:
         errors.append(f"A name may be at most {places.NAME_MAX} characters.")
     if errors:
-        return render(request, conn, errors=errors, rename=old)
-    joined = new != old and conn.execute("SELECT 1 FROM sources WHERE label = ?", (new,)).fetchone() is not None
-    with conn:
-        conn.execute("UPDATE sources SET label = ? WHERE label = ?", (new, old))
-    return RedirectResponse(f"/admin?done={'joined' if joined else 'renamed'}#libraries", status_code=303)
+        return render(request, conn, errors=errors, library=old)
+    titles = [fields.get(f"title{n}", "") for n in range(1, library_settings.TITLE_SLOTS + 1)]
+    joined = library_settings.rename(conn, old, new)
+    if not joined:
+        library_settings.save(conn, library_settings.Library(new, [t for t in titles if t],
+                                                             fields.get("international") == "on"))
+    done = "joined" if joined else "renamed" if new != old else "library"
+    return RedirectResponse(f"/admin?done={done}#libraries", status_code=303)
 
 
 @router.post("/admin/places", include_in_schema=False, dependencies=ADMIN)

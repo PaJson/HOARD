@@ -16,11 +16,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import events, layouts, own_rules, rule_set
 from .admin_auth import ADMIN
+from .categories import MEDIA_IDS
 from .classify import MATCHES, ROLES, SCOPES, Rules, release_words, scope_of, tokens_of
 from .deps import get_conn
 from .folder_check import (
     RULE_TITLES,
     Finding,
+    catalog_name_findings,
     judge_at_name,
     judge_entry,
     judge_outside,
@@ -29,6 +31,7 @@ from .folder_check import (
     spelling_findings,
     suggest_name,
 )
+from .grouping import copy_key, game_keys
 from .web import templates
 
 router = APIRouter()
@@ -378,25 +381,78 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
     for n in conn.execute("SELECT source_id, path, kind, message FROM notes ORDER BY path COLLATE NOCASE"):
         message = n["message"] or NOTE_TEXT.get(n["kind"]) or n["kind"]
         notes.setdefault(n["source_id"], []).append(Finding(n["kind"], n["path"], message))
+    no_id = media_without_id(conn)
     places = []
     titles = []
     for src in conn.execute("SELECT id, label, root_path, layout, last_snapshot_at FROM sources"
                             " ORDER BY label COLLATE NOCASE, id"):
         games = by_source.get(src["id"], {})
-        if not games and src["id"] not in notes:
-            continue
         layout = known.get(src["layout"] or "")
-        if layout is None or layout.kind != "games":
-            layout = fallback
-        findings = [f for title, rows in games.items() for f in check_game(title, rows, layout, rules)]
-        findings += notes.get(src["id"], [])
-        titles.append((src["label"], list(games)))
+        media = no_id.get(src["id"], []) if layout is not None and layout.kind != "games" else None
+        if media is not None:
+            # A movies or shows place: what the check knows there is whether a folder has an id.
+            findings, count = media + notes.get(src["id"], []), media_count(conn, src["id"])
+        else:
+            if not games and src["id"] not in notes:
+                continue
+            findings = [f for title, rows in games.items()
+                        for f in check_game(title, rows, layout or fallback, rules)]
+            findings += notes.get(src["id"], [])
+            titles.append((src["label"], list(games)))
+            count = len(games)
         places.append({"id": src["id"], "name": src["label"], "where": src["root_path"] or "", "layout": src["layout"] or "",
-                       "snapshot": src["last_snapshot_at"], "games": len(games),
-                       "problems": sum(not f.hint for f in findings), "hints": sum(f.hint for f in findings),
-                       "groups": grouped(findings)})
-    spelling = spelling_findings(titles) if len(titles) > 1 else []
-    return {"places": places, "spelling": spelling, "spelling_title": RULE_TITLES["spelling"]}
+                       "snapshot": src["last_snapshot_at"], "games": count, "noun": "folder" if media is not None
+                       else "game folder", "problems": sum(not f.hint for f in findings),
+                       "hints": sum(f.hint for f in findings), "groups": grouped(findings)})
+    across = spelling_findings(titles) if len(titles) > 1 else []
+    across += catalog_name_findings(catalog_groups(conn))
+    return {"places": places, "across": grouped(across)}
+
+
+def media_count(conn: sqlite3.Connection, source_id: int) -> int:
+    """Return how many current movie or show folders a place holds."""
+    return conn.execute("SELECT COUNT(*) FROM items WHERE source_id = ? AND missing_since IS NULL",
+                        (source_id,)).fetchone()[0]
+
+
+def media_without_id(conn: sqlite3.Connection) -> dict[int, list[Finding]]:
+    """Return per source its current movie and show folders that carry no id, so no catalog looks them up."""
+    found: dict[int, list[Finding]] = {}
+    for r in conn.execute("SELECT source_id, key, title, external_ids FROM items WHERE missing_since IS NULL"
+                          " AND category IN ('movies', 'tv') ORDER BY title COLLATE NOCASE"):
+        ids = json.loads(r["external_ids"] or "{}")
+        if not any(ids.get(s) for s in MEDIA_IDS):
+            path = r["key"].removeprefix("folder:")
+            found.setdefault(r["source_id"], []).append(Finding(
+                "no-id", path, "no {tmdb-N}, {tvdb-N} or {imdb-ttN} in its name: add one to have it looked up"))
+    return found
+
+
+def catalog_groups(conn: sqlite3.Connection) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Return every title a catalog matched with its current folders: (catalog title, [(library, folder name)]).
+
+    Games are joined by their IGDB game, movies and shows by their id; the original-language title comes first.
+    """
+    keys = game_keys(conn)
+    titles: dict[tuple[str, tuple[str, str]], str] = {}
+    for w in conn.execute("SELECT w.category, w.group_key, w.title, w.original_title, e.value AS igdb FROM works w"
+                          " LEFT JOIN external_ids e ON e.work_id = w.id AND e.system = 'igdb'"
+                          " WHERE w.status = 'matched' AND w.title IS NOT NULL"):
+        title = w["original_title"] or w["title"]
+        if w["category"] == "games":
+            if w["igdb"]:
+                titles[("games", ("igdb", w["igdb"]))] = title
+        else:
+            system, _, value = w["group_key"].partition(":")
+            titles[(w["category"], (system, value))] = title
+    groups: dict[tuple[str, tuple[str, str]], list[tuple[str, str]]] = {}
+    for r in conn.execute("SELECT i.category, i.title, i.external_ids, s.label FROM items i"
+                          " JOIN sources s ON s.id = i.source_id WHERE i.missing_since IS NULL"
+                          " AND i.category IN ('games', 'movies', 'tv')"):
+        key = (r["category"], copy_key(keys, r["category"], r["title"], r["external_ids"]))
+        if key in titles:
+            groups.setdefault(key, []).append((r["label"], r["title"]))
+    return [(titles[key], folders) for key, folders in groups.items()]
 
 
 @router.get("/admin/folders", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
