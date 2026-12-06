@@ -88,9 +88,9 @@ def test_sort_drop_down_has_all_columns_and_a_reverse_button(client):
     for key in ("title", "origin", "count", "size", "added", "updated"):
         assert f'<option value="{key}"' in html
     assert '<option value="size" selected>' in html
-    assert 'class="reverse" href="/games?sort=size&amp;dir=asc"' in html
+    assert 'class="reverse" hx-boost="true" href="/games?sort=size&amp;dir=asc"' in html
     # Without a chosen order the button offers the opposite of the default one.
-    assert 'class="reverse" href="/games?dir=desc"' in client.get("/games").text
+    assert 'class="reverse" hx-boost="true" href="/games?dir=desc"' in client.get("/games").text
 
 
 def test_the_letter_bar_is_only_for_title_from_a_to_z(client):

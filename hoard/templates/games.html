@@ -64,12 +64,18 @@
       <select name="sort">
         {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ cat.origin_label if key == 'origin' else count_label if key == 'count' else label }}</option>{% endfor %}
       </select>
-      <a class="reverse" href="{{ link(dir='asc' if order == 'desc' else 'desc') }}" title="Reverse the order">{{ '\u25b2' if order == 'asc' else '\u25bc' }}</a>
     </label>
-    {# Shown or hidden by the browser (no request); remembered in a cookie the server reads. #}
-    <label class="badge-toggle" title="Show the origin badges on the posters"><input type="checkbox" id="badge-toggle" {{ 'checked' if badges }}> Badges</label>
-    <span class="seg" aria-label="View" hx-boost="false">
-      {% for v in views %}<a href="{{ link(view=v) }}" data-view="{{ v }}" class="{{ 'on' if view == v }}">{{ v|capitalize }}</a>{% endfor %}
+    {# One group: Grid, List and the badges switch. All three work in the browser, with no request; the choices are
+       remembered in cookies the server reads. #}
+    <span class="seg view-group" aria-label="View" hx-boost="false">
+      {# The sort order's arrow is the one member that asks the server (it swaps the list in place), so it boosts. #}
+      <a class="reverse" hx-boost="true" href="{{ link(dir='asc' if order == 'desc' else 'desc') }}" title="Reverse the order" aria-label="Reverse the order">{{ '\u25b2' if order == 'asc' else '\u25bc' }}</a>
+      {% for v in views %}<a href="{{ link(view=v) }}" data-view="{{ v }}" class="{{ 'on' if view == v }}" title="{{ v|capitalize }}" aria-label="{{ v|capitalize }}">
+        {%- if v == 'grid' %}<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="currentColor"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/></g></svg>
+        {%- else %}<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="currentColor"><rect x="1" y="2" width="3" height="3" rx="1"/><rect x="6" y="2" width="9" height="3" rx="1"/><rect x="1" y="6.5" width="3" height="3" rx="1"/><rect x="6" y="6.5" width="9" height="3" rx="1"/><rect x="1" y="11" width="3" height="3" rx="1"/><rect x="6" y="11" width="9" height="3" rx="1"/></g></svg>{% endif -%}
+      </a>{% endfor %}
+      <button type="button" id="badge-toggle" class="badge-switch" aria-pressed="{{ 'true' if badges else 'false' }}"
+              title="Show the origin badges on the posters (grid)"><span class="badge">Badges</span></button>
     </span>
   </form>
 </div></div>

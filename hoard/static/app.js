@@ -305,13 +305,15 @@ document.addEventListener("keydown", (event) => {
 });
 
 // Badges on or off on the posters: a class on #games, no request; remembered in a cookie the server also reads.
-document.addEventListener("change", (event) => {
-  const box = event.target.closest("#badge-toggle");
-  if (!box) {
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("#badge-toggle");
+  if (!button) {
     return;
   }
-  document.getElementById("games")?.classList.toggle("no-badges", !box.checked);
-  document.cookie = "hoard_badges=" + (box.checked ? "on" : "off") + "; path=/; max-age=31536000; samesite=lax";
+  const on = button.getAttribute("aria-pressed") !== "true";
+  button.setAttribute("aria-pressed", String(on));
+  document.getElementById("games")?.classList.toggle("no-badges", !on);
+  document.cookie = "hoard_badges=" + (on ? "on" : "off") + "; path=/; max-age=31536000; samesite=lax";
 });
 
 // Grid / List: both show the same games, so the layout is switched here, without asking the server.

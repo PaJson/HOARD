@@ -94,7 +94,7 @@ def test_games_toolbar_uses_selects_and_keeps_the_choice(web):
     html = web[0].get("/games?origin=GOG&sort=added").text
     assert 'class="chrome"' in html and 'class="toolbar"' in html
     assert '<option value="GOG" selected>' in html and '<option value="added" selected>' in html
-    assert 'name="has"' in html and 'class="seg"' in html
+    assert 'name="has"' in html and 'class="seg view-group"' in html
     # The genre filter is there even with no catalog lookup (greyed out), and the counts sit on the tab row, so
     # neither the toolbar's shape nor the counts' place changes from tab to tab.
     assert '<select name="genre" disabled>' in html
@@ -441,11 +441,11 @@ def test_grid_and_list_are_the_same_markup_so_the_browser_can_switch_without_ask
 def test_badges_can_be_switched_off_and_the_choice_is_remembered(web):
     client = web[0]
     on = client.get("/games?view=grid").text
-    assert 'class="games grid" id="games"' in on and 'id="badge-toggle" checked' in on
+    assert 'class="games grid" id="games"' in on and 'id="badge-toggle" class="badge-switch" aria-pressed="true"' in on
     assert "hoard_badges=" in client.get("/static/app.js").text
     client.cookies.set("hoard_badges", "off")
     off = client.get("/games?view=grid").text
-    assert 'class="games grid no-badges" id="games"' in off and 'id="badge-toggle" checked' not in off
+    assert 'class="games grid no-badges" id="games"' in off and 'aria-pressed="false"' in off
     assert ".games.no-badges .badges" in client.get("/static/style.css").text
 
 
@@ -514,4 +514,4 @@ def test_the_list_swaps_in_place_and_keeps_the_search_field(web):
     assert '<div id="browse" hx-boost="true" hx-target="#browse" hx-select="#browse" hx-swap="outerHTML">' in page
     assert 'id="q" hx-preserve' in page and 'data-search="Search Games"' in page
     assert 'id="games" hx-boost="false"' in page and '<div class="lhead" hx-boost="true">' in page
-    assert 'class="seg" aria-label="View" hx-boost="false"' in page
+    assert 'class="seg view-group" aria-label="View" hx-boost="false"' in page
