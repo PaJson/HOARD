@@ -24,8 +24,8 @@ htmlcov/
 .mypy_cache/
 
 # Runtime data (database, cached images, staging)
-data/
-ntfy-data/
+/data/
+/ntfy-data/
 *.sqlite
 *.sqlite3
 *.db
