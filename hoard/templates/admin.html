@@ -18,6 +18,20 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   <span class="meta">Every place of it gets the new name; only the tab changes. The name of another library joins the two.</span>
 </form>
 {% endif %}
+{% if gone %}
+<div class="warn-box">
+  <p>{{ gone.found|length|plural('item') }} of {{ gone.place.label }} ({{ gone.place.root_path or gone.place.kind }})
+  {{ 'was' if gone.found|length == 1 else 'were' }} not in its last scans. HOARD keeps a missing item for 30 days, in
+  case its folder comes back (a share that was briefly away), then forgets it by itself.</p>
+  <ul>{% for i in gone.found %}<li>{% if i.url %}<a href="{{ i.url }}">{{ i.title }}</a>{% else %}{{ i.title }}{% endif %}
+    <span class="meta">{{ i.key }} &middot; missing since {{ i.missing_since|utc }}</span></li>{% endfor %}</ul>
+  <form method="post" action="/admin/missing/forget" class="rule-btn"><input type="hidden" name="source" value="{{ gone.place.id }}">
+    <button type="submit">Forget {{ 'it' if gone.found|length == 1 else 'them' }} now</button></form>
+  <a href="/admin#libraries">Cancel</a>
+  <p class="meta">Its releases and their place in the Updates list go too; the catalog match stays with the title,
+  so a copy in another library keeps it. The folders themselves are not touched.</p>
+</div>
+{% endif %}
 {% if doomed %}
 <form method="post" action="/admin/places" class="adm-test warn-box">
   <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ doomed.id }}">
@@ -29,32 +43,12 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
 <form method="post" action="/admin/rescan" class="adm-test">
   <input type="hidden" name="source" value="all">
   <button type="submit" {{ 'disabled' if not libraries }}>Rescan all</button>
-  <span class="meta">The agents check for a rescan every half minute; reload this page to see the new scan time.</span>
+  <span class="meta">The agents check for a rescan every half minute; the table follows the scans until they are in.</span>
 </form>
 <table class="adm">
   <thead><tr><th>Library</th><th>Where</th><th>Layout</th><th class="num">Items</th><th class="num">Missing</th>
     <th>Last scan</th><th></th></tr></thead>
-  <tbody>
-  {% for lib in libraries %}
-  {% for p in lib.places %}
-  <tr{% if not loop.first %} class="more"{% endif %}>
-    <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>
-      <a class="rule-link" href="/admin?rename={{ lib.name|urlencode }}#libraries" title="Rename this library: every place of it at once">Rename</a>{% endif %}</td>
-    <td>{{ p.where }} <span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
-    <td>{% if p.layout %}{{ p.layout }}{% if p.origin %} <span class="meta">origin {{ p.origin }}</span>{% endif %}{% if p.bundle %} <span class="meta">whole: {% for b in p.bundle %}@{{ b }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}{% endif %}</td>
-    <td class="num">{{ p.current }}</td>
-    <td class="num">{{ p.missing or '' }}</td>
-    <td>{{ p.snapshot|utc if p.snapshot else 'never' }}{% if p.behind %} <span class="warn-text">behind the others: missed a scan?</span>{% endif %}
-      {% if p.rescan %}<br><span class="meta">rescan asked {{ p.rescan|utc }}, waiting for the agent</span>
-      {% if p.quiet %}<span class="warn-text">it has not checked in {{ 'since ' ~ p.heartbeat|utc if p.heartbeat else 'yet' }}: is it running?</span>{% endif %}{% endif %}</td>
-    <td class="rule-acts"><form method="post" action="/admin/rescan" class="rule-btn"><input type="hidden" name="source" value="{{ p.id }}">
-      <button type="submit" {{ 'disabled' if p.rescan }}>Rescan</button></form>{% if p.kind == 'folder' %}<a class="rule-link" href="/admin?edit={{ p.id }}#place">Edit</a><a class="rule-link" href="/admin?delete={{ p.id }}#libraries">Delete</a>{% endif %}</td>
-  </tr>
-  {% endfor %}
-  {% else %}
-  <tr><td colspan="7" class="empty">No libraries yet: add a place below.</td></tr>
-  {% endfor %}
-  </tbody>
+  {% include '_libraries.html' %}
 </table>
 
 <h3 id="place">{% if form.id %}Change the place {{ form.path }}{% else %}Add a place{% endif %}</h3>

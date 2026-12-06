@@ -141,14 +141,14 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
                        conn: sqlite3.Connection = Depends(get_conn)) -> dict[str, bool]:
         """Record that the agent is alive; answer whether the admin asked for a rescan of this source.
 
-        Answering yes takes the request, so the next heartbeat says no unless the admin asks again.
+        Answering yes takes the request, so the next heartbeat says no unless the admin asks again; the source's
+        next snapshot fulfils it (until then the Admin page says the place is being scanned).
         """
+        now = db.utcnow_iso()
         with conn:
-            conn.execute(
-                "UPDATE sources SET last_heartbeat_at = ? WHERE id = ?",
-                (db.utcnow_iso(), source_id),
-            )
-            taken = conn.execute("DELETE FROM rescans WHERE source_id = ?", (source_id,)).rowcount > 0
+            conn.execute("UPDATE sources SET last_heartbeat_at = ? WHERE id = ?", (now, source_id))
+            taken = conn.execute("UPDATE rescans SET taken_at = ? WHERE source_id = ? AND taken_at IS NULL",
+                                 (now, source_id)).rowcount > 0
         return {"rescan": taken}
 
     return app

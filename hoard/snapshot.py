@@ -155,5 +155,7 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                          [(source_id, n.path, n.kind, n.message) for n in snap.notes])
 
         conn.execute("UPDATE sources SET last_snapshot_at = ? WHERE id = ?", (stamp, source_id))
+        # A rescan the agent took is done now; one it has not taken yet is still to come, so it stays.
+        conn.execute("DELETE FROM rescans WHERE source_id = ? AND taken_at IS NOT NULL", (source_id,))
 
     return SnapshotResult(added=added, updated=updated, marked_missing=marked, purged=purged)

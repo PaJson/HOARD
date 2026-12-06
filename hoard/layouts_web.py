@@ -2,7 +2,7 @@
 
 A game layout is a list of path patterns (hoard/layouts.py); each says whether the Folder check expects what it
 takes. Every change is previewed on the kept trees of the places that use the layout, and applied to them at once,
-as a baseline: no rescan, no news. Movies and shows are read by built-in code, so only their name and note change.
+as a baseline: no rescan, no news. Movies and shows are read by built-in code: only name, note and video types change.
 """
 import asyncio
 import sqlite3
@@ -41,7 +41,8 @@ def _form_of(layout: layouts.Layout | None, copy: bool = False) -> dict[str, str
     """Return the form's fields for a layout being edited (or copied into a new one), or for a new empty one."""
     if layout is None:
         return {"pattern_0": "{game}/@{group}/{release}", "expected_0": "on"}
-    fields = {"name": f"{layout.name} (copy)" if copy else layout.name, "about": layout.about}
+    fields = {"name": f"{layout.name} (copy)" if copy else layout.name, "about": layout.about,
+              "videos": " ".join(layout.videos)}
     if not copy:
         fields["old"] = layout.name
     for n, (text, expected) in enumerate(layout.patterns):
@@ -121,7 +122,7 @@ async def apply_layout(request: Request, conn: sqlite3.Connection = Depends(get_
         return render(request, conn, fields, errors)
     layouts.save(conn, old.name if old else None, layout)
     done = "added" if old is None else "saved"
-    if old is not None and old.patterns != layout.patterns:
+    if old is not None and (old.patterns, old.videos) != (layout.patterns, layout.videos):
         rules = request.app.state.rules
         for sid in layouts.users(conn, layout.name):
             if not await asyncio.to_thread(trees.reread, conn, sid, rules):

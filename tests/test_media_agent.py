@@ -83,6 +83,37 @@ def test_a_show_has_a_release_per_season_and_extras(tmp_path):
                    "Specials · 1 episode": ("main", 1), "Subs": ("extra", 1)}
 
 
+def test_video_file_types_are_read_from_a_list_and_checked():
+    assert media.video_types("mkv, .MP4  avi;.mkv") == ((".mkv", ".mp4", ".avi"), [])
+    assert media.video_types("")[1] == ["Give at least one video file type, such as .mkv."]
+    assert "not .m-kv" in media.video_types("m-kv")[1][0]
+    assert media.video_types(" ".join(f"t{n}" for n in range(41)))[1] == ["At most 40 video file types."]
+
+
+def test_only_the_layouts_video_types_count_as_videos(tmp_path):
+    from dataclasses import replace
+
+    from helpers import LAYOUTS
+
+    make(tmp_path, "Movies/Old (1990) {tmdb-1}/Old (1990) [DVD - 576p].divx")
+    make(tmp_path, "Movies/Old (1990) {tmdb-1}/Old (1990) [DVD - 576p] {edition-Uncut}.mkv")
+    make(tmp_path, "Shows/ALF {tvdb-1}/Season 01/ALF - s01e01.divx")
+    make(tmp_path, "Shows/ALF {tvdb-1}/Season 01/ALF - s01e02.mkv")
+    make(tmp_path, "Shows/ALF {tvdb-1}/ALF - pilot.divx")
+    movies = Library("Movies", str(tmp_path / "Movies"), layout="movies")
+    shows = Library("TV Shows", str(tmp_path / "Shows"), layout="shows")
+
+    (movie,) = scan_library(movies)
+    (show,) = scan_library(shows)
+    assert movie["fields"]["editions"] == ["Uncut"] and movie["releases"][0]["label"] == "DVD 576p · Uncut"
+    assert show["fields"]["episodes"] == 1 and len(show["releases"]) == 1  # the loose .divx is no release
+
+    (movie,) = scan_library(movies, layout=replace(LAYOUTS["movies"], videos=(".mkv", ".divx")))
+    (show,) = scan_library(shows, layout=replace(LAYOUTS["shows"], videos=(".mkv", ".divx")))
+    assert movie["fields"]["editions"] == ["", "Uncut"] and movie["releases"][0]["label"] == "DVD 576p · Uncut / DVD 576p"
+    assert show["fields"]["episodes"] == 2 and "ALF - pilot.divx" in {r["label"] for r in show["releases"]}
+
+
 def test_the_category_and_depth_come_from_the_layout():
     from helpers import LAYOUTS
 

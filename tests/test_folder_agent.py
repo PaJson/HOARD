@@ -619,6 +619,31 @@ def test_the_tree_endpoint_refuses_what_it_cannot_read(tmp_path, server):
                       ).status_code == 422
 
 
+def test_a_movies_layouts_video_types_are_edited_and_applied_at_once(tmp_path, server):
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "movies/Old (1990) {tmdb-1}/Old (1990) [DVD - 576p].divx", 100)
+    client, conn = server["client"], server["conn"]
+    add_place(client, library="Movies", path=str(tmp_path / "movies"), layout="movies")
+    assert run_once(server["agent"]) is True
+    assert conn.execute("SELECT label FROM releases").fetchone()[0] == "Movie"
+    page = client.get("/admin/layouts?edit=movies").text
+    assert 'name="videos"' in page and ".mkv .mp4" in page and "videos: .mkv" in page
+
+    form = {"old": "movies", "name": "movies", "about": "", "videos": "mkv divx"}
+    assert "error" not in client.post("/admin/layouts/preview", data=form).text.lower()
+    assert "Give at least one" in client.post("/admin/layouts/apply", data={**form, "videos": " "}).text
+    conn.execute("DELETE FROM rescans")
+    conn.commit()
+    r = client.post("/admin/layouts/apply", data=form, follow_redirects=False)
+    assert r.headers["location"] == "/admin/layouts?done=saved"
+    assert conn.execute("SELECT videos FROM layouts WHERE name = 'movies'").fetchone()[0] == ".mkv .divx"
+    # Applied to the kept tree at once: no rescan, no news.
+    assert conn.execute("SELECT label FROM releases").fetchone()[0] == "DVD 576p"
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+
+
 def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tmp_path, server):
     from agents.folder_agent.__main__ import run_once
 
