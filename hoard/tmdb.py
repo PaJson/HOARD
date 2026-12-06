@@ -131,13 +131,16 @@ def candidate(category: str, result: dict[str, Any]) -> dict[str, Any]:
 
 
 def work_fields(category: str, answer: dict[str, Any]) -> dict[str, Any]:
-    """Turn a TMDB movie or show into the work's columns: title, description, genres, year, cover, url, tmdb id."""
+    """Turn a TMDB movie or show into the work's columns: title, description, genres, companies, year, cover, url, id."""
     kind = "movie" if category == "movies" else "tv"
     date = answer.get("release_date") or answer.get("first_air_date") or ""
     return {"title": answer.get("title") or answer.get("name"),
             "original_title": answer.get("original_title") or answer.get("original_name"),
             "description": answer.get("overview") or None,
             "genres": [g["name"] for g in answer.get("genres") or [] if g.get("name")],
+            # Who made it (production companies) and, for a show, the networks that aired it.
+            "developers": [c["name"] for c in answer.get("production_companies") or [] if c.get("name")],
+            "publishers": [n["name"] for n in answer.get("networks") or [] if n.get("name")],
             "release_year": int(date[:4]) if date[:4].isdigit() else None,
             "cover": cover_id(answer.get("poster_path")),
             "url": f"https://www.themoviedb.org/{kind}/{answer['id']}", "tmdb_id": str(answer["id"])}

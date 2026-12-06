@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS works (
     original_title TEXT,
     description  TEXT,
     genres       TEXT NOT NULL DEFAULT '[]',
-    -- JSON lists of company names from IGDB; NULL until the catalog was asked (games matched before they existed).
+    -- JSON lists of company names; NULL until the catalog was asked (works matched before they existed).
+    -- IGDB: developers, publishers. TMDB: production companies, and a show's networks.
     developers   TEXT,
     publishers   TEXT,
     release_year INTEGER,

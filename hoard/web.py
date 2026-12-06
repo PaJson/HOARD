@@ -501,10 +501,10 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
         developers = json.loads(work["developers"] or "[]")
         publishers = json.loads(work["publishers"] or "[]")
         if developers:
-            parts.append({"text": f"Developer: {company_names(developers)}", "fact": True})
+            parts.append({"text": f"{cat.maker_label}: {company_names(developers)}", "fact": True})
         # The publisher is named when it is someone else (a studio that publishes its own game says it once).
         if others := [p for p in publishers if p not in developers]:
-            parts.append({"text": f"Publisher: {company_names(others)}", "fact": True})
+            parts.append({"text": f"{cat.publisher_label}: {company_names(others)}", "fact": True})
         if heading and heading.catalog:
             # The heading is the catalog's: the folder's own name is the one to mention.
             if matching.normalize(matching.search_term(title)) != matching.normalize(heading.text):

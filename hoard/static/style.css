@@ -323,14 +323,18 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
   border: 1px solid var(--line); border-radius: 6px;
 }
 .back:hover { text-decoration: none; border-color: var(--accent); color: var(--accent); }
-/* The title is above the poster and the text always beside it; the description (and links) scroll after 320 px.
+/* The title is above the poster and the text always beside it. The poster column (poster and dates) sets the
+   height; the description (and links) fill what is left of it under the info rows and scroll when longer.
    Stacked, with no scrolling, on a narrow screen. */
-.item-head { display: flex; gap: 24px; align-items: flex-start; }
+.item-head { display: flex; gap: 24px; align-items: stretch; }
 .item-head .side { flex: none; width: 180px; }
-.item-head .info { flex: 1; min-width: 0; }
-.item-head .dates { margin-top: 8px; font-size: 13px; }
+.item-head .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.item-head .info > * { flex: none; }
 .item-head .info .meta:first-child { margin-top: 0; }
-.item-head .desc { max-height: 320px; overflow-y: auto; margin-top: 8px; padding-right: 8px; }
+.item-head .dates { margin-top: 8px; font-size: 13px; }
+/* flex-basis 0 keeps the description's own height out of the row's height, so it cannot push the row taller; the
+   minimum keeps a few lines even when the info rows above are many. */
+.item-head .desc { flex: 1 1 0; min-height: 5em; overflow-y: auto; margin-top: 8px; padding-right: 8px; }
 .item-head .desc > p:first-child { margin-top: 0; }
 .cover.large { width: 180px; flex: none; }
 .meta { color: var(--muted); margin: 0; }
@@ -431,7 +435,7 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
 
 @media (max-width: 560px) {
   .item-head { flex-direction: column; }
-  .item-head .desc { max-height: none; overflow: visible; }
+  .item-head .desc { flex: none; overflow: visible; }
   .top { gap: 14px; }
   .top nav { gap: 12px; overflow-x: auto; scrollbar-width: none; }
   .cands { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }

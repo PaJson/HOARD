@@ -117,22 +117,43 @@ def lookup_pending(conn: sqlite3.Connection, client: Details, covers: Path | Non
     return len(works)
 
 
+def fill_companies(conn: sqlite3.Connection, client: Details, limit: int = 50) -> int:
+    """Ask TMDB for the companies of matched movies and shows whose work does not hold them yet.
+
+    TMDB's answer is usually still in the cache, so this costs few requests; return how many works were filled.
+    """
+    rows = conn.execute("SELECT w.id, w.category, e.value FROM works w JOIN external_ids e ON e.work_id = w.id"
+                        " AND e.system = 'tmdb' WHERE w.category IN (?, ?) AND w.status = 'matched'"
+                        " AND w.developers IS NULL ORDER BY w.id LIMIT ?", (*MEDIA, limit)).fetchall()
+    for r in rows:
+        answer = client.details(conn, r["category"], "tmdb", r["value"])
+        found = work_fields(r["category"], answer) if answer else {"developers": [], "publishers": []}
+        with conn:
+            conn.execute("UPDATE works SET developers = ?, publishers = ? WHERE id = ?",
+                         (json.dumps(found["developers"]), json.dumps(found["publishers"]), r["id"]))
+    return len(rows)
+
+
 def store(conn: sqlite3.Connection, work_id: int, found: dict[str, Any] | None,
           candidates: list[dict[str, Any]] | None = None, confirmed: bool = False) -> None:
     """Store a work's details (tmdb.work_fields), or that it was not found; candidates for the review page."""
     with conn:
         if found:
             conn.execute("UPDATE works SET status='matched', title=?, original_title=?, description=?, genres=?,"
-                         " release_year=?, cover=?, url=?, candidates=?, confirmed=?, checked_at=? WHERE id=?",
+                         " release_year=?, cover=?, url=?, candidates=?, confirmed=?, checked_at=?, developers=?, publishers=?"
+                         " WHERE id=?",
                          (found["title"], found["original_title"], found["description"], json.dumps(found["genres"]),
                           found["release_year"], found["cover"], found["url"], json.dumps(candidates or []),
-                          int(confirmed), db.utcnow_iso(), work_id))
+                          int(confirmed), db.utcnow_iso(),
+                          # Fields from a review candidate (no details asked) carry no companies: NULL, asked later.
+                          json.dumps(found["developers"]) if "developers" in found else None,
+                          json.dumps(found["publishers"]) if "publishers" in found else None, work_id))
             conn.execute("INSERT OR REPLACE INTO external_ids (work_id, system, value) VALUES (?, 'tmdb', ?)",
                          (work_id, found["tmdb_id"]))
         else:
             conn.execute("UPDATE works SET status='not_found', title=NULL, original_title=NULL, description=NULL,"
                          " genres='[]', release_year=NULL, cover=NULL, url=NULL, candidates=?, confirmed=?,"
-                         " checked_at=? WHERE id=?",
+                         " checked_at=?, developers='[]', publishers='[]' WHERE id=?",
                          (json.dumps(candidates or []), int(confirmed), db.utcnow_iso(), work_id))
             conn.execute("DELETE FROM external_ids WHERE work_id = ? AND system = 'tmdb'", (work_id,))
 
@@ -203,8 +224,8 @@ class MediaWorker(enrich.Worker):
         self.client = client
 
     def round(self, conn: sqlite3.Connection) -> int:
-        """Look up one batch of movies and shows."""
-        return lookup_pending(conn, self.client, self.covers)
+        """Look up one batch of movies and shows; when none waits, fill in the companies of those matched earlier."""
+        return lookup_pending(conn, self.client, self.covers) or fill_companies(conn, self.client)
 
 
 def start_worker(db_path: str, covers: Path) -> MediaWorker | None:

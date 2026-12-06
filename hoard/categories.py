@@ -25,14 +25,19 @@ class Category:
     # What the lists count per entry, by its noun (asked 2026-12-07): a game's releases, a movie's versions (its
     # folders: the films of a movie), a show's episodes (as its scan counted the season folders' videos).
     count_noun: str = "release"
+    # What the catalog row calls the company lists: IGDB's developers and publishers, TMDB's production companies
+    # and, for a show, the networks that aired it.
+    maker_label: str = "Developer"
+    publisher_label: str = "Publisher"
 
 
 CATEGORIES = {c.key: c for c in (
     Category("games", "Games", "/games", "game", GAME_SECTIONS, lookup="igdb"),
     Category("movies", "Movies", "/movies", "movie", (("main", "Movie"), ("extra", "Extras")), lookup="tmdb",
-             origin_label="Folder", count_noun="version"),
+             origin_label="Folder", count_noun="version", maker_label="Studio"),
     Category("tv", "TV Shows", "/tv-shows", "show", (("main", "Seasons"), ("extra", "Extras")), lookup="tmdb",
-             origin_label="Folder", count_noun="episode"),
+             origin_label="Folder", count_noun="episode", maker_label="Studio",
+             publisher_label="Network"),
 )}
 
 # Ids that name a movie or a show for sure, in the order they are trusted for joining copies.
