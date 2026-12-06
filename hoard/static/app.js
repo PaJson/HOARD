@@ -54,7 +54,7 @@ document.addEventListener("DOMContentLoaded", openTarget);
 
 // Rule form: the tag is only for an extra, so it is switched off (and not sent) while another role is chosen.
 document.addEventListener("change", (event) => {
-  const role = event.target.closest("form.rule-add select[name=role]");
+  const role = event.target.closest("form.rule-form select[name=role]");
   const tag = role && role.form.querySelector("[data-extra-only]");
   if (tag) {
     tag.disabled = role.value !== "extra";

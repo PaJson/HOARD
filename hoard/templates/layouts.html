@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Layouts &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
+{% from '_settings.html' import row %}
 <h1>Layouts</h1>
 <p class="meta">A layout says how a library's folders are laid out, so HOARD knows which folder is a game, a movie
 or a show and which are its releases. Each place on the <a href="/admin">Admin page</a> picks one. Only game layouts
@@ -43,28 +44,17 @@ shows what it would do first.</p>
 {% with preview = u.preview %}{% include '_place_preview.html' %}{% endwith %}
 {% endfor %}
 {% endif %}
-<form method="post" action="/admin/layouts/apply" class="layout-form">
+<form method="post" action="/admin/layouts/apply" class="settings layout-form">
   {% if old %}<input type="hidden" name="old" value="{{ old.name }}">{% endif %}
-  <p><label>name <input name="name" required maxlength="100" size="20" value="{{ form.name }}"></label>
-    <label>note <input name="about" maxlength="200" size="60" placeholder="what a folder in it looks like" value="{{ form.about }}"></label></p>
+  {% call row('What a place picks this layout by. Renaming it renames it for every place that uses it.') %}<label>Name <input name="name" required maxlength="100" size="20" value="{{ form.name }}"></label>{% endcall %}
+  {% call row('Shown next to the layout in the place form: what a folder in it looks like.') %}<label>Note <input name="about" maxlength="200" size="40" placeholder="what a folder in it looks like" value="{{ form.about }}"></label>{% endcall %}
   {% if old and old.kind != 'games' %}
-  <p class="meta">{% for text, expected in old.patterns %}<code>{{ text }}</code> {% endfor %}is read by built-in code
-    (ids in braces, quality labels, seasons and episodes): only the name, the note and the video file types can change.</p>
-  <p><label>video file types <input name="videos" maxlength="400" size="70" placeholder=".mkv .mp4 .avi" value="{{ form.videos }}"></label></p>
-  <p class="meta">Separated by spaces or commas, the dot may be left out, any case. Only these files count as videos:
-    {{ 'a movie folder is labelled and its editions are found by them' if old.kind == 'movies' else 'a season counts them as its episodes, and one straight in a show folder is a release of its own' }}.
-    Other files (subtitles, posters, <code>.nfo</code>) are still part of the download.</p>
+  {% set h_built %}{% for text, expected in old.patterns %}<code>{{ text }}</code> {% endfor %}is read by built-in code (ids in braces, quality labels, seasons and episodes): only the name, the note and the video file types can change.{% endset %}
+  {% set h_video %}Separated by spaces or commas, the dot may be left out, any case. Only these files count as videos: {{ 'a movie folder is labelled and its editions are found by them' if old.kind == 'movies' else 'a season counts them as its episodes, and one straight in a show folder is a release of its own' }}. Other files (subtitles, posters, <code>.nfo</code>) are still part of the download.{% endset %}
+  {% call row(h_built) %}<span class="meta">Built-in pattern</span>{% endcall %}
+  {% call row(h_video) %}<label>Video file types <input name="videos" maxlength="400" size="40" placeholder=".mkv .mp4 .avi" value="{{ form.videos }}"></label>{% endcall %}
   {% else %}
-  <table class="adm layout-patterns">
-    <thead><tr><th>Pattern</th><th>Expected</th></tr></thead>
-    <tbody>{% for n in rows %}<tr><td><input name="pattern_{{ n }}" maxlength="200" size="36" value="{{ form['pattern_' ~ n] }}"{% if n == 0 %} placeholder="{game}/@{group}/{release}"{% endif %}></td>
-      <td><input type="checkbox" name="expected_{{ n }}" aria-label="expected"{{ ' checked' if form['expected_' ~ n] == 'on' }}></td></tr>{% endfor %}</tbody>
-  </table>
-  {% endif %}
-  <p><button type="submit">{{ 'Save' if old else 'Add' }}</button>{% if old %} <button type="submit" formaction="/admin/layouts/preview#form" title="What these patterns would make of the last scan of each place that uses the layout, before saving">Preview</button>{% endif %}
-    <a href="/admin/layouts">Cancel</a></p>
-</form>
-<p class="meta">A pattern is the path below the place, one level per <code>/</code>:
+  {% set h_patterns %}A pattern is the path below the place, one level per <code>/</code>:
 <code>{game}</code> a game folder (its name is the title), then either <code>{release}</code> (a folder or file that
 is one release, named by itself), <code>{folder}</code> (only a folder) or <code>{file}</code> (only a file), or a
 group level <code>@{group}</code> and one of those: a folder whose name starts with the marker before
@@ -73,5 +63,14 @@ the <a href="/admin/rules">rules</a> read. Group patterns are tried before the o
 taken as a release. A file no pattern takes is a loose file in the Folder check; a folder no pattern takes is left
 out. Examples: <code>{game}/@{group}/{release}</code> games whose releases sit in group folders marked with <code>@</code>; <code>{game}/{folder}</code> Scene
 release folders or <code>Game/1.0/</code>; <code>{game}/{file}</code> installers straight in a game folder, each a
-release.</p>
+release.{% endset %}
+  {% call row(h_patterns) %}<table class="adm layout-patterns">
+    <thead><tr><th>Pattern</th><th>Expected</th></tr></thead>
+    <tbody>{% for n in rows %}<tr><td><input name="pattern_{{ n }}" maxlength="200" size="36" value="{{ form['pattern_' ~ n] }}"{% if n == 0 %} placeholder="{game}/@{group}/{release}"{% endif %}></td>
+      <td><input type="checkbox" name="expected_{{ n }}" aria-label="expected"{{ ' checked' if form['expected_' ~ n] == 'on' }}></td></tr>{% endfor %}</tbody>
+  </table>{% endcall %}
+  {% endif %}
+  {% call row('Preview shows what a change would make of the last scan of each place that uses the layout, before saving.') %}<button type="submit">{{ 'Save' if old else 'Add' }}</button>{% if old %} <button type="submit" formaction="/admin/layouts/preview#form">Preview</button>{% endif %}
+    <a href="/admin/layouts">Cancel</a>{% endcall %}
+</form>
 {% endblock %}
