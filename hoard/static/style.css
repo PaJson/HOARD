@@ -284,7 +284,11 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 @media (prefers-reduced-motion: reduce) { .alpha i { transition: none; } }
 
 .crumbs { color: var(--muted); margin: 16px 0 0; }
-.crumbs { display: flex; align-items: center; gap: 8px; }
+.crumbs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* Previous and next in the list the page came from, at the right; a long title is cut short. */
+.prevnext { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.step-title { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  vertical-align: bottom; }
 .back {
   display: inline-block; padding: 3px 12px; color: var(--text); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px;

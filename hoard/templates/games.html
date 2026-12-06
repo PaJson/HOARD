@@ -86,7 +86,7 @@
     {{ th('updated', 'Updated', 'num c-upd') }}
   </div>
   {% for it in items %}
-  <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="{{ cat.url }}/{{ it.id }}">
+  <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="{{ cat.url }}/{{ it.id }}{{ list_query }}">
     <div class="cover{{ ' no-game' if it.no_game }}"
          {% if it.no_game %}title="No copy of the {{ cat.noun }} itself, only the files listed"{% endif %}>
       {% if it.cover %}<img src="/covers/{{ it.cover }}.jpg" alt="" loading="lazy" decoding="async">{% else %}

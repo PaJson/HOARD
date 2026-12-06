@@ -213,7 +213,7 @@ def test_item_links_only_allow_web_addresses(web):
     assert "javascript:" not in page
 
 
-def test_sections_show_count_total_and_collapse_when_long(web):
+def test_sections_show_count_total_and_all_start_collapsed(web):
     client = web[0]
     many = [{"label": f"Update: {n}", "delivery": "files", "role": "update", "size_bytes": 1024}
             for n in range(8)]
@@ -226,10 +226,29 @@ def test_sections_show_count_total_and_collapse_when_long(web):
         r'<details class="versions" (open)?>\s*<summary>\s*<h2>([^<]*)</h2>', page)}
 
     assert "8 &middot; 8.00 KiB" in page
-    assert sections.get("Game") == "open"
-    assert sections.get("Updates") is None  # 8 rows: collapsed
-    assert "Updates" in re.findall(r"<h2>([^<]*)</h2>", page)
-    assert sections.get("Extras") == "open"
+    # Every section starts collapsed, short or long, the game itself too.
+    assert set(sections) == {"Game", "Updates", "Extras"} and not any(sections.values())
+
+
+def test_a_game_page_links_to_the_previous_and_next_game_of_its_list(web):
+    client = web[0]
+    for key, title in (("pa", "Pa Alpha"), ("pb", "Pa Beta"), ("pc", "Pa Gamma")):
+        push(client, f"Src {key}", item(key, title, releases=[{"label": "game", "delivery": "files", "size_bytes": 1}]))
+    beta = item_id(client, "pb")
+    # The list's game links carry its filters and order, so the game page knows its neighbours there.
+    listed = client.get("/games?q=Pa&sort=title&dir=desc").text
+    assert f'href="/games/{beta}?q=Pa&amp;dir=desc"' in listed
+    page = client.get(f"/games/{beta}?q=Pa&dir=desc").text
+    prev = re.search(r'rel="prev" href="([^"]+)"', page)
+    nxt = re.search(r'rel="next" href="([^"]+)"', page)
+    assert prev and nxt and "2 of 3" in page
+    assert prev.group(1) == f"/games/{item_id(client, 'pc')}?q=Pa&amp;dir=desc"  # Z to A: Gamma comes before Beta
+    assert nxt.group(1) == f"/games/{item_id(client, 'pa')}?q=Pa&amp;dir=desc"
+    assert 'data-back href="/games?q=Pa&amp;dir=desc"' in page
+    # At the end of the list there is no next; a game the list leaves out has no neighbours at all.
+    first = client.get(f"/games/{item_id(client, 'pc')}?q=Pa&dir=desc").text
+    assert 'rel="prev"' not in first and 'rel="next"' in first
+    assert "prevnext" not in client.get(f"/games/{beta}?q=Nothing").text
 
 
 def test_has_filter(web):

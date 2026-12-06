@@ -171,10 +171,12 @@ document.addEventListener("change", (event) => {
   markCurrentLetter();
 })();
 
-// The Back button on a game page: if we came from the games list, go back in the browser history, so the
-// filters and the scroll position come back too. Otherwise (a bookmark, a new tab) follow the plain link.
+// The Back button on a game page: if we came straight from that list, go back in the browser history, so the
+// scroll position comes back too. Otherwise (a bookmark, a new tab, after Previous / Next) follow the link, which
+// carries the list's filters and order.
 document.addEventListener("click", (event) => {
-  if (!event.target.closest("a[data-back]")) {
+  const back = event.target.closest("a[data-back]");
+  if (!back) {
     return;
   }
   let from = null;
@@ -183,9 +185,25 @@ document.addEventListener("click", (event) => {
   } catch (error) {
     from = null;
   }
-  if (from && from.origin === location.origin && from.pathname === "/games" && history.length > 1) {
+  const list = new URL(back.href);
+  if (from && from.origin === location.origin && from.pathname === list.pathname && from.search === list.search
+      && history.length > 1) {
     event.preventDefault();
     history.back();
+  }
+});
+
+// Game page: the left and right arrow keys go to the previous and next game of the list, unless a field has the
+// keyboard or a modifier is held (Alt+Left is the browser's own Back).
+document.addEventListener("keydown", (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || event.target.closest("input, textarea, select, [contenteditable]")) {
+    return;
+  }
+  const rel = { ArrowLeft: "prev", ArrowRight: "next" }[event.key];
+  const link = rel && document.querySelector(`.prevnext a[rel=${rel}]`);
+  if (link) {
+    link.click();
   }
 });
 
