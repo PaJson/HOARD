@@ -17,6 +17,7 @@ from modules.titles import group_key
 
 from . import db, enrich
 from .admin_auth import ADMIN
+from .categories import CATEGORIES
 from .deps import get_conn
 from .igdb import IMAGE_ID, credentials
 from .matching import decide, search_term
@@ -91,10 +92,12 @@ def review(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HT
     rows = [w for w in conn.execute("SELECT * FROM works WHERE category = 'games' AND status IN ('review', 'not_found')"
                                     " AND confirmed = 0"
                                     " ORDER BY folder_title COLLATE NOCASE") if w["group_key"] in items]
+    # One folded section per category a person reviews (only games today: TMDB matches movies and shows by id).
+    groups = [{"cat": CATEGORIES["games"], "catalog": "IGDB", "counts": enrich.counts(conn),
+               "unsure": [card(w, items, contents) for w in rows if w["status"] == "review"],
+               "missing": [card(w, items, contents) for w in rows if w["status"] == "not_found"]}]
     return templates.TemplateResponse(request, "review.html", {
-        "unsure": [card(w, items, contents) for w in rows if w["status"] == "review"],
-        "missing": [card(w, items, contents) for w in rows if w["status"] == "not_found"],
-        "counts": enrich.counts(conn), "configured": credentials() is not None,
+        "groups": groups, "configured": credentials() is not None,
     })
 
 

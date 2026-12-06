@@ -21,8 +21,10 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
       <select name="title{{ loop.index }}">{% if not loop.first %}<option value="">(nothing)</option>{% endif %}
         {% for key, name in library.choices %}<option value="{{ key }}" {{ 'selected' if key == slot }}>{{ name }}</option>{% endfor %}
       </select></label>{% endfor %}{% endcall %}
-  {% if library.media %}{% call row("TMDB gives a movie's or show's title in its original language; with this on, the international title follows in brackets when it is not the same: <em>Jägarna (The Hunters)</em>.") %}
-    <label><input type="checkbox" name="international" {{ 'checked' if library.international }}> Show the international title too</label>{% endcall %}{% endif %}
+  {% if library.media %}{% call row("TMDB knows a movie's or show's title in its original language and an international (English) one. <em>When written in Latin letters</em> shows <em>Berts dagbok</em> and <em>Astérix &amp; Obélix contre César</em> as they are, but <em>Parasite</em> instead of <em>기생충</em>.") %}
+    <label>Original title <select name="original">{% for key, name in library.originals.items() %}<option value="{{ key }}" {{ 'selected' if key == library.original }}>{{ name }}</option>{% endfor %}</select></label>{% endcall %}
+  {% call row("The other of the two follows in brackets when it is not the same title: <em>Berts dagbok (Bert's Diary)</em>, <em>Parasite (기생충)</em>. Search finds both either way.") %}
+    <label><input type="checkbox" name="show_other" {{ 'checked' if library.show_other }}> Show the other title too</label>{% endcall %}{% endif %}
   {% call row('') %}<button type="submit">Save</button> <a href="/admin#libraries">Cancel</a>{% endcall %}
 </form>
 {% endif %}

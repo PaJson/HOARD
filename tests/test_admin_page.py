@@ -418,9 +418,9 @@ def test_a_library_is_renamed_with_all_its_places_at_once(env, tmp_path):
     assert 'href="/admin?library=Games%20%28GOG%29#library-form"' in page
     form = client.get("/admin", params={"library": "Games (GOG)"}).text
     assert 'name="new" required maxlength="100" size="24" value="Games (GOG)"' in form
-    # A games library is offered IGDB for its titles, and no international title (that is for movies and shows).
+    # A games library is offered IGDB for its titles, and no other title (that is for movies and shows).
     assert '<option value="igdb"' in form and "tmdb" not in form.split('id="library-form"')[1].split("</form>")[0]
-    assert "Show the international title too" not in form
+    assert "Show the other title too" not in form
 
     r = client.post("/admin/libraries/settings", data={"old": "Games (GOG)", "new": " GOG  games "},
                     follow_redirects=False)

@@ -5,6 +5,7 @@ row has the defaults. Its `titles` list says where titles come from, in order; t
 """
 import json
 import sqlite3
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
@@ -15,14 +16,19 @@ FOLDER = "folder"
 SOURCE_NAMES = {FOLDER: "Folder name", "igdb": "IGDB", "tmdb": "TMDB"}
 # How many places the Admin page's title list offers (one per source a category can have, today two at most).
 TITLE_SLOTS = 3
+# When a catalog's original-language title (TMDB) is the one shown, else its international one (asked 2026-12-06:
+# "latin" keeps Swedish and German originals but shows Parasite, not 기생충).
+ORIGINAL = {"always": "Always", "latin": "When written in Latin letters", "never": "Never: the international title"}
+DEFAULT_ORIGINAL = "latin"
 
 
 @dataclass
 class Library:
-    """One library's settings: where its titles come from, and whether a movie also shows its international title."""
+    """One library's settings: where its titles come from, which of a catalog's two titles shows, and both or one."""
     name: str
     titles: list[str] = field(default_factory=lambda: [FOLDER])
-    international: bool = False
+    show_other: bool = False
+    original: str = DEFAULT_ORIGINAL
 
     @property
     def catalogs(self) -> list[str]:
@@ -36,7 +42,8 @@ def _row(row: sqlite3.Row) -> Library:
         titles = [str(t) for t in json.loads(row["titles"]) if str(t) in SOURCE_NAMES]
     except (ValueError, TypeError):
         titles = []
-    return Library(row["name"], titles or [FOLDER], bool(row["international"]))
+    original = row["original"] if row["original"] in ORIGINAL else DEFAULT_ORIGINAL
+    return Library(row["name"], titles or [FOLDER], bool(row["show_other"]), original)
 
 
 def load(conn: sqlite3.Connection) -> dict[str, Library]:
@@ -60,9 +67,11 @@ def save(conn: sqlite3.Connection, library: Library) -> None:
     if FOLDER not in titles:
         titles.append(FOLDER)
     with conn:
-        conn.execute("INSERT INTO libraries (name, titles, international) VALUES (?, ?, ?) ON CONFLICT (name) DO"
-                     " UPDATE SET titles = excluded.titles, international = excluded.international",
-                     (library.name, json.dumps(titles), int(library.international)))
+        conn.execute("INSERT INTO libraries (name, titles, show_other, original) VALUES (?, ?, ?, ?) ON CONFLICT"
+                     " (name) DO UPDATE SET titles = excluded.titles, show_other = excluded.show_other,"
+                     " original = excluded.original",
+                     (library.name, json.dumps(titles), int(library.show_other),
+                      library.original if library.original in ORIGINAL else DEFAULT_ORIGINAL))
 
 
 def rename(conn: sqlite3.Connection, old: str, new: str) -> bool:
@@ -85,17 +94,24 @@ def rename(conn: sqlite3.Connection, old: str, new: str) -> bool:
 CatalogTitles = tuple[str, str | None]
 
 
-def catalog_title(titles: CatalogTitles, international: bool) -> tuple[str, str | None]:
-    """Return the title to show and the international one to show after it (None when there is none to show).
+def is_latin(text: str) -> bool:
+    """Say whether every letter of a text is a Latin one (accents and Å, Ø, ß included); digits and signs do not count."""
+    return all("LATIN" in unicodedata.name(c, "") for c in text if c.isalpha())
 
-    A catalog that knows the original-language title (TMDB) gives that one; the international one follows only
-    when asked for and when it is not the same title in other words.
+
+def catalog_title(titles: CatalogTitles, library: Library) -> tuple[str, str | None]:
+    """Return the title to show and the other one to show after it (None when there is none to show).
+
+    A catalog that knows the original-language title (TMDB) gives it or its international one as the library's
+    `original` says; the other follows only with `show_other`, and only when it is not the same title in other words.
     """
     title, original = titles
     if not original:
         return title, None
-    also = title if international and matching.normalize(original) != matching.normalize(title) else None
-    return original, also
+    use = library.original == "always" or (library.original == "latin" and is_latin(original))
+    shown, other = (original, title) if use else (title, original)
+    also = other if library.show_other and matching.normalize(original) != matching.normalize(title) else None
+    return shown, also
 
 
 @dataclass
@@ -107,7 +123,7 @@ class Copy:
 
 @dataclass
 class Title:
-    """The title an entry shows, the international one after it (or None), and whether a catalog gave it."""
+    """The title an entry shows, the catalog's other one after it (or None), and which catalog gave it (or None)."""
     text: str
     also: str | None = None
     catalog: str | None = None
@@ -129,11 +145,11 @@ def choose(copies: Iterable[Copy], works: Mapping[str, CatalogTitles], libraries
             if source == FOLDER:
                 break
             if source in works:
-                return Title(*catalog_title(works[source], lib.international), catalog=source)
+                return Title(*catalog_title(works[source], lib), catalog=source)
         return Title(own)
     for name in dict.fromkeys(c.library for c in copies):
         lib = get(libraries, name)
         for source in lib.catalogs:
             if source in works:
-                return Title(*catalog_title(works[source], lib.international), catalog=source)
+                return Title(*catalog_title(works[source], lib), catalog=source)
     return Title(copies[0].folder)

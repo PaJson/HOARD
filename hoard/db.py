@@ -229,12 +229,14 @@ CREATE TABLE IF NOT EXISTS layouts (
 
 -- A library's own settings (a library is the name its sources share, sources.label; one without a row has the
 -- defaults). titles: a JSON list of where its titles come from, in order: catalogs ("igdb", "tmdb") and "folder",
--- the folder's own name, which is always the last resort. international: a movie or show shows its catalog's
--- international title after the original one when they differ.
+-- the folder's own name, which is always the last resort. original: when a catalog's original-language title is
+-- shown instead of its international one (always, latin: when written in Latin letters, never). show_other: the
+-- other of the two follows in brackets when they differ.
 CREATE TABLE IF NOT EXISTS libraries (
-    name          TEXT PRIMARY KEY,
-    titles        TEXT NOT NULL DEFAULT '["folder"]',
-    international INTEGER NOT NULL DEFAULT 0
+    name       TEXT PRIMARY KEY,
+    titles     TEXT NOT NULL DEFAULT '["folder"]',
+    show_other INTEGER NOT NULL DEFAULT 0,
+    original   TEXT NOT NULL DEFAULT 'latin'
 );
 
 -- Each folder place's last tree from the folder agent (gzipped JSON as hoard/layouts.py reads it), so a changed

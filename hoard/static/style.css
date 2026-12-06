@@ -255,7 +255,7 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
   background: var(--panel); color: var(--text); border: 1px solid var(--line);
 }
 .ptitle { margin-top: 6px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-/* A movie's international title after its original one (a library setting). */
+/* A movie's other title (original or international) after the one shown (a library setting). */
 .also { font-weight: normal; color: var(--muted); }
 .pmeta { color: var(--muted); font-size: 12px; }
 /* Each piece ("2 downloads", "added 2026-03-20") stays whole: side by side when they fit, else one under the other. */

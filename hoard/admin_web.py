@@ -74,7 +74,7 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
             own = library_settings.get(settings, r["label"])
             lib = found[r["label"]] = {
                 "name": r["label"], "color": badge_color(r["label"], r["badge_color"]), "places": [],
-                "titles": own.titles, "international": own.international, "categories": set(),
+                "titles": own.titles, "show_other": own.show_other, "original": own.original, "categories": set(),
                 "title_text": ", then ".join(library_settings.SOURCE_NAMES[t] for t in own.titles)}
         if (layout := known.get(r["layout"] or "")) is not None:
             lib["categories"].add(layout.category)
@@ -173,7 +173,8 @@ def library_form(lib: dict[str, Any] | None) -> dict[str, Any] | None:
                                            if c.key in lib["categories"] and c.lookup]
     choices = [(key, library_settings.SOURCE_NAMES[key]) for key in dict.fromkeys(offered)]
     slots = (lib["titles"] + [""] * library_settings.TITLE_SLOTS)[:library_settings.TITLE_SLOTS]
-    return {**lib, "choices": choices, "slots": slots, "media": bool(lib["categories"] & {"movies", "tv"})}
+    return {**lib, "choices": choices, "slots": slots, "media": bool(lib["categories"] & {"movies", "tv"}),
+            "originals": library_settings.ORIGINAL}
 
 
 def polling(found: list[dict[str, Any]]) -> bool:
@@ -314,8 +315,9 @@ async def library_settings_save(request: Request, conn: sqlite3.Connection = Dep
     titles = [fields.get(f"title{n}", "") for n in range(1, library_settings.TITLE_SLOTS + 1)]
     joined = library_settings.rename(conn, old, new)
     if not joined:
-        library_settings.save(conn, library_settings.Library(new, [t for t in titles if t],
-                                                             fields.get("international") == "on"))
+        library_settings.save(conn, library_settings.Library(
+            new, [t for t in titles if t], fields.get("show_other") == "on",
+            fields.get("original", library_settings.DEFAULT_ORIGINAL)))
     done = "joined" if joined else "renamed" if new != old else "library"
     return RedirectResponse(f"/admin?done={done}#libraries", status_code=303)
 

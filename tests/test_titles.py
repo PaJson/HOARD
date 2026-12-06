@@ -5,12 +5,13 @@ from fastapi.testclient import TestClient
 from hoard import db, libraries
 from hoard.admin import create_source
 from hoard.folder_check import catalog_name_findings, folder_name
-from hoard.libraries import Copy, Library, choose
+from hoard.libraries import Copy, Library, choose, is_latin
 from hoard.main import create_app
 from hoard.rules_web import folder_report
 
 WITCHER = ("The Witcher 3: Wild Hunt", None)
 HUNTERS = ("The Hunters", "Jägarna")
+PARASITE = ("Parasite", "기생충")
 
 
 def test_the_folder_name_is_the_default():
@@ -45,16 +46,30 @@ def test_the_oldest_copys_library_decides_between_catalogs():
     assert choose([Copy("B", "b"), Copy("A", "a")], works, libs).text == "IGDB name"
 
 
-def test_a_movie_shows_its_original_title_and_the_international_one_when_asked():
+def test_a_movie_shows_its_original_title_when_written_in_latin_letters_by_default():
     libs = {"Movies": Library("Movies", ["tmdb", "folder"])}
     found = choose([Copy("Movies", "Jägarna (1996)")], {"tmdb": HUNTERS}, libs)
     assert (found.text, found.also) == ("Jägarna", None)
-    libs["Movies"].international = True
-    found = choose([Copy("Movies", "Jägarna (1996)")], {"tmdb": HUNTERS}, libs)
-    assert (found.text, found.also) == ("Jägarna", "The Hunters")
+    assert choose([Copy("Movies", "Parasite (2019)")], {"tmdb": PARASITE}, libs).text == "Parasite"
+    libs["Movies"].show_other = True
+    assert (choose([Copy("Movies", "J")], {"tmdb": HUNTERS}, libs).also) == "The Hunters"
+    assert (choose([Copy("Movies", "P")], {"tmdb": PARASITE}, libs).also) == "기생충"
     # The same title in other words is not repeated.
     found = choose([Copy("Movies", "Alien")], {"tmdb": ("Alien", "ALIEN")}, libs)
     assert (found.text, found.also) == ("ALIEN", None)
+
+
+@pytest.mark.parametrize(("original", "hunters", "parasite"), [
+    ("always", "Jägarna", "기생충"), ("latin", "Jägarna", "Parasite"), ("never", "The Hunters", "Parasite")])
+def test_the_original_title_setting(original, hunters, parasite):
+    libs = {"M": Library("M", ["tmdb"], original=original)}
+    assert choose([Copy("M", "x")], {"tmdb": HUNTERS}, libs).text == hunters
+    assert choose([Copy("M", "x")], {"tmdb": PARASITE}, libs).text == parasite
+
+
+def test_latin_letters_include_accents_and_nordic_letters():
+    assert is_latin("Astérix & Obélix contre César") and is_latin("Sønnike, Ærø, Straße 2")
+    assert not is_latin("Мавка: Лісова пісня") and not is_latin("ドライブ・マイ・カー")
 
 
 def test_save_keeps_the_list_up_to_the_folder_name(tmp_path):
@@ -150,7 +165,7 @@ def test_search_finds_a_title_by_the_catalogs_name_too(site):
 
 def test_a_movie_library_can_show_both_titles(site):
     client, conn, _ids = site
-    libraries.save(conn, Library("Movies", ["tmdb"], international=True))
+    libraries.save(conn, Library("Movies", ["tmdb"], show_other=True))
     page = client.get("/movies").text
     assert 'Jägarna <span class="also">(The Hunters)</span>' in page
     assert "No Id Movie" in titles(page)
@@ -159,13 +174,14 @@ def test_a_movie_library_can_show_both_titles(site):
 def test_the_admin_page_saves_a_librarys_titles(site):
     client, conn, _ids = site
     form = client.get("/admin", params={"library": "Movies"}).text
-    assert '<option value="tmdb"' in form and "Show the international title too" in form
+    assert '<option value="tmdb"' in form and "Show the other title too" in form
     r = client.post("/admin/libraries/settings", data={"old": "Movies", "new": "Movies", "title1": "tmdb",
-                                                       "title2": "folder", "title3": "", "international": "on"},
+                                                       "title2": "folder", "title3": "", "show_other": "on",
+                                                       "original": "never"},
                     follow_redirects=False)
     assert r.headers["location"] == "/admin?done=library#libraries"
     saved = libraries.load(conn)["Movies"]
-    assert (saved.titles, saved.international) == (["tmdb", "folder"], True)
+    assert (saved.titles, saved.show_other, saved.original) == (["tmdb", "folder"], True, "never")
     assert "titles: TMDB, then Folder name" in client.get("/admin").text
     # A rename takes the settings along.
     client.post("/admin/libraries/settings", data={"old": "Movies", "new": "Films", "title1": "tmdb"})
@@ -180,3 +196,10 @@ def test_the_folder_check_lists_movies_without_ids_and_names_that_differ(site):
     across = {f.rule: f for g in report["across"] for f in g["findings"]}
     assert across["catalog-name"].path == "The Witcher 3- Wild Hunt / Witcher 3"
     assert "Folder check" in client.get("/admin/folders").text
+
+
+def test_the_review_page_folds_per_category(site):
+    client, _conn, _ids = site
+    page = client.get("/review").text
+    assert '<details class="fold"><summary><h2 id="games">Games' in page
+    assert 'id="games-unsure">Which game is it?' in page and 'id="games-missing">Not found' in page
