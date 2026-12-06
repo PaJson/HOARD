@@ -86,9 +86,7 @@ def reread(conn: sqlite3.Connection, source_id: int, rules: Rules) -> bool:
     except ValueError:
         # An empty library under the new layout, or a tree it cannot read: leave it to the next scan.
         return False
-    with conn:
-        conn.execute("UPDATE sources SET last_snapshot_at = NULL WHERE id = ?", (source_id,))
-    apply_snapshot(conn, source_id, snap, rules=rules)
+    apply_snapshot(conn, source_id, snap, rules=rules, reread=True)
     return True
 
 

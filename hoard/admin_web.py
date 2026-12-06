@@ -337,12 +337,13 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
         done = "added"
     else:
         assert source_id is not None  # checked above
-        done = "rescan" if places.update(conn, source_id, place) else "saved"
-        if done == "rescan" and trees.reread(conn, source_id, request.app.state.rules):
-            # The kept tree already shows the folder with the new settings: no need to walk it again.
-            with conn:
-                conn.execute("DELETE FROM rescans WHERE source_id = ?", (source_id,))
-            done = "reread"
+        done = "saved"
+        if places.update(conn, source_id, place):
+            # The kept tree shows the folder with the new settings at once (no walk, the scan time stays); without
+            # one (a new folder) the agent scans it, as a baseline.
+            done = "reread" if trees.reread(conn, source_id, request.app.state.rules) else "rescan"
+            if done == "rescan":
+                places.ask_baseline(conn, source_id)
     if slow and done in UNCHECKED:
         done += "-slow"
     return RedirectResponse(f"/admin?done={done}#libraries", status_code=303)

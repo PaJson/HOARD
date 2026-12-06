@@ -101,10 +101,11 @@ def read(conn: sqlite3.Connection, source_id: int) -> Place | None:
 
 
 def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
-    """Store a place's new settings; return True when the next scan is a baseline (its scan settings changed).
+    """Store a place's new settings; return True when its scan settings changed (path, layout, origin, bundle).
 
-    Its items are keyed by folder name, so a new library name only renames the tab. A new path, layout, origin or
-    bundle changes what each release looks like to the comparison, so that scan would report everything as news.
+    Its items are keyed by folder name, so a new library name only renames the tab. New scan settings change what
+    each release looks like to the comparison: the caller reads the kept tree again (trees.reread) or, when it
+    cannot, asks for a baseline scan (ask_baseline), so neither reports everything as news.
     """
     before = read(conn, source_id)
     if before is None:
@@ -117,9 +118,6 @@ def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
         if before.path != place.path:
             # The last tree is of the old folder.
             conn.execute("DELETE FROM trees WHERE source_id = ?", (source_id,))
-        if rescan:
-            conn.execute("UPDATE sources SET last_snapshot_at = NULL WHERE id = ?", (source_id,))
-            ask_scan(conn, source_id)
     return rescan
 
 
