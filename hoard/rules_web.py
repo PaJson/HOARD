@@ -7,7 +7,7 @@ rule list can be exported, imported, reset to the template, and takes the templa
 import json
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
@@ -315,11 +315,11 @@ def _origin_folder(folder: str, rules: Rules) -> bool:
 
 
 def check_game(title: str, rows: list[sqlite3.Row], layout: layouts.Layout, rules: Rules) -> list[Finding]:
-    """Judge one game folder from its releases, by the mark of the layout's pattern that took each.
+    """Judge one game folder from its releases, by the mode of the layout's pattern that took each.
 
-    A release straight in the game folder by an expected pattern is read as a Scene release name; by one that is
-    not expected it is misplaced (next to the @ folders, or a game folder without any). A group folder by a pattern
-    that is not expected is reported too; its names are judged all the same.
+    A release straight in the game folder by an expected pattern is read as a Scene release name; by another, or
+    none (anything else), it is misplaced. A group folder by an unexpected pattern is reported too. A misplaced
+    pattern's advice replaces the generic text (`{name}` is the folder's name).
     """
     found: list[Finding | None] = []
     patterns = layout.game_patterns()
@@ -332,6 +332,7 @@ def check_game(title: str, rows: list[sqlite3.Row], layout: layouts.Layout, rule
         pattern = layouts.pattern_of(name, True, patterns)
         if pattern is not None and not pattern.expected:
             found.append(Finding("unexpected-group", f"{title}/{name}",
+                                 pattern.advice.replace("{name}", name) or
                                  f"the layout {layout.name} reads {pattern.text} but does not expect it"))
     for r in rows:
         folder = r["folder"]
@@ -345,11 +346,15 @@ def check_game(title: str, rows: list[sqlite3.Row], layout: layouts.Layout, rule
     found += [judge_release(f"{title}/{r['label']}", r["label"], title, rules)
               for r, ok in zip(plain, marks, strict=True) if ok]
     misplaced = [r for r, ok in zip(plain, marks, strict=True) if not ok]
+    advice = [(p.advice.replace("{name}", r["label"]) if (p := layouts.pattern_of(None, _where(r)[1], patterns)) else "")
+              for r in misplaced]
     if misplaced and not ats:
-        found.append(Finding("no-at-folder", title, "no group folder; it holds: "
+        found.append(Finding("no-at-folder", title, advice[0] or "no group folder; it holds: "
                              + ", ".join(r["label"] for r in misplaced[:4])))
     else:
-        found += [judge_outside(f"{title}/{r['label']}", r["label"], rules, marker) for r in misplaced]
+        for r, tip in zip(misplaced, advice, strict=True):
+            finding = judge_outside(f"{title}/{r['label']}", r["label"], rules, marker)
+            found.append(replace(finding, message=tip) if tip else finding)
     return [f for f in found if f is not None]
 
 

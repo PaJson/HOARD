@@ -7,8 +7,10 @@
 or a show and which are its releases. Each place on the <a href="/admin">Admin page</a> picks one. Only game layouts
 can be written: movies and TV shows are read by built-in code, and only the file types they count as videos can be
 changed (a video gives a movie its label and editions, a season its episodes). A game layout is a list of patterns;
-the first pattern that takes a folder or file in a game folder decides. A pattern that is not expected is still read
-(nothing disappears), but the <a href="/admin/folders">Folder check</a> calls what it takes misplaced. A change is
+the first pattern that takes a folder or file in a game folder decides. Each pattern is <em>Expected</em> (how the
+library should look), <em>Misplaced</em> (still read, so nothing disappears, but the
+<a href="/admin/folders">Folder check</a> reports it) or <em>Ignore</em> (skipped without a word); <em>Anything
+else</em> says the same for a folder no pattern takes. A change is
 applied at once to the last scan of every place that uses the layout, without a rescan and without news; Preview
 shows what it would do first.</p>
 {% if done %}<p class="ok">{{ done }}</p>{% endif %}
@@ -27,7 +29,8 @@ shows what it would do first.</p>
   <tr>
     <td><strong>{{ name }}</strong>{% if lay.about %}<br><span class="meta">{{ lay.about }}</span>{% endif %}</td>
     <td class="holds">{{ category_names.get(lay.category, lay.category) }}</td>
-    <td>{% for text, expected in lay.patterns %}<span class="nowrap"><code>{{ text }}</code>{% if lay.kind != 'games' %} <span class="meta">built in</span>{% elif not expected %} <span class="meta">read, not expected</span>{% endif %}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}
+    <td>{% for text, mode, advice in lay.patterns %}<span class="nowrap"><code>{{ text }}</code>{% if lay.kind != 'games' %} <span class="meta">built in</span>{% elif mode == 'misplaced' %} <span class="meta">read, reported as misplaced</span>{% elif mode == 'ignore' %} <span class="meta">ignored</span>{% endif %}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}
+      {% if lay.kind == 'games' %}<br><span class="meta">anything else: {{ 'read, reported as misplaced' if lay.rest == 'misplaced' else 'ignored' }}</span>{% endif %}
       {% if lay.videos %}<br><span class="meta">videos: {{ lay.videos|join(' ') }}</span>{% endif %}</td>
     <td>{% for u in used %}<span class="nowrap">{{ u.library }} <span class="meta">{{ u.path }}</span></span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="meta">no place</span>{% endfor %}</td>
     <td class="rule-acts"><a class="rule-link" href="/admin/layouts?edit={{ name|urlencode }}#form">Edit</a>{% if lay.kind == 'games' %}<a class="rule-link" href="/admin/layouts?copy={{ name|urlencode }}#form">Copy</a>{% endif %}{% if not used %}<a class="rule-link" href="/admin/layouts?delete={{ name|urlencode }}">Delete</a>{% endif %}</td>
@@ -49,7 +52,7 @@ shows what it would do first.</p>
   {% call row('What a place picks this layout by. Renaming it renames it for every place that uses it.') %}<label>Name <input name="name" required maxlength="100" size="20" value="{{ form.name }}"></label>{% endcall %}
   {% call row('Shown next to the layout in the place form: what a folder in it looks like.') %}<label>Note <input name="about" maxlength="200" size="40" placeholder="what a folder in it looks like" value="{{ form.about }}"></label>{% endcall %}
   {% if old and old.kind != 'games' %}
-  {% set h_built %}{% for text, expected in old.patterns %}<code>{{ text }}</code> {% endfor %}is read by built-in code (ids in braces, quality labels, seasons and episodes): only the name, the note and the video file types can change.{% endset %}
+  {% set h_built %}{% for text, mode, advice in old.patterns %}<code>{{ text }}</code> {% endfor %}is read by built-in code (ids in braces, quality labels, seasons and episodes): only the name, the note and the video file types can change.{% endset %}
   {% set h_video %}Separated by spaces or commas, the dot may be left out, any case. Only these files count as videos: {{ 'a movie folder is labelled and its editions are found by them' if old.kind == 'movies' else 'a season counts them as its episodes, and one straight in a show folder is a release of its own' }}. Other files (subtitles, posters, <code>.nfo</code>) are still part of the download.{% endset %}
   {% call row(h_built) %}<span class="meta">Built-in pattern</span>{% endcall %}
   {% call row(h_video) %}<label>Video file types <input name="videos" maxlength="400" size="40" placeholder=".mkv .mp4 .avi" value="{{ form.videos }}"></label>{% endcall %}
@@ -60,15 +63,16 @@ is one release, named by itself), <code>{folder}</code> (only a folder) or <code
 group level <code>@{group}</code> and one of those: a folder whose name starts with the marker before
 <code>{group}</code> (<code>@</code> here) holds releases, and the rest of its name (P2P, GOG, Update, Xtra) is what
 the <a href="/admin/rules">rules</a> read. Group patterns are tried before the others, so a marked folder is never
-taken as a release. A file no pattern takes is a loose file in the Folder check; a folder no pattern takes is left
-out. Examples: <code>{game}/@{group}/{release}</code> games whose releases sit in group folders marked with <code>@</code>; <code>{game}/{folder}</code> Scene
+taken as a release. What no pattern takes is handled by <em>Anything else</em> below. Examples: <code>{game}/@{group}/{release}</code> games whose releases sit in group folders marked with <code>@</code>; <code>{game}/{folder}</code> Scene
 release folders or <code>Game/1.0/</code>; <code>{game}/{file}</code> installers straight in a game folder, each a
-release.{% endset %}
+release. Each pattern is <em>Expected</em>, <em>Misplaced</em> (read, but the Folder check reports it, with the advice if you write one; <code>{name}</code> is the folder's name) or <em>Ignore</em> (skipped without a word).{% endset %}
   {% call row(h_patterns) %}<table class="adm layout-patterns">
-    <thead><tr><th>Pattern</th><th>Expected</th></tr></thead>
-    <tbody>{% for n in rows %}<tr><td><input name="pattern_{{ n }}" maxlength="200" size="36" value="{{ form['pattern_' ~ n] }}"{% if n == 0 %} placeholder="{game}/@{group}/{release}"{% endif %}></td>
-      <td><input type="checkbox" name="expected_{{ n }}" aria-label="expected"{{ ' checked' if form['expected_' ~ n] == 'on' }}></td></tr>{% endfor %}</tbody>
+    <thead><tr><th>Pattern</th><th>Is</th><th>Advice if misplaced</th></tr></thead>
+    <tbody>{% for n in rows %}<tr><td><input name="pattern_{{ n }}" maxlength="200" size="30" value="{{ form['pattern_' ~ n] }}"{% if n == 0 %} placeholder="{game}/@{group}/{release}"{% endif %}></td>
+      <td><select name="mode_{{ n }}" aria-label="what the pattern is">{% for key, name in modes.items() %}<option value="{{ key }}"{{ ' selected' if (form['mode_' ~ n] or 'expected') == key }}>{{ name }}</option>{% endfor %}</select></td>
+      <td><input name="advice_{{ n }}" maxlength="200" size="28" placeholder="move it into an @ folder" value="{{ form['advice_' ~ n] }}"></td></tr>{% endfor %}</tbody>
   </table>{% endcall %}
+  {% call row('A folder in a game folder that no pattern above takes. <em>Misplaced</em> (the default): it is read as a release, so nothing disappears, and the Folder check reports it. <em>Ignore</em>: it is skipped without a word. A stray file is reported as a loose file, or skipped on Ignore.') %}<label>Anything else <select name="rest">{% for key, name in rest_modes.items() %}<option value="{{ key }}"{{ ' selected' if (form.rest or 'misplaced') == key }}>{{ name }}</option>{% endfor %}</select></label>{% endcall %}
   {% endif %}
   {% call row('Preview shows what a change would make of the last scan of each place that uses the layout, before saving.') %}<button type="submit">{{ 'Save' if old else 'Add' }}</button>{% if old %} <button type="submit" formaction="/admin/layouts/preview#form">Preview</button>{% endif %}
     <a href="/admin/layouts">Cancel</a>{% endcall %}

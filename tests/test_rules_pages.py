@@ -305,6 +305,6 @@ def test_the_group_marker_on_the_rules_page_comes_from_the_layouts(env):
     page = env["client"].get("/admin/rules").text
     assert "Group folder names <span" in page and "<code>@</code> in\ngroup-folders, release-folders" in page
     env["client"].post("/admin/layouts/apply", data={"old": "release-folders", "name": "release-folders",
-                                                     "pattern_0": "{game}/+{group}/{release}", "expected_0": "on"})
+                                                     "pattern_0": "{game}/+{group}/{release}", "mode_0": "expected"})
     page = env["client"].get("/admin/rules").text
     assert "<code>+</code> in\nrelease-folders; <code>@</code> in\ngroup-folders" in page

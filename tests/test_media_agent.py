@@ -121,7 +121,7 @@ def test_the_category_and_depth_come_from_the_layout():
         "group-folders": ("games", 3), "release-folders": ("games", 3), "movies": ("movies", 3), "shows": ("tv", None)}
     from hoard import layouts
 
-    assert layouts.Layout("flat", "games", (("{game}/{release}", True),)).depth == 2
+    assert layouts.Layout("flat", "games", (("{game}/{release}", "expected", ""),)).depth == 2
 
 
 def test_game_patterns_are_read_and_a_file_pattern_takes_loose_files(tmp_path, monkeypatch):
@@ -131,7 +131,8 @@ def test_game_patterns_are_read_and_a_file_pattern_takes_loose_files(tmp_path, m
 
     assert layouts.parse_pattern("{game}/@{group}/{release}") == layouts.Pattern("@", "release",
                                                                                  "{game}/@{group}/{release}")
-    assert layouts.parse_pattern("{game}/{folder}", False) == layouts.Pattern(None, "folder", "{game}/{folder}", False)
+    assert layouts.parse_pattern("{game}/{folder}", "misplaced") == layouts.Pattern(None, "folder", "{game}/{folder}",
+                                                                                    "misplaced")
     for bad in ("{game}", "{title}/{release}", "{game}/{group}/{release}", "{game}/@{group}/{x}", "{game}/a/b/c"):
         with pytest.raises(ValueError):
             layouts.parse_pattern(bad)
@@ -144,12 +145,36 @@ def test_game_patterns_are_read_and_a_file_pattern_takes_loose_files(tmp_path, m
     assert sorted(r["label"] for r in game["releases"]) == ["Game.v1-GRP", "setup.exe"]
     assert notes == [{"path": "Game/setup.exe", "kind": "loose-file"}]
     # With a pattern for files straight in a game folder, the file is a release and no longer a stray.
-    files = layouts.Layout("files", "games", (("{game}/@{group}/{release}", True), ("{game}/{folder}", False),
-                                              ("{game}/{file}", True)))
+    files = layouts.Layout("files", "games", (("{game}/@{group}/{release}", "expected", ""),
+                                              ("{game}/{folder}", "misplaced", ""), ("{game}/{file}", "expected", "")))
     notes = []
     (game,) = scan_library(lib, notes, layout=files)
     assert sorted(r["label"] for r in game["releases"]) == ["Game.v1-GRP", "setup.exe", "setup.exe"]
     assert notes == []
+
+
+def test_anything_else_and_ignored_patterns(tmp_path):
+    from hoard import layouts
+
+    for f in ("Game/@GOG/a.exe", "Game/Extras/b.txt", "Game/Junk/c.txt", "Game/readme.txt"):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    lib = Library("Games", str(tmp_path))
+    at = ("{game}/@{group}/{release}", "expected", "")
+
+    def labels(layout: layouts.Layout) -> tuple[list[str], list[dict[str, str]]]:
+        notes: list[dict[str, str]] = []
+        (game,) = scan_library(lib, notes, layout=layout)
+        return sorted(r["label"] for r in game["releases"]), notes
+
+    # No pattern takes the folders: by default they are read (and the Folder check reports them), a file is a stray.
+    assert labels(layouts.Layout("x", "games", (at,))) == (
+        ["Extras", "Junk", "a.exe"], [{"path": "Game/readme.txt", "kind": "loose-file"}])
+    # "Anything else: ignore" skips folders and files without a word.
+    assert labels(layouts.Layout("x", "games", (at,), rest="ignore")) == (["a.exe"], [])
+    # A pattern set to ignore skips what it takes; the file no pattern takes is still a stray.
+    assert labels(layouts.Layout("x", "games", (at, ("{game}/{folder}", "ignore", "")))) == (
+        ["a.exe"], [{"path": "Game/readme.txt", "kind": "loose-file"}])
 
 
 def test_a_birth_time_with_wrong_ext4_epoch_bits_is_moved_back():

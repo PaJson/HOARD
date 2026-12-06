@@ -665,8 +665,8 @@ def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tm
 
     # A pattern for files straight in a game folder: the preview shows the installer becoming a release.
     form = {"old": "group-folders", "name": "group-folders", "about": "",
-            "pattern_0": "{game}/@{group}/{release}", "expected_0": "on",
-            "pattern_1": "{game}/{folder}", "pattern_2": "{game}/{file}", "expected_2": "on"}
+            "pattern_0": "{game}/@{group}/{release}", "mode_0": "expected",
+            "pattern_1": "{game}/{folder}", "mode_1": "misplaced", "pattern_2": "{game}/{file}", "mode_2": "expected"}
     page = client.post("/admin/layouts/preview", data=form).text
     assert "releases 1 &rarr; 2" in page and "setup.exe" in page
     assert conn.execute("SELECT COUNT(*) FROM releases").fetchone()[0] == 1
@@ -682,7 +682,7 @@ def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tm
     # The Folder check reads each pattern's mark: the installer is expected now, an @ folder no longer is.
     page = client.get("/admin/folders").text
     assert "Game A/setup.exe" not in page
-    client.post("/admin/layouts/apply", data={**form, "old": "mine", "name": "mine", "expected_0": ""})
+    client.post("/admin/layouts/apply", data={**form, "old": "mine", "name": "mine", "mode_0": "misplaced"})
     page = client.get("/admin/folders").text
     assert "Group folder the layout does not expect" in page and "Game A/@P2P" in page
     # The agent is told how deep the patterns need; a layout in use cannot be deleted, an unused one can.
@@ -694,6 +694,33 @@ def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tm
     assert "release-folders" not in [r[0] for r in conn.execute("SELECT name FROM layouts")]
 
 
+def test_misplaced_advice_and_anything_else_reach_the_folder_check(tmp_path, server):
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "lib/Game A/@P2P/Game.A.v1/game.exe", 100)
+    make(tmp_path, "lib/Game A/Extras/readme.txt", 10)
+    client, conn = server["client"], server["conn"]
+    add_place(client, library="Games", path=str(tmp_path / "lib"), layout="group-folders")
+    assert run_once(server["agent"]) is True
+    # Nothing takes the Extras folder: anything else (misplaced by default) still reads it, and the check reports it.
+    form = {"old": "group-folders", "name": "group-folders", "pattern_0": "{game}/@{group}/{release}",
+            "mode_0": "expected", "rest": "misplaced"}
+    client.post("/admin/layouts/apply", data=form)
+    assert "Game A/Extras" in client.get("/admin/folders").text
+    # A pattern for it with advice: the advice is the finding's text, {name} the folder.
+    client.post("/admin/layouts/apply", data={**form, "pattern_1": "{game}/{folder}", "mode_1": "misplaced",
+                                              "advice_1": "put {name} in an @ folder"})
+    page = client.get("/admin/folders").text
+    assert "put Extras in an @ folder" in page
+    # Ignore skips it without a word.
+    client.post("/admin/layouts/apply", data={**form, "rest": "ignore"})
+    assert "Game A/Extras" not in client.get("/admin/folders").text
+    assert [r[0] for r in conn.execute("SELECT label FROM releases")] == ["Game.A.v1"]
+    assert "Anything else is either" in client.post("/admin/layouts/apply", data={**form, "rest": "x"}).text
+    assert "Expected, Misplaced or Ignore" in client.post(
+        "/admin/layouts/apply", data={**form, "pattern_1": "{game}/{folder}", "mode_1": "bogus"}).text
+
+
 def test_the_layout_form_refuses_bad_patterns_and_names(server):
     client = server["client"]
     form = {"name": "x", "pattern_0": "{title}/{release}"}
@@ -701,7 +728,7 @@ def test_the_layout_form_refuses_bad_patterns_and_names(server):
     assert "at least one pattern" in client.post("/admin/layouts/apply", data={"name": "x"}).text
     assert "already a layout called" in client.post("/admin/layouts/apply",
                                                     data={"name": "movies", "pattern_0": "{game}/{file}"}).text
-    r = client.post("/admin/layouts/apply", data={"name": "flat", "pattern_0": "{game}/{file}", "expected_0": "on"},
+    r = client.post("/admin/layouts/apply", data={"name": "flat", "pattern_0": "{game}/{file}", "mode_0": "expected"},
                     follow_redirects=False)
     assert r.headers["location"] == "/admin/layouts?done=added"
     from hoard import layouts
@@ -713,4 +740,4 @@ def test_the_layout_form_refuses_bad_patterns_and_names(server):
                                               "pattern_0": "{game}/{file}"})
     films = layouts.get(server["conn"], "films")
     assert films is not None
-    assert (films.kind, films.patterns, films.about) == ("movies", (("{title} ({year}) {tmdb-N}", True),), "mine")
+    assert (films.kind, films.patterns, films.about) == ("movies", (("{title} ({year}) {tmdb-N}", "expected", ""),), "mine")
