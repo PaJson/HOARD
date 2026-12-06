@@ -102,6 +102,9 @@ CREATE TABLE IF NOT EXISTS works (
     original_title TEXT,
     description  TEXT,
     genres       TEXT NOT NULL DEFAULT '[]',
+    -- JSON lists of company names from IGDB; NULL until the catalog was asked (games matched before they existed).
+    developers   TEXT,
+    publishers   TEXT,
     release_year INTEGER,
     cover        TEXT,
     url          TEXT,

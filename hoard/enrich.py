@@ -24,6 +24,8 @@ log = logging.getLogger("hoard.enrich")
 # Categories that have a catalog to look things up in; others simply have no works.
 CATEGORIES = ("games",)
 BATCH = 25
+# IGDB takes a list of ids in one query; this many games' companies are asked for at a time.
+COMPANY_BATCH = 100
 # The works the review page lists: unsure or not found, not settled by a person; movies and shows only when they
 # were searched by name (a folder without an id).
 WAITING = ("status IN ('review', 'not_found') AND confirmed = 0"
@@ -42,6 +44,10 @@ class Catalog(Protocol):
 
     def named(self, conn: sqlite3.Connection, term: str) -> list[dict[str, Any]]:
         """Return the entries named exactly like the term (case ignored)."""
+        ...
+
+    def companies(self, ids: list[int]) -> dict[int, tuple[list[str], list[str]]]:
+        """Return (developers, publishers) for each catalog id."""
         ...
 
 
@@ -73,10 +79,12 @@ def apply(conn: sqlite3.Connection, work_id: int, decision: Decision, confirmed:
     with conn:
         conn.execute(
             "UPDATE works SET status=?, confirmed=?, title=?, description=?, genres=?, release_year=?, cover=?,"
-            " url=?, candidates=?, checked_at=? WHERE id=?",
+            " url=?, candidates=?, checked_at=?, developers=?, publishers=? WHERE id=?",
             (decision.status, int(confirmed), c.get("name"), c.get("summary"), json.dumps(c.get("genres") or []),
              c.get("year"), c.get("cover"), c.get("url"), json.dumps(decision.candidates), db.utcnow_iso(),
-             work_id))
+             # No chosen game: nothing to wait for. A candidate stored before companies were read has none: NULL.
+             json.dumps(c["developers"]) if "developers" in c else (None if c else "[]"),
+             json.dumps(c["publishers"]) if "publishers" in c else (None if c else "[]"), work_id))
         conn.execute("DELETE FROM external_ids WHERE work_id = ? AND system = 'igdb'", (work_id,))
         if c:
             conn.execute("INSERT INTO external_ids (work_id, system, value) VALUES (?, 'igdb', ?)",
@@ -156,6 +164,25 @@ def save_cover(covers: Path, image_id: str | None) -> Path | None:
     return path
 
 
+def fill_companies(conn: sqlite3.Connection, catalog: Catalog, limit: int = COMPANY_BATCH) -> int:
+    """Ask for the developers and publishers of matched games that were matched before they were kept.
+
+    One request for up to `limit` games; return how many works were filled (0: none left).
+    """
+    rows = conn.execute("SELECT w.id, e.value FROM works w JOIN external_ids e ON e.work_id = w.id AND e.system = 'igdb'"
+                        " WHERE w.category = 'games' AND w.status = 'matched' AND w.developers IS NULL"
+                        " ORDER BY w.id LIMIT ?", (limit,)).fetchall()
+    if not rows:
+        return 0
+    found = catalog.companies([int(r["value"]) for r in rows])
+    with conn:
+        for r in rows:
+            developers, publishers = found.get(int(r["value"]), ([], []))
+            conn.execute("UPDATE works SET developers = ?, publishers = ? WHERE id = ?",
+                         (json.dumps(developers), json.dumps(publishers), r["id"]))
+    return len(rows)
+
+
 def enrich_pending(conn: sqlite3.Connection, catalog: Catalog, covers: Path | None, limit: int = BATCH) -> int:
     """Look up to `limit` works that wait for it; return how many were looked up (0: nothing left to do)."""
     sync_works(conn)
@@ -215,7 +242,10 @@ class Worker:
 
     def round(self, conn: sqlite3.Connection) -> int:
         """Look up one batch of works; return how many (0: nothing left)."""
-        return enrich_pending(conn, self.catalog, self.covers) if self.catalog else 0
+        if not self.catalog:
+            return 0
+        # When no work waits, the companies of games matched before they were kept are filled in.
+        return enrich_pending(conn, self.catalog, self.covers) or fill_companies(conn, self.catalog)
 
     def _run(self) -> None:
         """Look works up in batches until none is left, then rest; a failure waits RETRY_SECONDS and tries again."""

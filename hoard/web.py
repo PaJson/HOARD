@@ -474,6 +474,13 @@ def show(request: Request, item_id: int, f: ListQuery = Depends(),
     return item_page(request, CATEGORIES["tv"], item_id, conn, f)
 
 
+def company_names(names: list[str], shown: int = 3) -> str:
+    """Join company names, the first few only: 'A, B, C and 2 more'."""
+    if len(names) <= shown:
+        return ", ".join(names)
+    return f"{', '.join(names[:shown])} and {len(names) - shown} more"
+
+
 def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dict[str, str],
                  admin: bool = False, heading: libraries.Title | None = None) -> list[dict[str, Any]]:
     """Return the parts of the catalog row under the heading: year, genres, the catalog's links and its state.
@@ -491,6 +498,13 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
             parts.append({"text": str(work["release_year"])})
         if genres := json.loads(work["genres"] or "[]"):
             parts.append({"text": ", ".join(genres)})
+        developers = json.loads(work["developers"] or "[]")
+        publishers = json.loads(work["publishers"] or "[]")
+        if developers:
+            parts.append({"text": f"Developer: {company_names(developers)}"})
+        # The publisher is named when it is someone else (a studio that publishes its own game says it once).
+        if others := [p for p in publishers if p not in developers]:
+            parts.append({"text": f"Publisher: {company_names(others)}"})
         if heading and heading.catalog:
             # The heading is the catalog's: the folder's own name is the one to mention.
             if matching.normalize(matching.search_term(title)) != matching.normalize(heading.text):

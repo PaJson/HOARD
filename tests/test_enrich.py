@@ -146,11 +146,22 @@ def test_candidate_from_an_igdb_record():
     assert c == {"igdb_id": 7, "name": "Halo: Reach", "alt_names": ["Halo Reach"], "year": 2010,
                  "summary": "Noble Team.", "genres": ["Shooter"], "cover": "co1abc",
                  "url": "https://www.igdb.com/games/halo-reach", "type": "Main Game", "main_game": True,
-                 "computer": None, "browser_only": False}
+                 "computer": None, "browser_only": False, "developers": [], "publishers": []}
     assert candidate({"id": 10, "platforms": [6, 48]})["computer"] is True
     assert candidate({"id": 11, "platforms": [22]})["computer"] is False
     assert candidate({"id": 8, "game_type": {"type": "Main Game"}, "version_parent": 7})["main_game"] is False
     assert candidate({"id": 9})["year"] is None
+
+
+def test_developers_and_publishers_from_the_involved_companies():
+    game = {"id": 7, "involved_companies": [
+        {"company": {"name": "Bungie"}, "developer": True, "publisher": False},
+        {"company": {"name": "Microsoft"}, "developer": False, "publisher": True},
+        {"company": {"name": "Bungie"}, "developer": True, "publisher": True},
+        {"company": {}, "developer": True, "publisher": True}]}
+    c = candidate(game)
+    assert (c["developers"], c["publishers"]) == (["Bungie"], ["Microsoft", "Bungie"])
+    assert candidate({"id": 8})["developers"] == []
 
 
 # --- The IGDB client (with a fake HTTP session) --------------------------------------------------------------------
@@ -271,6 +282,10 @@ class FakeCatalog:
     def named(self, conn, term):
         self.terms.append(f"named {term}")
         return [c for c in self.answers.get(f"named {term}", [])]
+
+    def companies(self, ids):
+        self.asked = [*getattr(self, "asked", []), list(ids)]
+        return {i: (["Bungie"], ["Microsoft", "Bungie"]) if i == 1 else ([], []) for i in ids}
 
 
 CATALOG = {
@@ -438,6 +453,45 @@ def test_covers_are_served_only_when_a_work_names_them(site):
     assert r.status_code == 200 and r.content == b"image co2"
     assert web.get("/covers/co9.jpg").status_code == 404
     assert web.get("/covers/..%2Fsecret.jpg").status_code == 404
+
+
+def test_a_match_keeps_the_companies_and_the_page_shows_them(site):
+    web, conn, catalog, ids, items, _put, covers = site
+    # The fixture's candidates carry no companies (as stored before they were read): NULL, to be asked for.
+    assert work(conn, ids["Halo- Reach"])["developers"] is None
+    catalog.answers["Halo: Reach"] = [cand(1, "Halo: Reach", year=2010, cover="co1") | {
+        "developers": ["Bungie"], "publishers": ["Microsoft", "Bungie"]}]
+    conn.execute("UPDATE works SET status = 'pending' WHERE id = ?", (ids["Halo- Reach"],))
+    conn.commit()
+    assert enrich.enrich_pending(conn, catalog, covers) == 1
+    halo = work(conn, ids["Halo- Reach"])
+    assert json.loads(halo["developers"]) == ["Bungie"] and json.loads(halo["publishers"]) == ["Microsoft", "Bungie"]
+    page = web.get(f"/games/{items['Halo- Reach']}").text
+    # The publisher is named only when it is someone other than the developer.
+    assert "Developer: Bungie" in page and "Publisher: Microsoft" in page and "Publisher: Microsoft, Bungie" not in page
+
+
+def test_companies_of_games_matched_earlier_are_filled_in_when_nothing_else_waits(site):
+    _web, conn, catalog, ids, _items, _put, covers = site
+    # Halo and Prey are matched without companies (NULL); Prey is not matched alone, so only Halo has an igdb id.
+    assert enrich.fill_companies(conn, catalog) == 1
+    assert catalog.asked == [[1]]
+    halo = work(conn, ids["Halo- Reach"])
+    assert json.loads(halo["developers"]) == ["Bungie"] and json.loads(halo["publishers"]) == ["Microsoft", "Bungie"]
+    assert enrich.fill_companies(conn, catalog) == 0  # nothing left: not asked again
+    assert len(catalog.asked) == 1
+    # The worker does it too once no work waits.
+    conn.execute("UPDATE works SET developers = NULL WHERE id = ?", (ids["Halo- Reach"],))
+    conn.commit()
+    worker = enrich.Worker(":memory:", covers, catalog)
+    assert worker.round(conn) == 1 and len(catalog.asked) == 2
+
+
+def test_company_names_are_shortened():
+    from hoard.web import company_names
+
+    assert company_names(["A", "B", "C"]) == "A, B, C"
+    assert company_names(["A", "B", "C", "D", "E"]) == "A, B, C and 2 more"
 
 
 def test_without_credentials_no_worker_starts(tmp_path, monkeypatch):

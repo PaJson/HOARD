@@ -9,6 +9,7 @@
     {% if nav.next %}<a class="back step" rel="next" href="{{ nav.next.href }}" title="Next in the list: {{ nav.next.title }} (right arrow key)"><span class="step-title">{{ nav.next.title }}</span> &rsaquo;</a>{% endif %}
   </span>{% endif %}</p>
 
+<h1>{{ title.text }}{% if title.also %} <span class="also">({{ title.also }})</span>{% endif %}</h1>
 <div class="item-head">
   <div class="cover large">
     {% if work and work.cover %}<img src="/covers/{{ work.cover }}.jpg" alt="Cover of {{ work.title }}">{% else %}
@@ -17,8 +18,7 @@
     <span class="badges">{% for b in origins %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
     {% endif %}
   </div>
-  <div>
-    <h1>{{ title.text }}{% if title.also %} <span class="also">({{ title.also }})</span>{% endif %}</h1>
+  <div class="info">
     {% if catalog %}
     <p class="meta catalog">
       {%- for p in catalog %}{{ ' · ' if not loop.first }}
@@ -38,11 +38,15 @@
       {% if updated %}&middot; Updated: {{ updated }}{% endif %}
     </p>
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
-    {% if description %}<p>{{ description }}</p>{% endif %}
-    {% if links %}
-    <p class="links">Links:
-      {% for u in links %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ u }}</a>{% endfor %}
-    </p>
+    {% if description or links %}
+    <div class="desc">
+      {% if description %}<p>{{ description }}</p>{% endif %}
+      {% if links %}
+      <p class="links">Links:
+        {% for u in links %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ u }}</a>{% endfor %}
+      </p>
+      {% endif %}
+    </div>
     {% endif %}
   </div>
 </div>
