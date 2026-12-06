@@ -32,7 +32,9 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 /* A link to a place on the page (#rule-12) stops below the sticky top bar instead of under it. */
 html { scroll-padding-top: 72px; }
 .top { display: flex; align-items: center; gap: 24px; height: 56px; }
-.brand { font-weight: 700; letter-spacing: .08em; color: var(--text); font-size: 18px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .08em; color: var(--text); font-size: 18px; }
+.brand:hover { text-decoration: none; }
+.brand img { display: block; }
 .top nav { display: flex; gap: 18px; }
 .top nav a { color: var(--muted); white-space: nowrap; }
 .top nav .count {

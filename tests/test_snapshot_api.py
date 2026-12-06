@@ -125,6 +125,33 @@ def test_info_reports_version(env):
     assert r.json() == {"name": "HOARD", "version": app_info.__version__, "api": "v1"}
 
 
+def test_health_answers_without_sign_in(env):
+    from modules import app_info
+
+    r = env["client"].get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "version": app_info.__version__}
+
+
+def test_health_is_503_when_the_database_cannot_be_read(env):
+    env["conn"].execute("PRAGMA foreign_keys = OFF")
+    env["conn"].execute("DROP TABLE sources")
+    env["conn"].commit()
+    r = env["client"].get("/health")
+    assert r.status_code == 503
+    assert r.json()["status"] == "error"
+
+
+def test_favicon_and_logo_are_served(env):
+    r = env["client"].get("/favicon.ico")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/x-icon"
+    page = env["client"].get("/").text
+    assert 'rel="icon" href="/static/favicon.ico?v=' in page
+    assert 'rel="apple-touch-icon"' in page
+    assert '/static/logo.png?v=' in page
+
+
 def test_sample_snapshot_file_is_valid(env):
     import json
     from pathlib import Path

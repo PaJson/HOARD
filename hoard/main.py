@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
@@ -68,7 +69,8 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
     # Covers live next to the database (data/covers in the container's /data volume).
     app.state.covers = Path(db_path).resolve().parent / "covers"
     app.state.worker = app.state.media_worker = app.state.sender = app.state.notify_test = None
-    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+    static = Path(__file__).parent / "static"
+    app.mount("/static", StaticFiles(directory=static), name="static")
     app.include_router(web.router)
     app.include_router(files.router)
     app.include_router(review.router)
@@ -82,6 +84,25 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
         """Return the app name, version and API version."""
         return {"name": app_info.APP_NAME, "version": app_info.__version__,
                 "api": app_info.API_VERSION}
+
+    @app.get("/health", response_model=None)
+    def get_health() -> dict[str, str] | JSONResponse:
+        """Answer 200 when the server runs and its database can be read, else 503 (for uptime monitors).
+
+        Nothing secret in it and no sign-in needed: Uptime Kuma or the container's health check ask it.
+        """
+        try:
+            with closing(db.connect(db_path)) as conn:
+                conn.execute("SELECT COUNT(*) FROM sources").fetchone()
+        except sqlite3.Error:
+            return JSONResponse({"status": "error", "detail": "database not readable"}, status_code=503)
+        return {"status": "ok", "version": app_info.__version__}
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> FileResponse:
+        """Serve the icon at the address browsers, dashboards and monitors ask for without a link."""
+        return FileResponse(static / "favicon.ico", media_type="image/x-icon",
+                            headers={"Cache-Control": "public, max-age=86400"})
 
     def agent_from_token(authorization: str = Header(default=""),
                          conn: sqlite3.Connection = Depends(get_conn)) -> int:
