@@ -109,9 +109,9 @@
     </div>
     <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
     {# The date (or what the list is sorted by) first, then the downloads (asked 2026-12-07). #}
-    <div class="pmeta">{% if sort == 'size' and it.total_size is not none %}<span>{{ it.total_size|filesize }}</span>{% elif sort == 'updated' and it.updated_day %}<span>updated {{ it.updated_day }}</span>{% elif sort == 'year' %}<span>{{ it.year or 'year unknown' }}</span>{% elif it.day %}<span>added {{ it.day }}</span>{% endif %}<span>{{ it.release_count }} download{{ '' if it.release_count == 1 else 's' }}</span></div>
+    <div class="pmeta">{% if sort == 'size' and it.total_size is not none %}<span>{{ it.total_size|filesize }}</span>{% elif sort == 'updated' and it.updated_day %}<span>updated {{ it.updated_day }}</span>{% elif sort == 'year' %}<span>{{ it.year or 'year unknown' }}</span>{% elif it.day %}<span>added {{ it.day }}</span>{% endif %}<span>{% if it.seasons is not none %}{{ it.seasons|plural('season') }}, {% endif %}{{ it.downloads }} download{{ '' if it.downloads == 1 else 's' }}</span></div>
     <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>
-    <span class="num c-dl">{{ it.release_count }}</span>
+    <span class="num c-dl">{{ it.downloads }}</span>
     <span class="num c-size">{{ it.total_size|filesize }}</span>
     <span class="num c-added">{{ it.day or '-' }}</span>
     <span class="num c-upd">{{ it.updated_day or '-' }}</span>

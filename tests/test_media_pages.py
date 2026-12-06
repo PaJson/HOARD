@@ -27,6 +27,7 @@ def site(tmp_path, monkeypatch):
     make(media, "Movies (Unsorted)/Dune (1984) {tmdb-841}/Dune (1984) [WEB - 1080p - H264].mkv")
     make(media, "Movies (Unsorted)/Dune (2021) {tmdb-438631}/Dune (2021) [WEB - 2160p - HEVC].mkv")
     make(media, "TV/ALF {tvdb-78020}/Season 01 (1986-1987)/ALF - s01e01.mkv")
+    make(media, "TV/ALF {tvdb-78020}/Season 01 (1986-1987)/ALF - s01e01.srt")
     make(media, "TV/ALF {tvdb-78020}/Season 02 (1987-1988)/ALF - s02e01.mkv")
     make(media, "TV/ALF {tvdb-78020}/Subs/alf.zip")
     make(media, "Games/Some Game/@P2P/setup.exe")
@@ -88,6 +89,15 @@ def test_a_show_page_has_seasons_and_extras(site):
     assert "2 seasons, 2 episodes" in page and 'href="https://thetvdb.com/dereferrer/series/78020"' in page
     assert "<h2>Seasons</h2>" in page and "<h2>Extras</h2>" in page
     assert "Season 01 (1986-1987) · 1 episode" in page
+
+
+def test_a_show_card_counts_its_files_and_a_game_card_its_releases(site):
+    web, *_ = site
+    # ALF: three releases (two seasons and Subs) holding four files (a subtitle next to an episode).
+    assert "<span>2 seasons, 4 downloads</span>" in web.get("/tv-shows?view=grid").text
+    assert '<span class="num c-dl">4</span>' in web.get("/tv-shows?view=list").text
+    # A game still counts its releases: Some Game has one, its @P2P folder.
+    assert "<span>1 download</span>" in web.get("/games?view=grid").text
 
 
 def test_a_section_zip_works_for_movies(site):

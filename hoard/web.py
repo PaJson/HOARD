@@ -171,7 +171,7 @@ DEFAULT_ORDER = {"title": "asc", "origin": "asc", "downloads": "desc", "size": "
 SORT_KEYS = {
     "title": lambda e: title_order(e["title"]),
     "origin": lambda e: e["badges"][0].casefold() if e["badges"] else "",
-    "downloads": lambda e: e["release_count"],
+    "downloads": lambda e: e["downloads"],
     "size": lambda e: e["total_size"] or 0,
     "added": lambda e: e["added"],
     "updated": lambda e: e["updated"],
@@ -192,7 +192,7 @@ def origins(row: sqlite3.Row) -> list[str]:
     return sorted(found, key=str.casefold)
 
 
-def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
+def entry_of(copies: list[sqlite3.Row], count_files: bool = False) -> dict[str, Any]:
     """Merge the copies of one game (rows of the games query) into one entry of the list.
 
     Origins and tags are the union over the copies, sizes and download counts add up, and the dates are the
@@ -208,14 +208,18 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
     sizes = [r["total_size"] for r in copies if r["total_size"] is not None]
     added = min((r["added"] for r in copies if r["added"]), default="")
     updated = max((r["updated"] for r in copies if r["updated"]), default="")
-    years = [json.loads(r["fields"]).get("year") for r in copies]
+    fields = [json.loads(r["fields"]) for r in copies]
+    years = [f.get("year") for f in fields]
+    # A show's seasons as its scan counted them (Season NN folders); copies in several libraries: the most.
+    seasons = max((f["seasons"] for f in fields if isinstance(f.get("seasons"), int)), default=None)
     return {"id": copies[0]["id"], "ids": [r["id"] for r in copies], "title": copies[0]["title"], "badges": badges,
-            "year": next((y for y in years if isinstance(y, int)), None),
+            "year": next((y for y in years if isinstance(y, int)), None), "seasons": seasons,
             "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
             "no_game": "main" not in roles, "folders": len(copies),
             # A copy is a folder that holds the game itself, not only its extras, updates or DLC.
             "game_copies": sum(1 for r in copies if "main" in (r["roles"] or "").split(",")),
-            "release_count": sum(r["release_count"] for r in copies),
+            # Releases for games, files for movies and shows (Category.count_files).
+            "downloads": sum(r["file_count" if count_files else "release_count"] for r in copies),
             "total_size": sum(sizes) if sizes else None,
             "added": added, "updated": updated, "day": added[:10], "updated_day": updated[:10]}
 
@@ -266,6 +270,7 @@ def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, 
     rows = conn.execute(
         "SELECT i.id, i.title, s.label AS library, i.fields, i.external_ids, i.category, s.badge_text,"
         " (SELECT COUNT(*) FROM releases r WHERE r.item_id = i.id) AS release_count,"
+        " (SELECT COALESCE(SUM(r.file_count), 0) FROM releases r WHERE r.item_id = i.id) AS file_count,"
         " (SELECT GROUP_CONCAT(DISTINCT r.role) FROM releases r WHERE r.item_id = i.id) AS roles,"
         " (SELECT SUM(r.size_bytes) FROM releases r WHERE r.item_id = i.id) AS total_size,"
         f" {ORIGINS_SQL}, {ADDED_SQL} AS added, {UPDATED_SQL} AS updated"
@@ -315,7 +320,7 @@ def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, 
     entries = []
     for key, group in copies.items():
         if any(r["id"] in matched for r in group):
-            entries.append(entry_of(group))
+            entries.append(entry_of(group, cat.count_files))
             entries[-1]["key"] = key
     # Offered when some title here qualifies (or it is the one chosen); listed before the roles.
     for value, (label, field) in reversed(PLACE_FILTERS.items()):
