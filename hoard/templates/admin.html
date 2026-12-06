@@ -72,7 +72,7 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   <span class="form-break"></span>
   <label>layout <select name="layout">{% for key, lay in layouts.items() %}<option value="{{ key }}" title="{{ lay.about }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ lay.category }})</option>{% endfor %}</select></label>
   <label>origin <input name="origin" maxlength="100" size="8" placeholder="GOG" value="{{ form.origin }}"></label>
-  <label title="@ folders whose files are one release (GOG's installer and its .bin parts)">read whole <input name="bundle" maxlength="200" size="8" placeholder="GOG" value="{{ form.bundle }}"></label>
+  <label title="Group folders, without their marker, whose files are one release (an installer and its .bin parts)">read whole <input name="bundle" maxlength="200" size="8" placeholder="GOG" value="{{ form.bundle }}"></label>
   <button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <button type="submit" formaction="/admin/places/preview#place" title="What these settings would make of the place's last scan, before saving">Preview</button> <a href="/admin#libraries">Cancel</a>{% endif %}
 </form>
 <div id="pick"></div>
@@ -84,8 +84,8 @@ PC) is saved unchecked. <em>Layout</em>: how the library's folders are laid out,
 page:
 {% for key, lay in layouts.items() %}<code>{{ key }}</code> {{ lay.about }}{{ '; ' if not loop.last else '.' }}{% endfor %}
 <em>Origin</em>: where the releases came from (Scene), shown as a badge; empty: the library's name. In game libraries
-the game itself in an @ folder takes the folder's name instead (@GOG, @P2P). <em>Read whole</em>: @ folder names,
-comma-separated, whose content is one release. A new folder, layout, origin or read-whole list makes the next scan a
+the game itself in a group folder takes the folder's name instead. <em>Read whole</em>: group folder names without
+their marker, comma-separated, whose content is one release. A new folder, layout, origin or read-whole list makes the next scan a
 baseline, so it reports no news.</p>
 {% else %}
 <p class="meta">There is no folder agent yet. In Docker the server makes it when it starts

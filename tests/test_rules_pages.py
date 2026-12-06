@@ -255,8 +255,8 @@ def test_folder_check_page_judges_each_place_by_its_layout(env):
     assert "Alpha/@Patches" in page and "move it to @Xtra/Patches" in page
     assert "Beta/@Zzz" in page
     assert "Alpha/@P2P/Crack" in page
-    assert "Delta/Extra stuff" in page and "not inside an @ folder" in page
-    assert "Gamma" in page and "no @ folder; it holds: Gamma.Setup" in page
+    assert "Delta/Extra stuff" in page and "not inside a group folder" in page
+    assert "Gamma" in page and "no group folder; it holds: Gamma.Setup" in page
     assert "Alpha/@Xtra/Silkroad stuff" in page
     assert "Empty Game" in page and "Alpha/readme.txt" in page
     # A name the admin's rule decided has no advice; the whole @GOG folder is not judged as an entry.
@@ -289,3 +289,12 @@ def test_a_rule_changed_to_the_game_itself_drops_its_tag(env):
     preview, applied = change(env, **fields)
     assert preview.status_code == 200 and applied.status_code == 303
     assert conn.execute("SELECT role, tag FROM rules WHERE id = ?", (rule_id,)).fetchone()[:] == ("main", None)
+
+
+def test_the_group_marker_on_the_rules_page_comes_from_the_layouts(env):
+    page = env["client"].get("/admin/rules").text
+    assert "Group folder names <span" in page and "<code>@</code> in\nat-folders, children" in page
+    env["client"].post("/admin/layouts/apply", data={"old": "children", "name": "children",
+                                                     "pattern_0": "{game}/+{group}/{release}", "expected_0": "on"})
+    page = env["client"].get("/admin/rules").text
+    assert "<code>+</code> in\nchildren; <code>@</code> in\nat-folders" in page

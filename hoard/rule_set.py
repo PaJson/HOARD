@@ -66,7 +66,7 @@ def make_rule(data: dict[str, Any], rule_id: int = 0) -> Rule:
     if not all(isinstance(v, bool) for v in flags.values()):
         raise ValueError("confirm, enabled and entries must be true or false")
     if flags["entries"] and scope != "at":
-        raise ValueError("only a rule for @ folder names can read the folder's entries by name")
+        raise ValueError("only a rule for group folder names can read the folder's entries by name")
     key = _text(data, "key") or None
     return Rule(rule_id, scope, pattern, role, tag, match, flags["confirm"], advice, flags["enabled"], key,
                 flags["entries"])

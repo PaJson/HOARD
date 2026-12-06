@@ -43,7 +43,7 @@ WORDS = 40
 # What a role is called on the game page (its section).
 ROLE_LABEL = {"main": "Game", "dlc": "DLC", "update": "Update", "extra": "Extra"}
 # The heading of each scope's list on the Rules page.
-SECTION_TITLES = {"at": "Group folder names (@GOG, @Update)", "xtra": "Names in an extras folder",
+SECTION_TITLES = {"at": "Group folder names", "xtra": "Names in an extras folder",
                   "release": "Release names (not in a group folder)"}
 # What the agent's notes say when they carry no message of their own.
 NOTE_TEXT = {"empty": "empty folder (no files inside)", "loose-file": "a file where only folders are expected (not scanned)"}
@@ -182,7 +182,18 @@ def rules_page(request: Request, done: int | None = None,
     return templates.TemplateResponse(request, "rules.html", report | {
         "done": done, "form": _form_rule(request, rules), "tags": tag_rows(conn),
         "suggestions": own_rules.suggestions(conn, rules), "rule_text": own_rules.rule_text,
-        "template_version": template.version, "started_from": started[0] if started else None})
+        "template_version": template.version, "started_from": started[0] if started else None,
+        "markers": group_markers(conn)})
+
+
+def group_markers(conn: sqlite3.Connection) -> list[tuple[str, list[str]]]:
+    """Return each group marker the game layouts use, with the layouts that use it: [('@', ['at-folders', ...])]."""
+    found: dict[str, list[str]] = {}
+    for name, layout in layouts.load(conn).items():
+        if layout.kind == "games":
+            for marker in dict.fromkeys(p.marker for p in layout.game_patterns() if p.marker):
+                found.setdefault(marker, []).append(name)
+    return sorted(found.items())
 
 
 def _preview_error(request: Request, message: str) -> HTMLResponse:
@@ -333,7 +344,7 @@ def check_game(title: str, rows: list[sqlite3.Row], layout: layouts.Layout, rule
               for r, ok in zip(plain, marks, strict=True) if ok]
     misplaced = [r for r, ok in zip(plain, marks, strict=True) if not ok]
     if misplaced and not ats:
-        found.append(Finding("no-at-folder", title, "no @ folder; it holds: "
+        found.append(Finding("no-at-folder", title, "no group folder; it holds: "
                              + ", ".join(r["label"] for r in misplaced[:4])))
     else:
         found += [judge_outside(f"{title}/{r['label']}", r["label"], rules) for r in misplaced]

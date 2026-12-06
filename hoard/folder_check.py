@@ -13,13 +13,13 @@ from modules.titles import group_key
 from .classify import Rule, Rules, split_group
 
 RULE_TITLES = {
-    "unknown-folder": "@ folder that no rule knows (read as the game itself)",
+    "unknown-folder": "Group folder that no rule knows (read as the game itself)",
     "advice": "Folder a rule asks you to rename or move (it works meanwhile)",
     "role-in-origin": "Folder inside an origin folder that looks like its own kind",
-    "outside-at-folder": "Folder next to the @ folders (scanned with the library's origin, but it belongs in one)",
-    "no-at-folder": "Game folder without any @ folder (its folders are scanned with the library's origin)",
+    "outside-at-folder": "Folder next to the group folders (scanned with the library's origin, but it belongs in one)",
+    "no-at-folder": "Game folder without any group folder (its folders are scanned with the library's origin)",
     "unexpected-group": "Group folder the layout does not expect here (read all the same)",
-    "unknown-xtra": "Entry in @Xtra that no rule knows (an extra without a tag; hint only)",
+    "unknown-xtra": "Entry in an extras folder that no rule knows (an extra without a tag; hint only)",
     "loose-file": "Loose file where only folders are expected (ignored)",
     "empty": "Empty folder",
     "spelling": "Same game, different spelling in different libraries",
@@ -131,7 +131,7 @@ def judge_entry(path: str, name: str, parent: str, game: str, rules: Rules) -> F
                        f"@{folder_for(role, tag, rules)}/", hint=True)
     if hit is None and is_dox(name):
         return Finding("name-hint", path, "a DOX release (documentation or extras) with no word that says which: "
-                       "move it to the right @ folder", hint=True)
+                       "move it to the right group folder", hint=True)
     return None
 
 
@@ -159,7 +159,7 @@ def judge_outside(path: str, name: str, rules: Rules) -> Finding:
     """Report a folder next to the @ folders of a game, with the @ folder it seems to belong in."""
     kind = kind_of(name, rules)
     tip = f"; it looks like a '{becomes(*kind)}' folder, put it in @{folder_for(*kind, rules)}/" if kind else ""
-    return Finding("outside-at-folder", path, "not inside an @ folder" + tip)
+    return Finding("outside-at-folder", path, "not inside a group folder" + tip)
 
 
 def spelling_findings(libraries: list[tuple[str, list[str]]]) -> list[Finding]:

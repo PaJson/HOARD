@@ -44,11 +44,12 @@ take one (after a preview); an ignored one is offered again only when a later te
 {% for sec in sections %}
 <details class="fold"><summary><h3 id="scope-{{ sec.scope }}">{{ sec.title }} <span class="sum">{{ sec.rules|length }}</span></h3></summary>
 {% if sec.scope == 'at' %}<p class="meta">A group folder in a game folder: one whose name starts with the marker its
-<a href="/admin/layouts">layout</a> sets (<code>@</code> in <code>{game}/@{group}/{release}</code>); the rule reads the
-name without the marker. Case matters. A group name that becomes the game itself is also the release's origin. A name no rule knows is read as the game itself, so
+<a href="/admin/layouts">layout</a> sets ({% for marker, names in markers %}<code>{{ marker }}</code> in
+{{ names|join(', ') }}{{ '; ' if not loop.last }}{% else %}no game layout has a group level yet{% endfor %}); the rule
+reads the name without the marker. Case matters. A group name that becomes the game itself is also the release's origin. A name no rule knows is read as the game itself, so
 nothing disappears. A rule marked <em>extras folder</em> reads each entry of the folder by its own name (below).</p>
-{% elif sec.scope == 'xtra' %}<p class="meta">An entry of an extras folder (an @ folder whose rule is marked
-<em>extras folder</em>, such as <code>@Xtra/&lt;Name&gt;</code>); a rule here gives its tag. Any case; runs of spaces
+{% elif sec.scope == 'xtra' %}<p class="meta">An entry of an extras folder (a group folder whose rule is marked
+<em>extras folder</em>); a rule here gives its tag. Any case; runs of spaces
 count as one. Each entry is one release (a Patches folder with three patches is one row). An entry no rule knows is
 what the folder's rule gives: an extra without a tag.</p>
 {% else %}<p class="meta">A release straight in the game folder, not in a group folder (a Scene release). A rule of match <em>a word</em> looks at each word of the
@@ -124,8 +125,8 @@ itself.</p>{% endif %}
     {% if form.tag and form.tag not in tags|map(attribute='tag')|list %}<option value="{{ form.tag }}" selected>{{ form.tag }} (new)</option>{% endif %}
   </select></label>
   <label><input type="checkbox" name="confirm" value="1"{{ ' checked' if form.confirm }}> ask me to confirm</label>
-  <label title="For an @ folder: each entry in it is one release, read by the rules for names in an extras folder"><input type="checkbox" name="entries" value="1"{{ ' checked' if form.entries }}> extras folder (@ folders only)</label>
-  <label>advice <input name="advice" maxlength="200" size="28" placeholder="move it to @Xtra/{name}" value="{{ form.advice }}"></label>
+  <label title="For a group folder: each entry in it is one release, read by the rules for names in an extras folder"><input type="checkbox" name="entries" value="1"{{ ' checked' if form.entries }}> extras folder (group folders only)</label>
+  <label>advice <input name="advice" maxlength="200" size="28" placeholder="what to do; {name} is the folder" value="{{ form.advice }}"></label>
   {% if not form.id %}<label>put it <select name="place"><option value="first">first in its list</option><option value="last">last in its list</option></select></label>{% endif %}
   <button type="submit">Preview</button>{% if form.id %} <a href="/admin/rules#rule-{{ form.id }}">Cancel</a>{% endif %}
 </form>

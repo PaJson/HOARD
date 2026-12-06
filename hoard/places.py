@@ -47,7 +47,7 @@ def from_form(fields: dict[str, str], known: dict[str, layouts.Layout]) -> tuple
     if place.layout not in known:
         errors.append(f"Unknown layout {place.layout!r}.")
     elif place.bundle and known[place.layout].kind != "games":
-        errors.append("Only game libraries have @ folders to read whole.")
+        errors.append("Only game libraries have group folders to read whole.")
     return place, errors
 
 

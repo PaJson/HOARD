@@ -64,7 +64,7 @@ group level <code>@{group}</code> and one of those: a folder whose name starts w
 <code>{group}</code> (<code>@</code> here) holds releases, and the rest of its name (P2P, GOG, Update, Xtra) is what
 the <a href="/admin/rules">rules</a> read. Group patterns are tried before the others, so a marked folder is never
 taken as a release. A file no pattern takes is a loose file in the Folder check; a folder no pattern takes is left
-out. Examples: <code>{game}/@{group}/{release}</code> games whose releases sit in @ folders; <code>{game}/{folder}</code> Scene
+out. Examples: <code>{game}/@{group}/{release}</code> games whose releases sit in group folders marked with <code>@</code>; <code>{game}/{folder}</code> Scene
 release folders or <code>Game/1.0/</code>; <code>{game}/{file}</code> installers straight in a game folder, each a
 release.</p>
 {% endblock %}
