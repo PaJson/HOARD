@@ -73,57 +73,73 @@ document.addEventListener("change", (event) => {
   }
 });
 
-// The games toolbar's search applies as you type: half a second after the last key, so a word is typed out
-// first; Enter applies at once and the × clears it. The page is built again by the server, so the field gets the
-// keyboard back afterwards, with the caret where it was.
-(function () {
-  const input = document.querySelector("form.toolbar input[data-live]");
-  if (!input) {
+// The toolbar sends every field; empty ones and the default title order are left out, so the address is the same
+// as the server's own links to that list (Back, bookmarks and the remembered scroll position go by it).
+document.addEventListener("htmx:configRequest", (event) => {
+  if (!event.detail.elt.matches?.("form.toolbar")) {
     return;
   }
-  const KEY = "hoard-search-caret";
-  let timer = null;
-  function remember() {
-    sessionStorage.setItem(KEY, String(input.selectionStart ?? input.value.length));
-  }
-  function apply() {
-    clearTimeout(timer);
-    remember();
-    input.form.requestSubmit();
-  }
-  input.addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = setTimeout(apply, 500);
-  });
-  input.form.addEventListener("submit", () => {
-    clearTimeout(timer);
-    if (document.activeElement === input) {
-      remember();  // Enter in the field
+  const data = event.detail.formData;
+  for (const [name, value] of Array.from(data.entries())) {
+    if (value === "" || (name === "sort" && value === "title")) {
+      data.delete(name);
     }
-  });
-  input.form.querySelector("[data-clear]")?.addEventListener("click", () => {
-    input.value = "";
-    apply();
-  });
-  const caret = sessionStorage.getItem(KEY);
-  if (caret !== null) {
-    sessionStorage.removeItem(KEY);
-    input.focus();
-    const at = Math.min(Number(caret), input.value.length);
-    input.setSelectionRange(at, at);
   }
-})();
+});
+
+// The games toolbar's search applies as you type: half a second after the last key, so a word is typed out
+// first; Enter applies at once and the × clears it. Only the list is fetched again (htmx swaps #browse); the field
+// itself is kept (hx-preserve), so typing goes on while the list changes. Listeners sit on the document, as the
+// form around the field is new after every swap.
+let searchTimer = null;
+document.addEventListener("input", (event) => {
+  const input = event.target.closest("form.toolbar input[data-live]");
+  if (input) {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => input.form.requestSubmit(), 500);
+  }
+});
+document.addEventListener("submit", (event) => {
+  if (event.target.matches("form.toolbar")) {
+    clearTimeout(searchTimer);
+  }
+}, true);
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("form.toolbar [data-clear]")) {
+    return;
+  }
+  const input = document.querySelector("form.toolbar input[data-live]");
+  clearTimeout(searchTimer);
+  input.value = "";
+  input.focus();
+  input.form.requestSubmit();
+});
 
 // Games page: the list scrolls inside .scroller with the A-Z bar beside it. This keeps the bar's
 // letter in step with the list, scrolls to a letter without piling up history entries, and
 // remembers the list's position so the browser's back button returns to the same spot.
-(function () {
+// The list's own scroller, or null on small screens, where the page itself scrolls and the bar is hidden.
+function listScroller() {
   const scroller = document.querySelector(".scroller");
+  return scroller && getComputedStyle(scroller).overflowY !== "visible" ? scroller : null;
+}
+
+// Leaving the page (to a game) keeps the list's position for this address; a swap of the list does not.
+addEventListener("pagehide", () => {
+  const scroller = listScroller();
+  if (scroller) {
+    sessionStorage.setItem("hoard-scroll:" + location.pathname + location.search, String(scroller.scrollTop));
+  }
+});
+
+// Wire up the list that is on the page now: at load, and again after a filter swapped in a new one (htmx).
+function initList(firstLoad) {
+  const scroller = listScroller();
   const bar = document.querySelector(".alpha");
-  // On small screens the page itself scrolls and the bar is hidden; there is nothing to do.
-  if (!scroller || getComputedStyle(scroller).overflowY === "visible") {
+  if (!scroller || scroller.dataset.ready) {
     return;
   }
+  scroller.dataset.ready = "1";
   const key = "hoard-scroll:" + location.pathname + location.search;
 
   function top(element) {
@@ -205,16 +221,32 @@ document.addEventListener("change", (event) => {
     });
   }
 
-  addEventListener("pagehide", () => sessionStorage.setItem(key, String(scroller.scrollTop)));
+  // Coming back to the page (Back from a game, a reload) returns to where the list was; a new filter starts at the top.
   const visit = performance.getEntriesByType("navigation")[0];
   const saved = sessionStorage.getItem(key);
-  if (saved !== null && visit && (visit.type === "back_forward" || visit.type === "reload")) {
+  if (firstLoad && saved !== null && visit && (visit.type === "back_forward" || visit.type === "reload")) {
     scroller.style.scrollBehavior = "auto";
     scroller.scrollTop = Number(saved);
     scroller.style.scrollBehavior = "";
   }
   markCurrentLetter();
-})();
+}
+initList(true);
+document.addEventListener("htmx:afterSettle", () => {
+  initList(false);
+  // The kept search field names the list it searches now (another tab: "Search Games (GOG)").
+  const form = document.querySelector("form.toolbar[data-search]");
+  const input = form && form.querySelector("input[data-live]");
+  if (input) {
+    input.placeholder = form.dataset.search;
+    input.setAttribute("aria-label", form.dataset.search);
+  }
+});
+// A page htmx restores from its history (Back between filters) is a copy that still carries the mark.
+document.addEventListener("htmx:historyRestore", () => {
+  document.querySelector(".scroller")?.removeAttribute("data-ready");
+  initList(false);
+});
 
 // The Back button on a game page: if we came straight from that list, go back in the browser history, so the
 // scroll position comes back too. Otherwise (a bookmark, a new tab, after Previous / Next) follow the link, which
