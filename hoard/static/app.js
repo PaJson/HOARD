@@ -61,6 +61,26 @@ document.addEventListener("change", (event) => {
   }
 });
 
+// Place form: the hints follow the Layout drop-down. Only the chosen layout's note shows, and a row or text marked
+// with data-kind (a space-separated list) only while the chosen layout is of that kind; a hidden field is switched
+// off, so it is not sent (the server refuses Read whole for a movie or show layout).
+document.addEventListener("change", (event) => {
+  const select = event.target.closest("select[data-follow]");
+  if (!select) {
+    return;
+  }
+  const kind = select.selectedOptions[0]?.dataset.kind;
+  for (const el of select.form.querySelectorAll("[data-layout]")) {
+    el.hidden = el.dataset.layout !== select.value;
+  }
+  for (const el of select.form.querySelectorAll("[data-kind]:not(option)")) {
+    el.hidden = !el.dataset.kind.split(" ").includes(kind);
+    for (const field of el.querySelectorAll("input, select")) {
+      field.disabled = el.hidden;
+    }
+  }
+});
+
 // A filter or sort chosen in the games toolbar applies at once, without a button. Another sort starts in its own
 // order, so the kept reversed order goes.
 document.addEventListener("change", (event) => {

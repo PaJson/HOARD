@@ -218,6 +218,24 @@ def change(client, **fields):
 
 
 @pytest.mark.usefixtures("folders_exist")
+def test_the_place_form_shows_the_hints_of_the_chosen_layout(env, tmp_path):
+    client, conn = places_env(env, tmp_path), env["conn"]
+    # A new place starts on the first layout (a game layout): its note shows, the others' are hidden.
+    page = client.get("/admin").text
+    assert '<span data-layout="group-folders"><br>' in page and '<span data-layout="shows" hidden>' in page
+    assert '<div class="ctl" data-kind="games">' in page and 'name="bundle" maxlength="200" size="12" placeholder' \
+        in page and "disabled" not in page.split('name="bundle"')[1].split(">")[0]
+    change(client, action="add", library="TV Shows", path="/srv/Media/TV Shows", layout="shows", origin="")
+    sid = conn.execute("SELECT id FROM sources WHERE layout = 'shows'").fetchone()[0]
+    page = client.get(f"/admin?edit={sid}").text
+    # A show layout: Read whole is hidden and switched off, so it is not sent; the origin hint speaks of copies.
+    assert '<span data-layout="shows"><br>' in page and '<span data-layout="group-folders" hidden>' in page
+    assert '<div class="ctl" data-kind="games" hidden>' in page
+    assert " disabled" in page.split('name="bundle"')[1].split(">")[0]
+    assert '<span data-kind="movies shows">A label' in page and '<span data-kind="games" hidden>' in page
+
+
+@pytest.mark.usefixtures("folders_exist")
 def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
     client, conn = places_env(env, tmp_path), env["conn"]
     page = client.get("/admin").text

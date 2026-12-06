@@ -65,11 +65,18 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   {% call row("The folder's path as the folder agent sees it. Browse picks it from the folders the server sees (the same ones in Docker), and a new folder is checked when it is saved. A share that does not answer within a few seconds (a sleeping PC) is saved unchecked.") %}<label>Where <input id="place-path" name="path" required maxlength="1000" size="36" placeholder="/srv/Storage1/Games (GOG)" value="{{ form.path }}"></label>
     <button type="button" hx-get="/admin/pick" hx-include="#place-path" hx-target="#pick" hx-swap="outerHTML" hx-indicator="#pick-wait">Browse&hellip;</button>
     <span id="pick-wait" class="htmx-indicator meta">looking&hellip;</span>{% endcall %}
-  {% set layout_hint %}How the library's folders are laid out, from the <a href="/admin/layouts">Layouts</a> page:
-  {% for key, lay in layouts.items() %}<code>{{ key }}</code> {{ lay.about }}{{ '; ' if not loop.last else '.' }}{% endfor %}{% endset %}
-  {% call row(layout_hint) %}<label>Layout <select name="layout">{% for key, lay in layouts.items() %}<option value="{{ key }}" title="{{ lay.about }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ lay.category }})</option>{% endfor %}</select></label>{% endcall %}
-  {% call row("Where the releases came from (Scene), shown as a badge; empty: the library's name. In game libraries the game itself in a group folder takes the folder's name instead.") %}<label>Origin <input name="origin" maxlength="100" size="12" placeholder="Scene" value="{{ form.origin }}"></label>{% endcall %}
-  {% call row("Game libraries only: group folder names without their marker, comma-separated, whose content is one release (an installer and its .bin parts).") %}<label>Read whole <input name="bundle" maxlength="200" size="12" placeholder="Installers" value="{{ form.bundle }}"></label>{% endcall %}
+  {# The hints below follow the Layout drop-down (app.js): only the chosen layout's note and its kind's rows show. #}
+  {% set cur = layouts[form.layout] if form.layout in layouts else (layouts.values()|first) %}
+  {% set layout_hint %}How the library's folders are laid out (patterns and notes on the <a href="/admin/layouts">Layouts</a> page).
+  {% for key, lay in layouts.items() %}<span data-layout="{{ key }}"{{ ' hidden' if lay is not sameas cur }}><br><strong>{{ key }}</strong>{% if lay.about %}: {{ lay.about }}{% endif %}{% if lay.kind == 'games' %}<br>{% for text, mode, _ in lay.patterns %}<code>{{ text }}</code> {{ mode }}; {% endfor %}anything else: {{ 'ignored' if lay.rest == 'ignore' else 'misplaced' }}.{% endif %}</span>{% endfor %}{% endset %}
+  {% call row(layout_hint) %}<label>Layout <select name="layout" data-follow>{% for key, lay in layouts.items() %}<option value="{{ key }}" data-kind="{{ lay.kind }}"{{ ' selected' if lay is sameas cur }}>{{ key }} ({{ lay.category }})</option>{% endfor %}</select></label>{% endcall %}
+  {% set origin_hint %}<span data-kind="games"{{ '' if cur.kind == 'games' else ' hidden' }}>Where the releases came from, shown as a badge; empty: the library's name.
+  A release in a group folder that holds the game itself is named after that folder instead; this one is for the rest
+  (release folders without a group folder, updates, DLC and extras).</span><span data-kind="movies shows"{{ ' hidden' if cur.kind == 'games' }}>A label
+  shown as a badge and as the copy's folder on its page, to tell this place's copies from another place's
+  (Sorted, Unsorted); empty: the library's name.</span>{% endset %}
+  {% call row(origin_hint) %}<label>Origin <input name="origin" maxlength="100" size="12" value="{{ form.origin }}"></label>{% endcall %}
+  {% call row("Group folder names without their marker, comma-separated, whose whole content is one release (an installer and its .bin parts) instead of one release per file or folder in it.", kind='games', shown=cur.kind == 'games') %}<label>Read whole <input name="bundle" maxlength="200" size="12" placeholder="Installers" value="{{ form.bundle }}"{{ ' disabled' if cur.kind != 'games' }}></label>{% endcall %}
   {% call row("A new folder, layout, origin or read-whole list makes the next scan a baseline, so it reports no news.") %}<button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <button type="submit" formaction="/admin/places/preview#place" title="What these settings would make of the place's last scan, before saving">Preview</button> <a href="/admin#libraries">Cancel</a>{% endif %}{% endcall %}
 </form>
 <div id="pick"></div>
