@@ -131,12 +131,43 @@ itself.</p>{% endif %}
   {% if not form.id %}<label>put it <select name="place"><option value="first">first in its list</option><option value="last">last in its list</option></select></label>{% endif %}
   <button type="submit">Preview</button>{% if form.id %} <a href="/admin/rules#rule-{{ form.id }}">Cancel</a>{% endif %}
 </form>
-<p class="meta">A pattern is compared with the whole name, or with each word of a release name. <code>|</code> separates
-alternatives, <code>*</code> is any text, <code>?</code> one character, <code>[abc]</code> one of these:
-<code>*Unlocker*</code> matches any name with Unlocker in it, <code>patch|patches</code> either word. A new rule goes
-first in its list (it decides before the others) unless you put it last. Only an extra has a <em>tag</em>; a new
-tag is named under <a href="#tags">Tags</a> first. <em>Ask me to confirm</em> lists what it decides below;
-<em>advice</em> is what the Folder check says about a folder it decided (<code>{name}</code> is the folder's name).</p>
+<dl class="rule-help">
+  <dt>A …</dt>
+  <dd>What the rule looks at. <em>Group folder name</em>: the name after the marker, so <code>Update|Updates</code>
+    reads <code>@Update</code>. <em>Name in an extras folder</em>: an entry of a folder marked <em>extras folder</em>,
+    so <code>Trainer|Trainers</code> reads <code>@Xtra/Trainer</code>. <em>Release name outside a group</em>: a release
+    straight in the game folder, such as a Scene release.</dd>
+  <dt>compared by</dt>
+  <dd><em>Whole name</em>: the pattern must fit the whole name, so <code>BLACK.AND.WHITE.CREATURE.ISLE-DEViANCE</code>
+    fits that one release only. <em>A word</em> (release names only): the pattern is tried on each word of the name, so
+    <code>nocd</code> fits <code>Tennis.Masters.Series.NoCD.Patch-BAT</code>. Words are split at dots, hyphens,
+    underscores and spaces; the group after the last hyphen and the game's own title words are left out.</dd>
+  <dt>with</dt>
+  <dd>The pattern. <code>|</code> means or: <code>patch|patches</code> fits either word. <code>*</code> stands for any
+    text: <code>*Creature.Isle*</code> fits every name with <code>Creature.Isle</code> in it. <code>?</code> stands for
+    one character: <code>cd?</code> fits <code>cd1</code> and <code>cd2</code>. Brackets give a choice of one
+    character: <code>[Dd]ox</code> fits <code>Dox</code> and <code>dox</code> (case only matters for group folder
+    names).</dd>
+  <dt>becomes, tag</dt>
+  <dd>The section of the game page: Game, DLC, Update or Extra. Only an extra has a tag, which says what kind of extra it
+    is (Trainer, Manual…). Name a new tag under <a href="#tags">Tags</a> first.</dd>
+  <dt>ask me to confirm</dt>
+  <dd>The rule still decides, but every release it decides is listed under <a href="#confirm">To confirm</a>, so you
+    can check them. Use it for a word that is sometimes part of a game's own name: <code>fix</code> makes
+    <code>Grand.Prix.Legends.Final.FIX-RAZOR</code> a patch, but a game could have Fix in its title too.</dd>
+  <dt>extras folder</dt>
+  <dd>Group folder names only. The folder is not one release: each entry in it is a release of its own, read by the
+    rules for names in an extras folder. With <code>Xtra</code> marked, <code>@Xtra/Trainer</code> and
+    <code>@Xtra/Dox</code> are two releases, tagged trainer and doc.</dd>
+  <dt>advice</dt>
+  <dd>Group folder names and names in an extras folder only. What the <a href="/admin/folders">Folder check</a> tells
+    you about a folder this rule decided; the rule still works meanwhile. <code>{name}</code> is replaced by the
+    folder's name: a rule for <code>Patch|Patches</code> with the advice <code>move it to @Xtra/{name}</code> still
+    reads a top-level <code>@Patches</code> as a patch, and the Folder check says “move it to @Xtra/Patches”.</dd>
+  <dt>put it</dt>
+  <dd>The first rule in a list that fits decides, so a new rule goes first (an exception usually is one) unless you put
+    it last.</dd>
+</dl>
 </details>
 
 <details class="fold"><summary><h2 id="confirm">To confirm <span class="sum">{{ confirm|length }}</span></h2></summary>
