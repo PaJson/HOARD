@@ -62,9 +62,13 @@ def path_taken(conn: sqlite3.Connection, agent_id: int, path: str, source_id: in
                         (agent_id, path, source_id)).fetchone() is not None
 
 
-def _ask_scan(conn: sqlite3.Connection, source_id: int) -> None:
-    """Ask the agent to scan the place at its next heartbeat (as the Rescan button does)."""
-    conn.execute("INSERT OR IGNORE INTO rescans (source_id, requested_at) VALUES (?, ?)",
+def ask_scan(conn: sqlite3.Connection, source_id: int) -> None:
+    """Ask the agent to scan the place at its next heartbeat (inside the caller's transaction; the Rescan button).
+
+    A request still waiting keeps its time (asking twice is once); one the agent already took is asked again.
+    """
+    conn.execute("INSERT INTO rescans (source_id, requested_at) VALUES (?, ?) ON CONFLICT (source_id) DO UPDATE"
+                 " SET requested_at = excluded.requested_at, taken_at = NULL WHERE rescans.taken_at IS NOT NULL",
                  (source_id, db.utcnow_iso()))
 
 
@@ -72,7 +76,7 @@ def ask_baseline(conn: sqlite3.Connection, source_id: int) -> None:
     """Ask the agent to scan a place again and make that scan a baseline (its layout changed under it: no news)."""
     with conn:
         conn.execute("UPDATE sources SET last_snapshot_at = NULL WHERE id = ?", (source_id,))
-        _ask_scan(conn, source_id)
+        ask_scan(conn, source_id)
 
 
 def add(conn: sqlite3.Connection, agent_id: int, place: Place) -> int:
@@ -83,7 +87,7 @@ def add(conn: sqlite3.Connection, agent_id: int, place: Place) -> int:
             (agent_id, "folder", place.library, place.path, place.layout, place.origin or None,
              json.dumps(place.bundle)))
         assert cur.lastrowid is not None  # an INSERT always sets it
-        _ask_scan(conn, cur.lastrowid)
+        ask_scan(conn, cur.lastrowid)
     return cur.lastrowid
 
 
@@ -97,10 +101,11 @@ def read(conn: sqlite3.Connection, source_id: int) -> Place | None:
 
 
 def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
-    """Store a place's new settings; return True when the next scan is a baseline (its scan settings changed).
+    """Store a place's new settings; return True when its scan settings changed (path, layout, origin, bundle).
 
-    Its items are keyed by folder name, so a new library name only renames the tab. A new path, layout, origin or
-    bundle changes what each release looks like to the comparison, so that scan would report everything as news.
+    Its items are keyed by folder name, so a new library name only renames the tab. New scan settings change what
+    each release looks like to the comparison: the caller reads the kept tree again (trees.reread) or, when it
+    cannot, asks for a baseline scan (ask_baseline), so neither reports everything as news.
     """
     before = read(conn, source_id)
     if before is None:
@@ -113,9 +118,6 @@ def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
         if before.path != place.path:
             # The last tree is of the old folder.
             conn.execute("DELETE FROM trees WHERE source_id = ?", (source_id,))
-        if rescan:
-            conn.execute("UPDATE sources SET last_snapshot_at = NULL WHERE id = ?", (source_id,))
-            _ask_scan(conn, source_id)
     return rescan
 
 

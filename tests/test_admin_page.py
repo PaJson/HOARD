@@ -35,7 +35,7 @@ def test_admin_page_shows_sources_clients_and_counts(env):
     page = env["client"].get("/admin").text
     assert ">Local</span>" in page and "Desktop" in page
     # Two current items, one missing; three events: c new, b missing (the first scan was the baseline).
-    assert '<td class="num">2</td>' in page and '<td class="num">1</td>' in page
+    assert '<td class="num">2</td>' in page and '#libraries" title="Which items, and forget them now">1</a>' in page
     assert "2 events" in page and "1 unread" in page and "1 item went missing" in page
     assert "IGDB_CLIENT_ID" in page and "TMDB_TOKEN" in page  # the lookups are off in tests
     # One Catalogs section: each catalog with the categories it serves.
@@ -126,13 +126,68 @@ def test_rescan_asks_the_agent_and_shows_until_it_is_taken(env):
     asked = env["conn"].execute("SELECT requested_at FROM rescans").fetchall()
     env["client"].post("/admin/rescan", data={"source": str(env["sid"])})
     assert env["conn"].execute("SELECT requested_at FROM rescans").fetchall() == asked
+    assert 'hx-trigger="every 5s"' in page  # the table follows the rescan
     assert beat(env) is True
-    assert "waiting for the agent" not in env["client"].get("/admin").text
+    # Taken: the place is being scanned until its snapshot comes, and the table keeps following it.
+    page = env["client"].get("/admin").text
+    assert "waiting for the agent" not in page and page.count("scanning since") == 1
+    assert '<button type="submit" disabled>Rescan</button>' not in page
+    body = env["client"].get("/admin/libraries").text
+    assert "scanning since" in body and 'hx-trigger="every 5s"' in body
+    put(env, "a")
+    body = env["client"].get("/admin/libraries").text
+    assert "scanning since" not in body and 'hx-trigger="every 60s"' in body  # back to following scheduled scans
+    assert env["conn"].execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
     # Rescan all asks every place; a source id that does not exist asks nothing.
     env["client"].post("/admin/rescan", data={"source": "all"})
     env["client"].post("/admin/rescan", data={"source": "999"})
     ids = {row[0] for row in env["conn"].execute("SELECT source_id FROM rescans")}
     assert ids == {env["sid"], other}
+
+
+def test_a_snapshot_leaves_a_rescan_the_agent_has_not_taken(env):
+    env["client"].post("/admin/rescan", data={"source": str(env["sid"])})
+    put(env, "a")  # a scheduled scan that began before the agent saw the request
+    assert "waiting for the agent" in env["client"].get("/admin/libraries").text
+    assert beat(env) is True
+
+
+def test_a_scan_that_never_reports_back_stops_the_table_following_it(env):
+    from datetime import UTC, datetime, timedelta
+
+    from hoard.admin_web import libraries, polling
+
+    env["client"].post("/admin/rescan", data={"source": str(env["sid"])})
+    beat(env)
+    with env["conn"]:
+        env["conn"].execute("UPDATE rescans SET taken_at = '2026-12-05T12:00:00Z'")
+    taken = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    found = libraries(env["conn"], now=taken + timedelta(minutes=5))
+    assert found[0]["places"][0]["scanning"] and polling(found)
+    found = libraries(env["conn"], now=taken + timedelta(minutes=11))
+    assert found[0]["places"][0]["slow"] and not polling(found)
+    assert "most likely failed" in env["client"].get("/admin").text
+    # Asking again hands it out once more.
+    env["client"].post("/admin/rescan", data={"source": str(env["sid"])})
+    assert beat(env) is True
+
+
+def test_missing_items_are_listed_and_can_be_forgotten_now(env):
+    put(env, "a", "b", "c")
+    put(env, "a")
+    page = env["client"].get(f"/admin?missing={env['sid']}").text
+    box = page[page.index('<div class="warn-box">'):page.index("Cancel</a>")]
+    assert "2 items of Local" in box and ">b</a>" in box and ">c</a>" in box and ">a</a>" not in box
+    assert "Forget them now" in box
+    assert '<div class="warn-box">' not in env["client"].get("/admin?missing=999").text
+    r = env["client"].post("/admin/missing/forget", data={"source": str(env["sid"])}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin?done=forgot#libraries"
+    keys = [row[0] for row in env["conn"].execute("SELECT key FROM items")]
+    assert keys == ["a"]
+    # The missing events stay in the Updates list with their title, without the link.
+    gone = env["conn"].execute("SELECT title, item_id FROM events WHERE type = 'missing' ORDER BY title").fetchall()
+    assert [tuple(r) for r in gone] == [("b", None), ("c", None)]
+    assert "Which items" not in env["client"].get("/admin").text
 
 
 def test_rescan_warns_when_the_agent_has_not_checked_in(env):

@@ -81,6 +81,8 @@ html { scroll-padding-top: 72px; }
 .adm.rules tr.zero td { color: var(--muted); }
 .adm.rules tr.off td.name { text-decoration: line-through; }
 .rule-link { font-size: 12px; margin-left: 6px; white-space: nowrap; }
+/* Rename sits under the library's badge on the Admin page, so it needs no gap before it. */
+.lib-rename { margin-left: 0; }
 .rule-import { margin: 12px 0; }
 .rule-import textarea { display: block; width: 100%; max-width: 760px; margin: 6px 0; font: 12px/1.4 ui-monospace, monospace; }
 .rule-btn { display: inline; margin: 0 0 0 4px; }

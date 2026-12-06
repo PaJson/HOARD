@@ -57,12 +57,12 @@ def _season_changes(item: ItemIn, item_id: int, before: dict[str, int] | None,
 
 
 def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
-                   now: datetime | None = None, rules: Rules | None = None) -> SnapshotResult:
+                   now: datetime | None = None, rules: Rules | None = None, reread: bool = False) -> SnapshotResult:
     """Replace one source's items, matched by key, and decide what each release is (classify.py).
 
-    One transaction, so a failure leaves the catalog untouched. Items absent from it are marked missing and purged
-    after 30 days. Changes since the last snapshot are events; a source's first snapshot is only the baseline, and
-    so are new items of a category the source never had (a movies library added to the folder agent).
+    One transaction, so a failure leaves the catalog untouched. Items absent are marked missing, purged after 30
+    days. Changes are events; a source's first snapshot, new items of a category it never had, and a `reread` (the
+    last scan read again with new settings: it keeps the scan time and any rescan in progress) are only a baseline.
     """
     now = now or datetime.now(UTC)
     # Without rules (a test or a tool) the template's apply, as in a new database.
@@ -71,8 +71,8 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
     added = updated = 0
 
     with conn:
-        baseline = conn.execute("SELECT last_snapshot_at FROM sources WHERE id = ?",
-                                (source_id,)).fetchone()[0] is None
+        baseline = reread or conn.execute("SELECT last_snapshot_at FROM sources WHERE id = ?",
+                                          (source_id,)).fetchone()[0] is None
         rows = {r["key"]: r for r in conn.execute(
             "SELECT id, key, category, title, fields, missing_since FROM items WHERE source_id = ?", (source_id,))}
         existing = {k: r["id"] for k, r in rows.items()}
@@ -154,6 +154,9 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
         conn.executemany("INSERT INTO notes (source_id, path, kind, message) VALUES (?,?,?,?)",
                          [(source_id, n.path, n.kind, n.message) for n in snap.notes])
 
-        conn.execute("UPDATE sources SET last_snapshot_at = ? WHERE id = ?", (stamp, source_id))
+        if not reread:
+            conn.execute("UPDATE sources SET last_snapshot_at = ? WHERE id = ?", (stamp, source_id))
+            # A rescan the agent took is done now; one it has not taken yet is still to come, so it stays.
+            conn.execute("DELETE FROM rescans WHERE source_id = ? AND taken_at IS NOT NULL", (source_id,))
 
     return SnapshotResult(added=added, updated=updated, marked_missing=marked, purged=purged)

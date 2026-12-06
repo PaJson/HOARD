@@ -47,6 +47,8 @@ def test_a_visitor_cannot_reach_the_admin_pages_or_change_anything(site):
     for action in (f"/review/{work}/pick", f"/review/{work}/none", f"/review/{work}/search", "/admin/test-notify",
                    "/admin/rescan"):
         assert web.post(action, data={"igdb_id": "1"}, follow_redirects=False).status_code == 403
+    # A part of a page that refreshes itself (htmx) is refused instead of redirected, so no login page lands in it.
+    assert web.get("/admin/libraries", headers={"HX-Request": "true"}, follow_redirects=False).status_code == 403
     # Browsing and the Updates page stay open.
     assert web.get("/games").status_code == 200 and web.get("/updates").status_code == 200
 

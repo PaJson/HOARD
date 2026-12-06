@@ -202,22 +202,25 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL
 );
 
--- Rescans the admin asked for on the Admin page and the source's agent has not taken yet. An agent learns of one
--- from its heartbeat's answer, which takes it (deletes the row).
+-- Rescans the admin asked for on the Admin page. An agent learns of one from its heartbeat's answer, which takes it
+-- (sets taken_at); the source's next snapshot fulfils it (deletes the row), so the page can say "scanning" meanwhile.
 CREATE TABLE IF NOT EXISTS rescans (
     source_id    INTEGER PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
-    requested_at TEXT NOT NULL
+    requested_at TEXT NOT NULL,
+    taken_at     TEXT
 );
 
 -- The ways a library's folders may be laid out (hoard/layouts.py), started from its TEMPLATE and edited on the
 -- Layouts page; a folder place names one (sources.layout). kind: games, movies or shows. patterns: a JSON list of
--- [pattern, expected] (a game layout's are read; movies and shows show theirs, their code is built in).
+-- [pattern, expected] (a game layout's are read; movies and shows show theirs, their code is built in). videos: the
+-- file types a movies or shows layout counts as video, space-separated (.mkv .mp4); empty for games.
 CREATE TABLE IF NOT EXISTS layouts (
     id       INTEGER PRIMARY KEY,
     name     TEXT NOT NULL UNIQUE,
     kind     TEXT NOT NULL,
     patterns TEXT NOT NULL,
-    about    TEXT NOT NULL DEFAULT ''
+    about    TEXT NOT NULL DEFAULT '',
+    videos   TEXT NOT NULL DEFAULT ''
 );
 
 -- Each folder place's last tree from the folder agent (gzipped JSON as hoard/layouts.py reads it), so a changed

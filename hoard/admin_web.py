@@ -15,10 +15,10 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import admin_auth, db, enrich, events, folder_pick, layouts, notify, places, tmdb, trees
+from . import admin_auth, enrich, events, folder_pick, layouts, notify, places, tmdb, trees
 from .admin import delete_source
 from .admin_auth import ADMIN
-from .categories import CATEGORIES
+from .categories import CATEGORIES, item_url
 from .deps import get_conn
 from .igdb import credentials
 from .web import badge_color, templates
@@ -42,17 +42,21 @@ BEHIND = timedelta(hours=1)
 
 # An agent asks about rescans every half minute (the folder agent's POLL_SECONDS); one silent this long is not asking.
 QUIET = timedelta(minutes=2)
+# A rescan taken this long ago with no snapshot since has most likely failed (the folder agent gives up on a share
+# that does not answer for 2 minutes and tries again after 5).
+SLOW_SCAN = timedelta(minutes=10)
 
 
 def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict[str, Any]]:
-    """Describe every library with its places (one source each): where, counts, last scan, lag, a waiting rescan.
+    """Describe every library with its places (one source each): where, counts, last scan, lag, a rescan asked or running.
 
     A library is the sources with one name: a folder library spread over two disks is two places under one name.
     """
     rows = conn.execute(
         "SELECT s.*, SUM(i.id IS NOT NULL AND i.missing_since IS NULL) AS current,"
         " SUM(i.missing_since IS NOT NULL) AS missing,"
-        " (SELECT requested_at FROM rescans WHERE source_id = s.id) AS rescan"
+        " (SELECT requested_at FROM rescans WHERE source_id = s.id) AS rescan,"
+        " (SELECT taken_at FROM rescans WHERE source_id = s.id) AS taken"
         " FROM sources s LEFT JOIN items i ON i.source_id = s.id"
         " GROUP BY s.id ORDER BY s.label COLLATE NOCASE, s.id").fetchall()
     newest: dict[str, str] = {}
@@ -70,10 +74,12 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
             "layout": r["layout"], "origin": r["origin"], "bundle": json.loads(r["bundle"]),
             "missing": r["missing"] or 0, "snapshot": last,
             "behind": bool(last) and _when(newest[r["kind"]]) - _when(last) > BEHIND,
-            "rescan": r["rescan"], "heartbeat": r["last_heartbeat_at"],
+            "rescan": r["rescan"] if not r["taken"] else None, "heartbeat": r["last_heartbeat_at"],
+            # Taken by the agent: being scanned until the snapshot comes; a long silence after that means it failed.
+            "scanning": r["taken"], "slow": bool(r["taken"]) and now - _when(r["taken"]) > SLOW_SCAN,
             # An agent that has not checked in lately will not see the request until it does (if it ever does).
-            "quiet": bool(r["rescan"]) and (not r["last_heartbeat_at"]
-                                            or now - _when(r["last_heartbeat_at"]) > QUIET)})
+            "quiet": bool(r["rescan"]) and not r["taken"] and (not r["last_heartbeat_at"]
+                                                               or now - _when(r["last_heartbeat_at"]) > QUIET)})
     return list(found.values())
 
 
@@ -123,6 +129,7 @@ DONE = {
     "rescan": "Saved. The agent scans the place again within half a minute; that scan reports no news, as the "
               "place now looks different to the comparison.",
     "deleted": "Place deleted with its items.",
+    "forgot": "The missing items were forgotten.",
     "reread": "Saved and applied at once to the place's last scan; that reports no news.",
     "renamed": "Library renamed: its tab has the new name; nothing was scanned again and nothing is news.",
     "joined": "Library renamed to the name of another one: its places joined that library's tab.",
@@ -144,20 +151,43 @@ def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, st
             "origin": place.origin, "bundle": ", ".join(place.bundle)}
 
 
+def polling(found: list[dict[str, Any]]) -> bool:
+    """Say whether the Libraries table should fetch itself again: a rescan is asked or running, and not stuck."""
+    return any((p["rescan"] and not p["quiet"]) or (p["scanning"] and not p["slow"])
+               for lib in found for p in lib["places"])
+
+
+def missing(conn: sqlite3.Connection, source_id: int | None) -> dict[str, Any] | None:
+    """Return a source and its missing items (title, key, since when, the item's page), or None if it has none."""
+    place = conn.execute("SELECT id, label, kind, root_path FROM sources WHERE id = ?",
+                         (source_id,)).fetchone() if source_id is not None else None
+    if place is None:
+        return None
+    found = [{"title": r["title"], "key": r["key"], "missing_since": r["missing_since"],
+              "url": item_url(r["category"], r["id"])}
+             for r in conn.execute("SELECT id, key, category, title, missing_since FROM items WHERE source_id = ?"
+                                   " AND missing_since IS NOT NULL ORDER BY title COLLATE NOCASE", (source_id,))]
+    return {"place": place, "found": found} if found else None
+
+
 def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, delete: int | None = None,
            done: str = "", fields: dict[str, str] | None = None, errors: list[str] | None = None,
-           rename: str = "", preview: dict[str, Any] | None = None) -> HTMLResponse:
+           rename: str = "", preview: dict[str, Any] | None = None, gone: int | None = None) -> HTMLResponse:
     """Render the Admin page, with the place form filled in for an edit or after a refused change.
 
     `rename` names a library whose rename form is shown (with `errors` after a refused rename); `preview` is what
-    the place form's settings would make of the place's last scan (trees.preview).
+    the place form's settings would make of the place's last scan (trees.preview); `gone` a source whose missing
+    items are listed with a button that forgets them.
     """
     covers = request.app.state.covers
     doomed = conn.execute("SELECT s.id, s.label, s.root_path, COUNT(i.id) AS items FROM sources s"
                           " LEFT JOIN items i ON i.source_id = s.id WHERE s.id = ? GROUP BY s.id",
                           (delete,)).fetchone() if delete is not None else None
+    found = libraries(conn)
     return templates.TemplateResponse(request, "admin.html", {
-        "libraries": libraries(conn),
+        "libraries": found,
+        "polling": polling(found),
+        "gone": missing(conn, gone),
         "names": sorted({r[0] for r in conn.execute("SELECT label FROM sources")}, key=str.casefold),
         "agents": places.folder_agents(conn),
         "layouts": layouts.load(conn),
@@ -181,9 +211,34 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
 
 @router.get("/admin", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
 def admin(request: Request, edit: int | None = None, delete: int | None = None, done: str = "", rename: str = "",
-          conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the Admin page (?edit=ID fills the place form, ?delete=ID asks first, ?rename=NAME renames a library)."""
-    return render(request, conn, edit, delete, done, rename=rename)
+          missing: int | None = None, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the Admin page; ?edit=ID fills the place form, ?delete=ID asks first.
+
+    ?rename=NAME shows the form that renames a library, ?missing=ID lists a place's missing items.
+    """
+    return render(request, conn, edit, delete, done, rename=rename, gone=missing)
+
+
+@router.get("/admin/libraries", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
+def libraries_body(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the Libraries table's body alone, which the page fetches again while a rescan is asked or running."""
+    found = libraries(conn)
+    return templates.TemplateResponse(request, "_libraries.html", {"libraries": found, "polling": polling(found)})
+
+
+@router.post("/admin/missing/forget", include_in_schema=False, dependencies=ADMIN)
+async def forget_missing(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> RedirectResponse:
+    """Forget a place's missing items now instead of 30 days after they went missing (as a snapshot would).
+
+    Their releases go with them, events keep their title without the link; works stay, as they belong to titles.
+    """
+    from .review import form
+
+    source = (await form(request)).get("source", "")
+    with conn:
+        conn.execute("DELETE FROM items WHERE source_id = ? AND missing_since IS NOT NULL",
+                     (int(source) if source.isdigit() else -1,))
+    return RedirectResponse("/admin?done=forgot#libraries", status_code=303)
 
 
 @router.post("/admin/places/preview", include_in_schema=False, dependencies=ADMIN)
@@ -282,12 +337,13 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
         done = "added"
     else:
         assert source_id is not None  # checked above
-        done = "rescan" if places.update(conn, source_id, place) else "saved"
-        if done == "rescan" and trees.reread(conn, source_id, request.app.state.rules):
-            # The kept tree already shows the folder with the new settings: no need to walk it again.
-            with conn:
-                conn.execute("DELETE FROM rescans WHERE source_id = ?", (source_id,))
-            done = "reread"
+        done = "saved"
+        if places.update(conn, source_id, place):
+            # The kept tree shows the folder with the new settings at once (no walk, the scan time stays); without
+            # one (a new folder) the agent scans it, as a baseline.
+            done = "reread" if trees.reread(conn, source_id, request.app.state.rules) else "rescan"
+            if done == "rescan":
+                places.ask_baseline(conn, source_id)
     if slow and done in UNCHECKED:
         done += "-slow"
     return RedirectResponse(f"/admin?done={done}#libraries", status_code=303)
@@ -353,8 +409,8 @@ async def rescan(request: Request, conn: sqlite3.Connection = Depends(get_conn))
     if wanted != "all":
         ids = [i for i in ids if str(i) == wanted]
     with conn:
-        conn.executemany("INSERT OR IGNORE INTO rescans (source_id, requested_at) VALUES (?, ?)",
-                         [(i, db.utcnow_iso()) for i in ids])
+        for i in ids:
+            places.ask_scan(conn, i)
     return RedirectResponse("/admin", status_code=303)
 
 

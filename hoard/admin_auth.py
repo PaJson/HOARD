@@ -44,10 +44,14 @@ def is_admin(request: Request) -> bool:
 
 
 def require_admin(request: Request) -> None:
-    """Let only the admin through: a page asks for the password first, an action is refused."""
+    """Let only the admin through: a page asks for the password first, an action is refused.
+
+    A part of a page fetched by htmx is refused too: htmx swaps no error in, while a redirect would put the login
+    page inside the table that refreshes itself.
+    """
     if is_admin(request):
         return
-    if request.method == "GET":
+    if request.method == "GET" and "HX-Request" not in request.headers:
         raise HTTPException(303, headers={"Location": f"/login?next={request.url.path}"})
     raise HTTPException(403, "Sign in as admin first.")
 

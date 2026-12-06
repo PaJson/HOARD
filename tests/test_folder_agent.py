@@ -580,19 +580,25 @@ def test_new_settings_are_previewed_on_the_last_scan_then_applied_without_a_resc
     assert "no scan of it to preview yet" in client.post("/admin/places/preview",
                                                          data={**fields, "path": str(other)}).text
 
-    # Saving applies it to the kept tree at once: no rescan asked, no news.
+    # Saving applies it to the kept tree at once: no rescan asked, no news, and the last scan keeps its time; a
+    # rescan the agent is running stays on the page.
     conn.execute("DELETE FROM rescans")
+    conn.execute("UPDATE sources SET last_snapshot_at = '2026-12-01T10:00:00Z'")
+    conn.execute("INSERT INTO rescans VALUES (1, '2026-12-01T10:00:00Z', '2026-12-01T10:00:20Z')")
     conn.commit()
     r = client.post("/admin/places", data={**fields, "bundle": "GOG"}, follow_redirects=False)
     assert r.headers["location"] == "/admin?done=reread#libraries"
     labels = sorted(row[0] for row in conn.execute("SELECT label FROM releases"))
     assert labels == ["GOG", "Game.B.v1"]
-    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    assert [r[0] for r in conn.execute("SELECT taken_at FROM rescans")] == ["2026-12-01T10:00:20Z"]
+    assert conn.execute("SELECT last_snapshot_at FROM sources").fetchone()[0] == "2026-12-01T10:00:00Z"
     assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
     # A new folder drops the kept tree and asks the agent for a scan instead.
     r = client.post("/admin/places", data={**fields, "bundle": "GOG", "path": str(other)}, follow_redirects=False)
     assert r.headers["location"] == "/admin?done=rescan#libraries"
     assert conn.execute("SELECT COUNT(*) FROM trees").fetchone()[0] == 0
+    assert conn.execute("SELECT last_snapshot_at FROM sources").fetchone()[0] is None  # that scan is a baseline
+    assert [r[0] for r in conn.execute("SELECT taken_at FROM rescans")] == [None]
 
 
 def test_the_tree_endpoint_refuses_what_it_cannot_read(tmp_path, server):
@@ -617,6 +623,33 @@ def test_the_tree_endpoint_refuses_what_it_cannot_read(tmp_path, server):
     assert put({"tree": tree}).status_code == 422
     assert client.put("/api/v1/sources/1/tree", content=b"not gzip", headers={**headers, "Content-Encoding": "gzip"}
                       ).status_code == 422
+
+
+def test_a_movies_layouts_video_types_are_edited_and_applied_at_once(tmp_path, server):
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "movies/Old (1990) {tmdb-1}/Old (1990) [DVD - 576p].divx", 100)
+    client, conn = server["client"], server["conn"]
+    add_place(client, library="Movies", path=str(tmp_path / "movies"), layout="movies")
+    assert run_once(server["agent"]) is True
+    assert conn.execute("SELECT label FROM releases").fetchone()[0] == "Movie"
+    page = client.get("/admin/layouts?edit=movies").text
+    assert 'name="videos"' in page and ".mkv .mp4" in page and "videos: .mkv" in page
+
+    scanned = conn.execute("SELECT last_snapshot_at FROM sources").fetchone()[0]
+    form = {"old": "movies", "name": "movies", "about": "", "videos": "mkv divx"}
+    assert "error" not in client.post("/admin/layouts/preview", data=form).text.lower()
+    assert "Give at least one" in client.post("/admin/layouts/apply", data={**form, "videos": " "}).text
+    conn.execute("DELETE FROM rescans")
+    conn.commit()
+    r = client.post("/admin/layouts/apply", data=form, follow_redirects=False)
+    assert r.headers["location"] == "/admin/layouts?done=saved"
+    assert conn.execute("SELECT videos FROM layouts WHERE name = 'movies'").fetchone()[0] == ".mkv .divx"
+    # Applied to the kept tree at once: no rescan, no news.
+    assert conn.execute("SELECT label FROM releases").fetchone()[0] == "DVD 576p"
+    assert conn.execute("SELECT last_snapshot_at FROM sources").fetchone()[0] == scanned
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
 
 
 def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tmp_path, server):

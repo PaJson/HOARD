@@ -23,6 +23,10 @@ LOOSE_SUFFIXES = (".url", ".htm", ".html")
 IGNORED_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
 NAME_MAX = 100
 MAX_PATTERNS = 8
+# The file types a new movies or shows layout counts as videos (labels, editions, episodes); edited per layout.
+VIDEO_SUFFIXES = (".mkv", ".mp4", ".avi", ".m4v", ".webm", ".ts", ".m2ts", ".wmv", ".mov", ".mpg", ".mpeg",
+                  ".iso", ".vob")
+MAX_VIDEO_TYPES = 40
 
 
 class TreeError(ValueError):
@@ -34,12 +38,14 @@ class Layout:
     """A named way to lay out a library's folders: its kind, its patterns and whether each is expected there.
 
     A pattern that is not expected is still read (nothing disappears), but the Folder check calls what it takes
-    misplaced. Movies and shows show their pattern as text only; their code is built in.
+    misplaced. Movies and shows show their pattern as text only; their code is built in, but `videos` (the file
+    types that count as video, lower case with the dot) is theirs to edit. Game layouts leave it empty.
     """
     name: str
     kind: str
     patterns: tuple[tuple[str, bool], ...]
     about: str = ""
+    videos: tuple[str, ...] = ()
 
     @property
     def category(self) -> str:
@@ -71,8 +77,10 @@ TEMPLATE = (
     Layout("release-folders", "games", (("{game}/{folder}", True), ("{game}/@{group}/{release}", True)),
            "each game folder holds release folders (Scene style), the words in a name say what each is; group "
            "folders may sit next to them"),
-    Layout("movies", "movies", (("{title} ({year}) {tmdb-N}", True),), "the whole movie folder is one release"),
-    Layout("shows", "shows", (("{show}/Season NN", True),), "every season is a release, other folders are extras"),
+    Layout("movies", "movies", (("{title} ({year}) {tmdb-N}", True),), "the whole movie folder is one release",
+           VIDEO_SUFFIXES),
+    Layout("shows", "shows", (("{show}/Season NN", True),), "every season is a release, other folders are extras",
+           VIDEO_SUFFIXES),
 )
 
 
@@ -91,7 +99,7 @@ def deep_enough(layout: Layout, depth: int | None) -> bool:
 def _of_row(row: sqlite3.Row) -> Layout:
     """Build a Layout from its table row."""
     return Layout(row["name"], row["kind"], tuple((str(t), bool(e)) for t, e in json.loads(row["patterns"])),
-                  row["about"])
+                  row["about"], tuple(row["videos"].split()))
 
 
 def seed(conn: sqlite3.Connection) -> bool:
@@ -106,8 +114,9 @@ def seed(conn: sqlite3.Connection) -> bool:
 
 def _insert(conn: sqlite3.Connection, layout: Layout) -> None:
     """Store a new layout (inside the caller's transaction)."""
-    conn.execute("INSERT INTO layouts (name, kind, patterns, about) VALUES (?,?,?,?)",
-                 (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about))
+    conn.execute("INSERT INTO layouts (name, kind, patterns, about, videos) VALUES (?,?,?,?,?)",
+                 (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about,
+                  " ".join(layout.videos)))
 
 
 def load(conn: sqlite3.Connection) -> dict[str, Layout]:
@@ -135,8 +144,9 @@ def save(conn: sqlite3.Connection, old: str | None, layout: Layout) -> None:
         if old is None:
             _insert(conn, layout)
             return
-        conn.execute("UPDATE layouts SET name = ?, kind = ?, patterns = ?, about = ? WHERE name = ?",
-                     (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about, old))
+        conn.execute("UPDATE layouts SET name = ?, kind = ?, patterns = ?, about = ?, videos = ? WHERE name = ?",
+                     (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about,
+                      " ".join(layout.videos), old))
         if layout.name != old:
             conn.execute("UPDATE sources SET layout = ? WHERE kind = 'folder' AND layout = ?", (layout.name, old))
 
@@ -153,7 +163,7 @@ def from_form(fields: dict[str, str], known: dict[str, Layout], old: Layout | No
     """Read a game layout from the Layouts page's form; return it with what is wrong with it.
 
     The form has rows `pattern_N` and `expected_N` (on or missing); empty rows are left out. Editing a movies or
-    shows layout changes only its name and note.
+    shows layout changes its name, note and video file types (`videos`, see video_types).
     """
     name = " ".join(fields.get("name", "").split())
     about = " ".join(fields.get("about", "").split())
@@ -165,7 +175,9 @@ def from_form(fields: dict[str, str], known: dict[str, Layout], old: Layout | No
     if name in known and (old is None or old.name != name):
         errors.append(f"There is already a layout called {name}.")
     if old is not None and old.kind != "games":
-        return Layout(name, old.kind, old.patterns, about), errors
+        # A form without the field (an older page) keeps the layout's types.
+        videos, wrong = video_types(fields["videos"]) if "videos" in fields else (old.videos, [])
+        return Layout(name, old.kind, old.patterns, about, videos), errors + wrong
     patterns = []
     for n in range(MAX_PATTERNS):
         text = "/".join(part.strip() for part in fields.get(f"pattern_{n}", "").split("/")).strip("/")
@@ -181,6 +193,24 @@ def from_form(fields: dict[str, str], known: dict[str, Layout], old: Layout | No
     if len({t for t, _e in patterns}) != len(patterns):
         errors.append("A pattern is written twice.")
     return Layout(name, "games", tuple(patterns), about), errors
+
+
+def video_types(text: str) -> tuple[tuple[str, ...], list[str]]:
+    """Read a list of file types ("mkv, .MP4 avi"): lower case, each with its dot, in the order written, once each.
+
+    Return them with what is wrong with the list (a type with characters other than letters and digits, too many,
+    or none at all).
+    """
+    found = tuple(dict.fromkeys("." + t.lower().lstrip(".") for t in re.split(r"[\s,;]+", text) if t.strip(".")))
+    errors = []
+    bad = [t for t in found if not re.fullmatch(r"\.[a-z0-9]{1,10}", t)]
+    if bad:
+        errors.append(f"A file type is letters and digits after a dot (.mkv), not {', '.join(bad)}.")
+    if not found:
+        errors.append("Give at least one video file type, such as .mkv.")
+    if len(found) > MAX_VIDEO_TYPES:
+        errors.append(f"At most {MAX_VIDEO_TYPES} video file types.")
+    return found, errors
 
 
 # --- Reading the tree -----------------------------------------------------------------------------------------------
@@ -398,8 +428,6 @@ def _games(place: Any, layout: Layout, tree: dict[str, Any], notes: list[dict[st
 # for a show. The id in braces becomes an external id, so copies in several libraries are one movie and the server
 # can look it up without guessing.
 
-VIDEO_SUFFIXES = (".mkv", ".mp4", ".avi", ".m4v", ".webm", ".ts", ".m2ts", ".wmv", ".mov", ".mpg", ".mpeg",
-                  ".iso", ".vob")
 # {tmdb-65}, {tvdb-78020}, {imdb-tt0083922}: the id a media server matches the folder by.
 ID_TAG = re.compile(r"\s*\{(tmdb|tvdb|imdb)-([^}]+)\}", re.IGNORECASE)
 EDITION_TAG = re.compile(r"\{edition-([^}]+)\}", re.IGNORECASE)
@@ -423,9 +451,9 @@ def year_of(title: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def is_video(name: str) -> bool:
-    """True for a video file name."""
-    return name.lower().endswith(VIDEO_SUFFIXES)
+def is_video(name: str, videos: tuple[str, ...]) -> bool:
+    """True for a file name that ends in one of the layout's video file types."""
+    return name.lower().endswith(videos)
 
 
 def quality(name: str) -> str:
@@ -442,21 +470,21 @@ def quality(name: str) -> str:
     return text
 
 
-def _videos(node: dict[str, Any]) -> list[str]:
+def _videos(node: dict[str, Any], videos: tuple[str, ...]) -> list[str]:
     """Return the names of the video files directly in a folder, sorted."""
-    return [e["name"] for e in entries(node) if not is_folder(e) and is_video(e["name"])]
+    return [e["name"] for e in entries(node) if not is_folder(e) and is_video(e["name"], videos)]
 
 
-def _movie(place: Any, folder: dict[str, Any], path: str, key: str, category: str,
+def _movie(place: Any, folder: dict[str, Any], path: str, key: str, category: str, videos: tuple[str, ...],
            collection: str | None = None) -> dict[str, Any] | None:
     """Build the item of one movie folder: the whole folder is one release, labelled by its video files."""
     title, ids = ids_of(folder["name"])
-    labels = list(dict.fromkeys(q for q in (quality(v) for v in _videos(folder)) if q))
+    labels = list(dict.fromkeys(q for q in (quality(v) for v in _videos(folder, videos)) if q))
     release = _release(" / ".join(labels) or "Movie", folder, path, place.origin or place.library, role="main")
     if not release["file_count"]:
         return None
     # The editions its videos are ({edition-Extended}; a video without a tag is the plain one, ""), for the lists.
-    editions = sorted({(m.group(1) if (m := EDITION_TAG.search(v)) else "") for v in _videos(folder)})
+    editions = sorted({(m.group(1) if (m := EDITION_TAG.search(v)) else "") for v in _videos(folder, videos)})
     fields: dict[str, Any] = {"year": year_of(title), "editions": editions}
     if collection:
         fields["collection"] = collection
@@ -464,7 +492,7 @@ def _movie(place: Any, folder: dict[str, Any], path: str, key: str, category: st
             "releases": [release]}
 
 
-def _movies(place: Any, tree: dict[str, Any], category: str) -> list[dict[str, Any]]:
+def _movies(place: Any, tree: dict[str, Any], category: str, videos: tuple[str, ...]) -> list[dict[str, Any]]:
     """Read `<movie>/...` folders; a folder without an id whose sub-folders have ids is a collection of movies."""
     items = []
     for entry in entries(tree):
@@ -476,21 +504,22 @@ def _movies(place: Any, tree: dict[str, Any], category: str) -> list[dict[str, A
                                                      if is_folder(d) and ids_of(d["name"])[1]]
         if inner:
             # Modstrilogin (2001)/Det sociala arvet (1993) {tmdb-56504}/...: each one is a movie of its own.
-            found = [_movie(place, d, os.path.join(path, d["name"]), f"{key}/{d['name']}", category,
+            found = [_movie(place, d, os.path.join(path, d["name"]), f"{key}/{d['name']}", category, videos,
                             collection=entry["name"])
                      for d in inner]
         else:
-            found = [_movie(place, entry, path, key, category)]
+            found = [_movie(place, entry, path, key, category, videos)]
         items.extend(i for i in found if i)
     return items
 
 
-def _count_videos(node: dict[str, Any]) -> int:
+def _count_videos(node: dict[str, Any], videos: tuple[str, ...]) -> int:
     """Count the video files anywhere inside a folder (the shows layout lists everything, so none are totals)."""
-    return sum(_count_videos(e) if is_folder(e) else int(is_video(e["name"])) for e in entries(node))
+    return sum(_count_videos(e, videos) if is_folder(e) else int(is_video(e["name"], videos)) for e in entries(node))
 
 
-def _show(place: Any, folder: dict[str, Any], path: str, category: str) -> dict[str, Any] | None:
+def _show(place: Any, folder: dict[str, Any], path: str, category: str,
+          videos: tuple[str, ...]) -> dict[str, Any] | None:
     """Build the item of one show: every season (and Specials) is a release, other folders are extras.
 
     `fields.season_episodes` counts the episodes per season number ("0" is Specials); the server compares it with
@@ -505,7 +534,7 @@ def _show(place: Any, folder: dict[str, Any], path: str, category: str) -> dict[
         if is_folder(entry):
             season = SEASON.match(entry["name"])
             if season or entry["name"].lower() == SPECIALS:
-                count = _count_videos(entry)
+                count = _count_videos(entry, videos)
                 label = f"{entry['name']} · {count} episode{'' if count == 1 else 's'}"
                 release = _release(label, entry, where, origin, role="main")
                 number = str(int(season.group(1))) if season else "0"
@@ -517,7 +546,7 @@ def _show(place: Any, folder: dict[str, Any], path: str, category: str) -> dict[
                         first_year = year_of(entry["name"]) or first_year
             else:
                 release = _release(entry["name"], entry, where, origin, role="extra")
-        elif is_video(entry["name"]):
+        elif is_video(entry["name"], videos):
             release = _release(entry["name"], entry, where, origin, role="main")
         else:
             continue  # posters, .nfo files and the like next to the seasons
@@ -531,9 +560,10 @@ def _show(place: Any, folder: dict[str, Any], path: str, category: str) -> dict[
                        "season_episodes": per_season}}
 
 
-def _shows(place: Any, tree: dict[str, Any], category: str) -> list[dict[str, Any]]:
+def _shows(place: Any, tree: dict[str, Any], category: str, videos: tuple[str, ...]) -> list[dict[str, Any]]:
     """Read `<show>/Season NN/...` folders into one item per show."""
-    found = [_show(place, e, os.path.join(place.path, e["name"]), category) for e in entries(tree) if is_folder(e)]
+    found = [_show(place, e, os.path.join(place.path, e["name"]), category, videos)
+             for e in entries(tree) if is_folder(e)]
     return [i for i in found if i]
 
 
@@ -556,9 +586,9 @@ def read_tree(place: Any, layout: Layout | None, tree: dict[str, Any],
         if "folders" not in tree:
             raise TreeError("The tree's top is not a listed folder")
         if layout.kind == "movies":
-            items = _movies(place, tree, layout.category)
+            items = _movies(place, tree, layout.category, layout.videos)
         elif layout.kind == "shows":
-            items = _shows(place, tree, layout.category)
+            items = _shows(place, tree, layout.category, layout.videos)
         else:
             items = _games(place, layout, tree, notes)
     except (KeyError, TypeError, AttributeError) as e:

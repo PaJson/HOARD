@@ -146,7 +146,8 @@ def test_heartbeat(env):
 
 def test_the_heartbeat_hands_out_a_rescan_once_and_only_to_its_source(env):
     with env["conn"]:
-        env["conn"].execute("INSERT INTO rescans VALUES (?, '2026-12-05T12:00:00Z')", (env["sid"],))
+        env["conn"].execute("INSERT INTO rescans (source_id, requested_at) VALUES (?, '2026-12-05T12:00:00Z')",
+                            (env["sid"],))
 
     def beat(sid, token):
         return env["client"].post(f"/api/v1/sources/{sid}/heartbeat",
