@@ -38,7 +38,9 @@ def test_a_movie_folder_is_one_item_with_its_id_and_one_release(tmp_path):
     movie = items["Avatar (2009)"]
     assert movie["category"] == "movies"
     assert movie["key"] == "folder:Avatar (2009) {tmdb-19995}"
-    assert movie["external_ids"] == {"tmdb": "19995"} and movie["fields"] == {"year": 2009}
+    # Two videos: an Extended and a plain one (the trailer is in a folder of its own, not counted).
+    assert movie["external_ids"] == {"tmdb": "19995"} and movie["fields"] == {"year": 2009,
+                                                                             "editions": ["", "Extended"]}
     (v,) = movie["releases"]
     assert v["role"] == "main" and v["file_count"] == 4 and v["size_bytes"] == 196
     assert v["label"] == "BluRay 1080p H264 · Extended / BluRay 1080p H264"  # in file name order
@@ -54,7 +56,7 @@ def test_a_collection_folder_holds_movies_of_its_own(tmp_path):
     assert sorted(items) == ["Det sociala arvet (1993)", "Dom kallar oss mods (1968)",
                              "Paradise.Lost.2005.480p.DVD.AC3-Zio"]
     arvet = items["Det sociala arvet (1993)"]
-    assert arvet["fields"] == {"year": 1993, "collection": "Modstrilogin (2001)"}
+    assert arvet["fields"] == {"year": 1993, "editions": [""], "collection": "Modstrilogin (2001)"}
     assert arvet["key"] == "folder:Modstrilogin (2001)/Det sociala arvet (1993) {tmdb-56504}"
     assert arvet["releases"][0]["label"] == "576p"
     assert items["Paradise.Lost.2005.480p.DVD.AC3-Zio"]["external_ids"] == {}

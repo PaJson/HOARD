@@ -16,7 +16,7 @@ def game(key, title, origin, *sizes, created="2024-01-01T00:00:00Z"):
 
 @pytest.fixture
 def client(tmp_path):
-    """Three games that sort differently by title, origin, downloads, size and date."""
+    """Three games that sort differently by title, origin, release count, size and date."""
     path = str(tmp_path / "t.sqlite3")
     client = TestClient(create_app(path))
     conn = db.connect(path)
@@ -39,7 +39,7 @@ def order(client, query):
 def test_every_column_can_be_sorted_and_starts_in_its_natural_order(client):
     assert order(client, "") == ["Alpha", "Beta", "Gamma"]
     assert order(client, "sort=origin") == ["Beta", "Alpha", "Gamma"]        # GOG, P2P, Scene
-    assert order(client, "sort=downloads") == ["Beta", "Gamma", "Alpha"]     # 3, 2, 1: most first
+    assert order(client, "sort=count") == ["Beta", "Gamma", "Alpha"]     # 3, 2, 1: most first
     assert order(client, "sort=size") == ["Alpha", "Gamma", "Beta"]          # 3000, 1000, 60: biggest first
     assert order(client, "sort=added") == ["Beta", "Alpha", "Gamma"]         # newest first
     assert order(client, "sort=updated") == ["Beta", "Alpha", "Gamma"]
@@ -49,7 +49,7 @@ def test_the_order_can_be_reversed(client):
     assert order(client, "dir=desc") == ["Gamma", "Beta", "Alpha"]
     assert order(client, "sort=size&dir=asc") == ["Beta", "Gamma", "Alpha"]
     assert order(client, "sort=origin&dir=desc") == ["Gamma", "Alpha", "Beta"]
-    assert order(client, "sort=downloads&dir=asc") == ["Alpha", "Gamma", "Beta"]
+    assert order(client, "sort=count&dir=asc") == ["Alpha", "Gamma", "Beta"]
     # Nonsense falls back to the defaults.
     assert order(client, "sort=nonsense&dir=sideways") == ["Alpha", "Beta", "Gamma"]
 
@@ -57,7 +57,7 @@ def test_the_order_can_be_reversed(client):
 def test_equal_values_keep_the_title_order(client):
     # Gamma has two versions of 500 and Beta three; Alpha and others differ, so build a tie by sorting on a
     # column every game shares: all three have a main version, so "added" ties only where dates match.
-    assert order(client, "sort=downloads&dir=desc")[0] == "Beta"
+    assert order(client, "sort=count&dir=desc")[0] == "Beta"
 
 
 def headers(client, query=""):
@@ -69,7 +69,7 @@ def headers(client, query=""):
 
 def test_list_headers_are_links_and_the_active_one_reverses(client):
     by_label = {label: (href, cls) for href, cls, _t, label in headers(client)}
-    assert set(by_label) == {"Title", "Origin", "Downloads", "Size", "Added", "Updated"}
+    assert set(by_label) == {"Title", "Origin", "Releases", "Size", "Added", "Updated"}
     # Title is active by default, so its link reverses; the others start in their own order.
     assert "dir=desc" in by_label["Title"][0] and "on" in by_label["Title"][1].split()
     assert "sort=size" in by_label["Size"][0] and "dir" not in by_label["Size"][0]
@@ -85,7 +85,7 @@ def test_list_headers_are_links_and_the_active_one_reverses(client):
 
 def test_sort_drop_down_has_all_columns_and_a_reverse_button(client):
     html = client.get("/games?sort=size").text
-    for key in ("title", "origin", "downloads", "size", "added", "updated"):
+    for key in ("title", "origin", "count", "size", "added", "updated"):
         assert f'<option value="{key}"' in html
     assert '<option value="size" selected>' in html
     assert 'class="reverse" href="/games?sort=size&amp;dir=asc"' in html

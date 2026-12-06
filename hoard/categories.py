@@ -22,14 +22,17 @@ class Category:
     lookup: str = ""
     # What the pages call a release's origin: where the files came from (games) or which folder of the library.
     origin_label: str = "Origin"
+    # What the lists count per entry, by its noun (asked 2026-12-07): a game's releases, a movie's versions (its
+    # folders: the films of a movie), a show's episodes (as its scan counted the season folders' videos).
+    count_noun: str = "release"
 
 
 CATEGORIES = {c.key: c for c in (
     Category("games", "Games", "/games", "game", GAME_SECTIONS, lookup="igdb"),
     Category("movies", "Movies", "/movies", "movie", (("main", "Movie"), ("extra", "Extras")), lookup="tmdb",
-             origin_label="Folder"),
+             origin_label="Folder", count_noun="version"),
     Category("tv", "TV Shows", "/tv-shows", "show", (("main", "Seasons"), ("extra", "Extras")), lookup="tmdb",
-             origin_label="Folder"),
+             origin_label="Folder", count_noun="episode"),
 )}
 
 # Ids that name a movie or a show for sure, in the order they are trusted for joining copies.

@@ -25,8 +25,10 @@ def site(tmp_path, monkeypatch):
     make(media, "Movies/8 Mile (2002) {tmdb-65}/8 Mile (2002) [BluRay - 1080p - H264 - Eng].mkv", b"movie")
     make(media, "Movies (Unsorted)/8 Mile (2002) {tmdb-65}/8.Mile.2002.720p.mkv")
     make(media, "Movies (Unsorted)/Dune (1984) {tmdb-841}/Dune (1984) [WEB - 1080p - H264].mkv")
+    make(media, "Movies (Unsorted)/Dune (1984) {tmdb-841}/Dune (1984) [WEB - 1080p - H264] {edition-Extended}.mkv")
     make(media, "Movies (Unsorted)/Dune (2021) {tmdb-438631}/Dune (2021) [WEB - 2160p - HEVC].mkv")
     make(media, "TV/ALF {tvdb-78020}/Season 01 (1986-1987)/ALF - s01e01.mkv")
+    make(media, "TV/ALF {tvdb-78020}/Season 01 (1986-1987)/ALF - s01e01.srt")
     make(media, "TV/ALF {tvdb-78020}/Season 02 (1987-1988)/ALF - s02e01.mkv")
     make(media, "TV/ALF {tvdb-78020}/Subs/alf.zip")
     make(media, "Games/Some Game/@P2P/setup.exe")
@@ -88,6 +90,23 @@ def test_a_show_page_has_seasons_and_extras(site):
     assert "2 seasons, 2 episodes" in page and 'href="https://thetvdb.com/dereferrer/series/78020"' in page
     assert "<h2>Seasons</h2>" in page and "<h2>Extras</h2>" in page
     assert "Season 01 (1986-1987) · 1 episode" in page
+
+
+def test_cards_count_releases_versions_or_seasons_and_episodes(site):
+    web, *_ = site
+    # ALF: two seasons of one episode each; the subtitle next to an episode and the Subs folder are no episodes.
+    shows = web.get("/tv-shows?view=grid").text
+    assert "<span>2 seasons, 2 episodes</span>" in shows
+    listing = web.get("/tv-shows?view=list").text
+    assert '<span class="num c-dl">2</span>' in listing and ">Episodes" in listing
+    # 8 Mile is in two movie libraries: two versions; Dune (1984) in one, with a plain and an Extended edition.
+    # One edition is not worth a word (Dune 2021).
+    movies = web.get("/movies?view=grid").text
+    assert "<span>2 versions</span>" in movies and "<span>1 version, 2 editions</span>" in movies
+    assert "<span>1 version</span>" in movies
+    assert ">Versions" in web.get("/movies?view=list").text
+    # A game counts its releases: Some Game has one, its @P2P folder.
+    assert "<span>1 release</span>" in web.get("/games?view=grid").text
 
 
 def test_a_section_zip_works_for_movies(site):
