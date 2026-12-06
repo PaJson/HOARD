@@ -48,6 +48,18 @@ docker compose exec hoard python -m hoard.admin delete-source --id 4      # its 
 
 A new source gets the highest id plus one, so after deleting every source the numbering starts at 1 again.
 
+### Layouts
+
+A layout says how a library's folders are laid out, so HOARD knows which folder is a game (or a movie or a show) and which folders or files are its releases. The Layouts page (`/admin/layouts`) lists them with the places that use each. A game layout is a list of path patterns below the place, one level per `/`:
+
+- `{game}`: a game folder; its name is the title.
+- `{release}`: a folder or file that is one release, named by itself; `{folder}` takes only a folder, `{file}` only a file.
+- `@{group}`: a group folder, one whose name starts with the marker written before `{group}` (here `@`). Each entry in it is a release, and the rules on the Rules page read the group's name without the marker (`@Update` is an update, `@GOG` the game itself from GOG).
+
+The first pattern that takes an entry of a game folder decides; group patterns are tried first, so a marked folder is never read as a release. A file no pattern takes is listed by the Folder check as a loose file; a folder no pattern takes is left out. Each pattern is *expected* or not. An expected pattern is how the library should look. One that is not expected is still read, so nothing disappears, but the Folder check reports what it takes as misplaced; the Layouts page marks such a pattern "read, not expected". In `group-folders`, `{game}/{folder}` is not expected: a folder straight in a game folder, outside any `@` folder, is scanned as a release and reported as "not inside a group folder".
+
+Every change to a layout can be previewed on the last scan of each place that uses it, and is applied to them at once when saved, without a rescan and without news. Movies and shows are read by built-in code (ids in braces, `Season NN` folders, episode counts): their pattern is shown as "built in", and only their name and note can be changed.
+
 ### Covers and descriptions (IGDB)
 
 With `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` in `.env` the server looks every game up on [IGDB](https://www.igdb.com) in the background (at most about 3 requests a second) and shows its cover, description, genres and release year. Covers are saved in `data/covers`, answers in the database, so the pages never wait for IGDB. Only a sure match is accepted on its own: the same name once case and punctuation are ignored, or the same name without edition words like Remastered. Everything else, and every folder name with a note in brackets such as `(3D Remake)`, waits on the Review page, where one click picks the right game, a new search tries another name, or "Not on IGDB" stops asking. Your choices survive rescans. To get the two values, register an app at <https://dev.twitch.tv/console> (a Twitch account with two-factor sign-in; client type Confidential; redirect URL `http://localhost`), then copy its Client ID and a new secret. IGDB is free for non-commercial use.

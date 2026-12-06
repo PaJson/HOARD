@@ -30,7 +30,12 @@
 
   <form class="toolbar" method="get" action="{{ cat.url }}">
     {% if library is not none %}<input type="hidden" name="library" value="{{ library }}">{% endif %}
-    <input type="search" name="q" value="{{ q }}" placeholder="Search titles">
+    {# Applies as you type (app.js); the × clears it. A reversed order is kept, until another sort is chosen. #}
+    <span class="search">
+      <input type="search" name="q" value="{{ q }}" placeholder="Search {{ library or cat.name }}" aria-label="Search {{ library or cat.name }}" autocomplete="off" data-live>
+      <button type="button" class="search-clear" data-clear title="Clear the search" aria-label="Clear the search">&times;</button>
+    </span>
+    {% if reversed %}<input type="hidden" name="dir" value="{{ order }}" data-dir>{% endif %}
     <label>{{ cat.origin_label }}
       <select name="origin">
         <option value="">Any</option>
@@ -86,7 +91,7 @@
     {{ th('updated', 'Updated', 'num c-upd') }}
   </div>
   {% for it in items %}
-  <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="{{ cat.url }}/{{ it.id }}">
+  <a class="game" {% if it.anchor %}id="letter-{{ 'hash' if it.anchor == '#' else it.anchor }}"{% endif %} href="{{ cat.url }}/{{ it.id }}{{ list_query }}">
     <div class="cover{{ ' no-game' if it.no_game }}"
          {% if it.no_game %}title="No copy of the {{ cat.noun }} itself, only the files listed"{% endif %}>
       {% if it.cover %}<img src="/covers/{{ it.cover }}.jpg" alt="" loading="lazy" decoding="async">{% else %}
@@ -99,7 +104,8 @@
       {% endif %}
     </div>
     <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
-    <div class="pmeta"><span>{{ it.release_count }} download{{ '' if it.release_count == 1 else 's' }}</span>{% if sort == 'size' and it.total_size is not none %}<span>{{ it.total_size|filesize }}</span>{% elif sort == 'updated' and it.updated_day %}<span>updated {{ it.updated_day }}</span>{% elif sort == 'year' %}<span>{{ it.year or 'year unknown' }}</span>{% elif it.day %}<span>added {{ it.day }}</span>{% endif %}</div>
+    {# The date (or what the list is sorted by) first, then the downloads (asked 2026-12-07). #}
+    <div class="pmeta">{% if sort == 'size' and it.total_size is not none %}<span>{{ it.total_size|filesize }}</span>{% elif sort == 'updated' and it.updated_day %}<span>updated {{ it.updated_day }}</span>{% elif sort == 'year' %}<span>{{ it.year or 'year unknown' }}</span>{% elif it.day %}<span>added {{ it.day }}</span>{% endif %}<span>{{ it.release_count }} download{{ '' if it.release_count == 1 else 's' }}</span></div>
     <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>
     <span class="num c-dl">{{ it.release_count }}</span>
     <span class="num c-size">{{ it.total_size|filesize }}</span>

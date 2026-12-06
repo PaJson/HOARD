@@ -2,7 +2,12 @@
 {% from "_row.html" import node %}
 {% block title %}{{ item.title }} &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a class="back" data-back href="{{ cat.url }}" title="Back to the list">&larr; {{ cat.name }}</a> &rsaquo; {{ item.title }}</p>
+<p class="crumbs"><a class="back" data-back href="{{ nav.back }}" title="Back to the list">&larr; {{ cat.name }}</a> <span class="here">&rsaquo; {{ item.title }}</span>
+  {% if nav.position %}<span class="prevnext">
+    {% if nav.prev %}<a class="back step" rel="prev" href="{{ nav.prev.href }}" title="Previous in the list: {{ nav.prev.title }} (left arrow key)">&lsaquo; <span class="step-title">{{ nav.prev.title }}</span></a>{% endif %}
+    <span class="meta">{{ nav.position[0] }} of {{ nav.position[1] }}</span>
+    {% if nav.next %}<a class="back step" rel="next" href="{{ nav.next.href }}" title="Next in the list: {{ nav.next.title }} (right arrow key)"><span class="step-title">{{ nav.next.title }}</span> &rsaquo;</a>{% endif %}
+  </span>{% endif %}</p>
 
 <div class="item-head">
   <div class="cover large">

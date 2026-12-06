@@ -182,8 +182,6 @@ SORT_KEYS = {
 VIEWS = ("grid", "list")
 VIEW_COOKIE = "hoard_layout"
 
-# Sections with more rows than this start collapsed on the item page.
-COLLAPSE_OVER = 6
 
 
 
@@ -211,7 +209,7 @@ def entry_of(copies: list[sqlite3.Row]) -> dict[str, Any]:
     added = min((r["added"] for r in copies if r["added"]), default="")
     updated = max((r["updated"] for r in copies if r["updated"]), default="")
     years = [json.loads(r["fields"]).get("year") for r in copies]
-    return {"id": copies[0]["id"], "title": copies[0]["title"], "badges": badges,
+    return {"id": copies[0]["id"], "ids": [r["id"] for r in copies], "title": copies[0]["title"], "badges": badges,
             "year": next((y for y in years if isinstance(y, int)), None),
             "tags": [tag for role, (tag, _l) in EXTRA_ROLES.items() if role in roles],
             "no_game": "main" not in roles, "folders": len(copies),
@@ -251,20 +249,16 @@ def shows(request: Request, f: ListQuery = Depends(), conn: sqlite3.Connection =
     return browse(request, CATEGORIES["tv"], f, conn)
 
 
-def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connection) -> HTMLResponse:
-    """Render a category's grid or list: one entry per game or movie, with library tabs, filters, search and sorting.
+def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, Any]:
+    """Build a list page's entries in their order, with what its tabs and toolbar offer.
 
     Copies of one entry (the same name or id in several libraries) are merged into it. A library is the sources
-    with its name (a folder library spread over two disks is two sources, scanned on their own): one tab.
+    with its name (a folder library spread over two disks is two sources, scanned on their own): one tab. The game
+    page uses the same entries to link to the previous and next one.
     """
     library, origin, has, genre, q = f.library, f.origin, f.has, f.genre, f.q
     sort = f.sort if f.sort in SORTS else "title"
-    order, view = f.order, f.view
-    order = order if order in ("asc", "desc") else DEFAULT_ORDER[sort]
-    # An explicit ?view= is remembered in a cookie; without it the cookie decides.
-    chosen = view if view in VIEWS else None
-    remembered = request.cookies.get(VIEW_COOKIE)
-    view = chosen or (remembered if remembered in VIEWS else "grid")
+    order = f.order if f.order in ("asc", "desc") else DEFAULT_ORDER[sort]
     # The key is one of CATEGORIES' own constants, never text from the request.
     base = f"i.category = '{cat.key}' AND i.missing_since IS NULL"
 
@@ -355,6 +349,31 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         # Unknown years last, also when the newest come first.
         entries.sort(key=lambda e: e["year"] is None)
 
+    return {"entries": entries, "tabs": tabs, "total": total, "origins": origin_options, "library": library,
+            "origin": origin, "has": has, "has_options": has_options, "q": q, "genre": genre, "genres": genres,
+            "sort": sort, "order": order}
+
+
+def list_query(found: dict[str, Any]) -> str:
+    """Return the address query that gives a list its filters and order back ("" for the plain list)."""
+    sort, order = found["sort"], found["order"]
+    params = {"library": found["library"], "origin": found["origin"], "has": found["has"], "genre": found["genre"],
+              "q": found["q"].strip() or None, "sort": None if sort == "title" else sort,
+              "dir": None if order == DEFAULT_ORDER[sort] else order}
+    query = urlencode({k: v for k, v in params.items() if v not in (None, "")})
+    return f"?{query}" if query else ""
+
+
+def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connection) -> HTMLResponse:
+    """Render a category's grid or list: one entry per game or movie, with library tabs, filters, search and sorting."""
+    found = listing(conn, cat, f)
+    entries, sort, order = found["entries"], found["sort"], found["order"]
+    library, origin, has, genre, q = found["library"], found["origin"], found["has"], found["genre"], found["q"]
+    # An explicit ?view= is remembered in a cookie; without it the cookie decides.
+    chosen = f.view if f.view in VIEWS else None
+    remembered = request.cookies.get(VIEW_COOKIE)
+    view = chosen or (remembered if remembered in VIEWS else "grid")
+
     seen_letters: set[str] = set()
     for entry in entries:
         letter = letter_of(entry["title"])
@@ -381,10 +400,11 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
                 "arrow": "\u25b2" if order == "asc" else "\u25bc"}
 
     response = templates.TemplateResponse(request, "games.html", {
-        "cat": cat, "items": entries, "tabs": tabs, "total": total, "origins": origin_options,
-        "library": library, "origin": origin, "has": has, "has_options": has_options, "q": q,
-        "genre": genre, "genres": genres,
+        "cat": cat, "items": entries, "tabs": found["tabs"], "total": found["total"], "origins": found["origins"],
+        "library": library, "origin": origin, "has": has, "has_options": found["has_options"], "q": q,
+        "genre": genre, "genres": found["genres"], "list_query": list_query(found),
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
+        "reversed": order != DEFAULT_ORDER[sort],
         "view": view, "views": VIEWS, "letters": letters,
         "n_games": len(entries), "n_copies": sum(1 for e in entries if e["game_copies"] > 1),
     })
@@ -395,21 +415,24 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
 
 
 @router.get("/games/{item_id}", response_class=HTMLResponse, include_in_schema=False)
-def game(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render one game."""
-    return item_page(request, CATEGORIES["games"], item_id, conn)
+def game(request: Request, item_id: int, f: ListQuery = Depends(),
+         conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render one game; the list's filters and order in the address give its previous and next game."""
+    return item_page(request, CATEGORIES["games"], item_id, conn, f)
 
 
 @router.get("/movies/{item_id}", response_class=HTMLResponse, include_in_schema=False)
-def movie(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render one movie."""
-    return item_page(request, CATEGORIES["movies"], item_id, conn)
+def movie(request: Request, item_id: int, f: ListQuery = Depends(),
+          conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render one movie, with its previous and next movie in the list it came from."""
+    return item_page(request, CATEGORIES["movies"], item_id, conn, f)
 
 
 @router.get("/tv-shows/{item_id}", response_class=HTMLResponse, include_in_schema=False)
-def show(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render one TV show."""
-    return item_page(request, CATEGORIES["tv"], item_id, conn)
+def show(request: Request, item_id: int, f: ListQuery = Depends(),
+         conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render one TV show, with its previous and next show in the list it came from."""
+    return item_page(request, CATEGORIES["tv"], item_id, conn, f)
 
 
 def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dict[str, str],
@@ -449,7 +472,29 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
     return parts
 
 
-def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Connection) -> HTMLResponse:
+def neighbours(conn: sqlite3.Connection, cat: Category, item_id: int, f: ListQuery) -> dict[str, Any]:
+    """Return the list an item page came from: its address, and the entries before and after this item.
+
+    The list is built again from the filters and order in the page's address, so the links follow what the list
+    showed. An item the list does not hold (a filter that leaves it out) has no neighbours.
+    """
+    found = listing(conn, cat, f)
+    query = list_query(found)
+    entries = found["entries"]
+    at = next((n for n, e in enumerate(entries) if item_id in e["ids"]), None)
+
+    def link(n: int) -> dict[str, str] | None:
+        """Describe the entry at position n as a link, or None past either end."""
+        if at is None or not 0 <= n < len(entries):
+            return None
+        return {"href": f"{cat.url}/{entries[n]['id']}{query}", "title": entries[n]["title"]}
+
+    return {"back": cat.url + query, "prev": link((at or 0) - 1), "next": link((at or 0) + 1),
+            "position": (at + 1, len(entries)) if at is not None else None}
+
+
+def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Connection,
+              f: ListQuery) -> HTMLResponse:
     """Render one game, movie or show: every copy of it, with the releases of each role in one section.
 
     Where a section has releases from more than one origin (or @ folder) they are listed under a sub-heading for
@@ -504,8 +549,8 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
                              for n in names] if len(names) > 1 else [],
                 "zippable": any(v["browsable"] for v in group),
                 "size": sum(v["size"] or 0 for v in group),
-                # Long sections start collapsed; the game itself is always open.
-                "open": role == "main" or len(group) <= COLLAPSE_OVER,
+                # Every section starts collapsed, so a page shows what an item holds at a glance.
+                "open": False,
             })
 
     found: list[str] = []
@@ -539,6 +584,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
         work = media_lookup.work_of(conn, cat.key, item) if cat.lookup else None
     return templates.TemplateResponse(request, "item.html", {
         "cat": cat, "fields": fields, "item": item, "origins": found, "sections": sections, "sources": sources,
+        "nav": neighbours(conn, cat, item_id, f),
         "work": work, "catalog": catalog_line(cat, item["title"], work, catalog_links, admin),
         # An agent's own description wins over the catalog's.
         "description": next((c["description"] for c in copies if c["description"]), None)
