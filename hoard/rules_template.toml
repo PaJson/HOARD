@@ -5,112 +5,82 @@
 # `version` whenever a rule or tag changes. An exported rule set has the same shape (without `version`).
 #
 # A rule looks at one name of a release:
-#   scope "at"      the name of the @ folder it sits in (without the @). Case matters.
-#   scope "xtra"    its own name inside an extras folder (@Xtra). Any case; runs of spaces count as one.
-#   scope "release" the name of a release folder without @ (a Scene release). Any case.
+#   scope "at"      the name of the group folder it sits in, without the marker its layout sets (@Update -> Update).
+#                   Case matters.
+#   scope "xtra"    its own name inside an extras folder (@Extras/<Name>). Any case; runs of spaces count as one.
+#   scope "release" the name of a release straight in the game folder (a Scene release). Any case.
 # match "name" compares the whole name, match "word" each word of a release name (split at . _ - and spaces; the
 # game's own title words and "Incl.DLC" left out). A pattern may list alternatives with | and use * ? [abc].
 # The first rule that matches decides. It gives a role (main = the game itself, dlc, update, extra) and, for an
 # extra, a tag. confirm = true lists its decisions on the Rules page to confirm (a word that often belongs to the
 # game itself). advice is what the Folder check page says about a folder this rule decided ({name} is the name).
-# The Folder check suggests folders by these rules too: a misplaced folder belongs in @<first alternative> of the
-# rule that reads its name (@Xtra/Patches, @Update), so write the first alternative as the folder should be spelled.
+# The Folder check suggests folders by these rules too: a misplaced folder belongs in the first alternative of the
+# rule that reads its name (Extras/Patches, Update), so write the first alternative as the folder should be spelled.
 # key ties a rule to its copy in a database made from an earlier version; it is only needed once the first
 # alternative changed (by default it is scope:match:first alternative).
+#
+# The template is meant for anyone: it holds no one's own folder names. A group folder no rule knows is read as the
+# game itself, with its name as the release's origin (@GOG, @Steam); add a rule for such names on the Rules page so
+# the Folder check knows them, and export your list to keep or share it.
 
-version = 3
+version = 4
 
-# --- @ folders (scope at) ---------------------------------------------------------------------------------------
+# --- group folders (scope at) -----------------------------------------------------------------------------------
 # entries = true makes an extras folder: each entry in it is one release, read by its own name (the rules for names
 # in an extras folder below give its tag).
 
 [[rule]]
 scope = "at"
-pattern = "Xtra"
+pattern = "Extras|Extra|Xtra|Xtras"
+key = "at:name:Xtra"
 role = "extra"
 entries = true
 
 [[rule]]
 scope = "at"
-pattern = "Xtras|Extra|Extras"
-role = "extra"
-entries = true
-advice = "rename it to @Xtra"
-
-[[rule]]
-scope = "at"
-pattern = "GOG|P2P|SCS|Release|GitHub|GitLab|SourceForge"
-role = "main"
-
-[[rule]]
-scope = "at"
-pattern = "Releases"
-role = "main"
-advice = "rename it to @Release"
-
-[[rule]]
-scope = "at"
-pattern = "Update"
+pattern = "Update|Updates"
 role = "update"
 
 [[rule]]
 scope = "at"
-pattern = "Updates"
-role = "update"
-advice = "rename it to @Update"
-
-[[rule]]
-scope = "at"
-pattern = "DLC"
+pattern = "DLC|DLCs"
 role = "dlc"
-
-[[rule]]
-scope = "at"
-pattern = "DLCs"
-role = "dlc"
-advice = "rename it to @DLC"
 
 [[rule]]
 scope = "at"
 pattern = "Patch|Patches"
 role = "extra"
 tag = "patch"
-advice = "move it to @Xtra/{name}"
 
 [[rule]]
 scope = "at"
 pattern = "Crack|Cracks"
 role = "extra"
 tag = "crack"
-advice = "move it to @Xtra/{name}"
 
 [[rule]]
 scope = "at"
 pattern = "MOD|MODs|Mods|Mod"
 role = "extra"
 tag = "mod"
-advice = "move it to @Xtra/{name}"
 
 [[rule]]
 scope = "at"
 pattern = "Dox|HowTo|Manual|Manuals|Tutorial|Tutorials"
 role = "extra"
 tag = "doc"
-advice = "move it to @Xtra/{name}"
 
 [[rule]]
 scope = "at"
 pattern = "Requirement|Requirements"
 role = "extra"
 tag = "requirement"
-advice = "move it to @Xtra/{name}"
 
 [[rule]]
 scope = "at"
 pattern = "Installer|Installers"
 role = "extra"
 tag = "installer"
-advice = "move it to @Xtra/{name}"
 
 # --- names in an extras folder (scope xtra) ---------------------------------------------------------------------
 

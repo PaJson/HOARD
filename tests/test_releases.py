@@ -18,7 +18,7 @@ def scene_tree(root):
 
 def test_scene_releases_get_roles_from_their_names(tmp_path, decide):
     scene_tree(tmp_path)
-    (item,) = scan_library(Library("Games (Scene)", str(tmp_path), layout="children", origin="Scene"))
+    (item,) = scan_library(Library("Games (Scene)", str(tmp_path), layout="release-folders", origin="Scene"))
     roles = {label: d[:2] for label, d in decide(item).items()}
     assert roles == {"Game.v1.0-GRP": ("main", None), "Game.Update.v1.2-GRP": ("update", None),
                      "Game.Plus.5.Trainer-GRP": ("extra", "trainer"), "Game.NoCD.Crack-GRP": ("extra", "crack"),

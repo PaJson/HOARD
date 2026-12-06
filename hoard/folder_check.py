@@ -13,13 +13,13 @@ from modules.titles import group_key
 from .classify import Rule, Rules, split_group
 
 RULE_TITLES = {
-    "unknown-folder": "@ folder that no rule knows (read as the game itself)",
+    "unknown-folder": "Group folder that no rule knows (read as the game itself)",
     "advice": "Folder a rule asks you to rename or move (it works meanwhile)",
     "role-in-origin": "Folder inside an origin folder that looks like its own kind",
-    "outside-at-folder": "Folder next to the @ folders (scanned with the library's origin, but it belongs in one)",
-    "no-at-folder": "Game folder without any @ folder (its folders are scanned with the library's origin)",
+    "outside-at-folder": "Folder next to the group folders (scanned with the library's origin, but it belongs in one)",
+    "no-at-folder": "Game folder without any group folder (its folders are scanned with the library's origin)",
     "unexpected-group": "Group folder the layout does not expect here (read all the same)",
-    "unknown-xtra": "Entry in @Xtra that no rule knows (an extra without a tag; hint only)",
+    "unknown-xtra": "Entry in an extras folder that no rule knows (an extra without a tag; hint only)",
     "loose-file": "Loose file where only folders are expected (ignored)",
     "empty": "Empty folder",
     "spelling": "Same game, different spelling in different libraries",
@@ -78,21 +78,21 @@ def becomes(role: str, tag: str | None) -> str:
     return tag or role
 
 
-def suggest_name(name: str, rules: Rules) -> str:
-    """Say what to do about an @ folder name no rule knows."""
+def suggest_name(name: str, rules: Rules, marker: str = "@") -> str:
+    """Say what to do about a group folder name no rule knows; `marker` is what the layout marks group folders with."""
     # Suggest the names the rules spell out, never one they ask to change.
     standard = [alt for r in rules.by_scope["at"] if not r.advice for alt in r.plain]
     folded = {n.lower(): n for n in standard}
     if name.lower() in folded:
-        return f"did you mean @{folded[name.lower()]}? (names are case-sensitive)"
+        return f"did you mean {marker}{folded[name.lower()]}? (names are case-sensitive)"
     close = difflib.get_close_matches(name, standard, n=1, cutoff=0.75)
     if close:
-        return f"did you mean @{close[0]}? Rename it, or add a rule for @{name} on the Rules page"
+        return f"did you mean {marker}{close[0]}? Rename it, or add a rule for {marker}{name} on the Rules page"
     kind = kind_of(name, rules)
     if kind:
-        return (f"looks like a '{becomes(*kind)}' folder: rename it to @{folder_for(*kind, rules)}, or add a rule on the "
-                "Rules page")
-    return f"add a rule for @{name} on the Rules page (it is read as the game itself until then)"
+        return (f"looks like a '{becomes(*kind)}' folder: rename it to {marker}{folder_for(*kind, rules)}, or add a "
+                "rule on the Rules page")
+    return f"add a rule for {marker}{name} on the Rules page (it is read as the game itself until then)"
 
 
 def _advice(path: str, name: str, advice: str | None) -> Finding | None:
@@ -100,11 +100,11 @@ def _advice(path: str, name: str, advice: str | None) -> Finding | None:
     return Finding("advice", path, advice.replace("{name}", name)) if advice else None
 
 
-def judge_at_name(path: str, name: str, rules: Rules) -> Finding | None:
-    """Judge an @ folder's name (without the @): no rule knows it, or the rule that decides it has advice."""
+def judge_at_name(path: str, name: str, rules: Rules, marker: str = "@") -> Finding | None:
+    """Judge a group folder's name (without its marker): no rule knows it, or the rule that decides it has advice."""
     hit = rules.first("at", name)
     if hit is None:
-        return Finding("unknown-folder", path, suggest_name(name, rules))
+        return Finding("unknown-folder", path, suggest_name(name, rules, marker))
     return _advice(path, name, hit.rule.advice)
 
 
@@ -117,21 +117,21 @@ def judge_xtra_entry(path: str, name: str, rules: Rules) -> Finding | None:
     return _advice(path, name, hit.rule.advice)
 
 
-def judge_entry(path: str, name: str, parent: str, game: str, rules: Rules) -> Finding | None:
+def judge_entry(path: str, name: str, parent: str, game: str, rules: Rules, marker: str = "@") -> Finding | None:
     """Judge one entry inside an origin folder: a role-named folder, or a release name a rule reads as a kind."""
     kind = kind_of(name, rules)
     if kind:
         return Finding("role-in-origin", path, f"'{name}' looks like a '{becomes(*kind)}' folder: move it to "
-                       f"@{folder_for(*kind, rules)}/ next to @{parent}")
+                       f"{marker}{folder_for(*kind, rules)}/ next to {marker}{parent}")
     hit = rules.first("release", name, game)
     if hit is not None and hit.rule.role != "main":
         role, tag = hit.rule.outcome()
         why = f"word '{hit.word}'" if hit.word else f"rule #{hit.rule.id}"
         return Finding("name-hint", path, f"reads as '{becomes(role, tag)}' ({why}): then it belongs in "
-                       f"@{folder_for(role, tag, rules)}/", hint=True)
+                       f"{marker}{folder_for(role, tag, rules)}/", hint=True)
     if hit is None and is_dox(name):
         return Finding("name-hint", path, "a DOX release (documentation or extras) with no word that says which: "
-                       "move it to the right @ folder", hint=True)
+                       "move it to the right group folder", hint=True)
     return None
 
 
@@ -155,11 +155,11 @@ def judge_release(path: str, name: str, game: str, rules: Rules) -> Finding | No
     return None
 
 
-def judge_outside(path: str, name: str, rules: Rules) -> Finding:
-    """Report a folder next to the @ folders of a game, with the @ folder it seems to belong in."""
+def judge_outside(path: str, name: str, rules: Rules, marker: str = "@") -> Finding:
+    """Report a folder next to the group folders of a game, with the group folder it seems to belong in."""
     kind = kind_of(name, rules)
-    tip = f"; it looks like a '{becomes(*kind)}' folder, put it in @{folder_for(*kind, rules)}/" if kind else ""
-    return Finding("outside-at-folder", path, "not inside an @ folder" + tip)
+    tip = f"; it looks like a '{becomes(*kind)}' folder, put it in {marker}{folder_for(*kind, rules)}/" if kind else ""
+    return Finding("outside-at-folder", path, "not inside a group folder" + tip)
 
 
 def spelling_findings(libraries: list[tuple[str, list[str]]]) -> list[Finding]:

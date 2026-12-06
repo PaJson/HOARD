@@ -42,7 +42,7 @@ def folder_check(tmp_path):
     {rule: {path: Finding}}, over every place; each place's layout is stored with its source, as the Admin page does.
     """
     from fastapi.testclient import TestClient
-    from helpers import build_snapshot
+    from helpers import build_snapshot, example_rules
 
     from hoard import db
     from hoard.admin import create_source
@@ -54,7 +54,8 @@ def folder_check(tmp_path):
 
     def run(*libraries):
         path = str(tmp_path / "check.sqlite3")
-        app = create_app(path)
+        # Checked with one person's own rules (origin folders, advice), as the folder check is about them.
+        app = create_app(path, rules=example_rules())
         client = TestClient(app)
         conn = db.connect(path)
         try:

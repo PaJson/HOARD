@@ -43,7 +43,7 @@ WORDS = 40
 # What a role is called on the game page (its section).
 ROLE_LABEL = {"main": "Game", "dlc": "DLC", "update": "Update", "extra": "Extra"}
 # The heading of each scope's list on the Rules page.
-SECTION_TITLES = {"at": "Group folder names (@GOG, @Update)", "xtra": "Names in an extras folder",
+SECTION_TITLES = {"at": "Group folder names", "xtra": "Names in an extras folder",
                   "release": "Release names (not in a group folder)"}
 # What the agent's notes say when they carry no message of their own.
 NOTE_TEXT = {"empty": "empty folder (no files inside)", "loose-file": "a file where only folders are expected (not scanned)"}
@@ -182,7 +182,18 @@ def rules_page(request: Request, done: int | None = None,
     return templates.TemplateResponse(request, "rules.html", report | {
         "done": done, "form": _form_rule(request, rules), "tags": tag_rows(conn),
         "suggestions": own_rules.suggestions(conn, rules), "rule_text": own_rules.rule_text,
-        "template_version": template.version, "started_from": started[0] if started else None})
+        "template_version": template.version, "started_from": started[0] if started else None,
+        "markers": group_markers(conn)})
+
+
+def group_markers(conn: sqlite3.Connection) -> list[tuple[str, list[str]]]:
+    """Return each group marker the game layouts use, with the layouts that use it: [('@', ['group-folders', ...])]."""
+    found: dict[str, list[str]] = {}
+    for name, layout in layouts.load(conn).items():
+        if layout.kind == "games":
+            for marker in dict.fromkeys(p.marker for p in layout.game_patterns() if p.marker):
+                found.setdefault(marker, []).append(name)
+    return sorted(found.items())
 
 
 def _preview_error(request: Request, message: str) -> HTMLResponse:
@@ -315,7 +326,8 @@ def check_game(title: str, rows: list[sqlite3.Row], layout: layouts.Layout, rule
     groups = sorted({(r["folder"], _group_name(r)) for r in rows if r["folder"] is not None},
                     key=lambda g: g[1].casefold())
     ats = [folder for folder, _name in groups]
-    found += [judge_at_name(f"{title}/{name}", folder, rules) for folder, name in groups]
+    marker = layout.marker
+    found += [judge_at_name(f"{title}/{name}", folder, rules, marker) for folder, name in groups]
     for folder, name in groups:
         pattern = layouts.pattern_of(name, True, patterns)
         if pattern is not None and not pattern.expected:
@@ -324,19 +336,20 @@ def check_game(title: str, rows: list[sqlite3.Row], layout: layouts.Layout, rule
     for r in rows:
         folder = r["folder"]
         if scope_of(folder, r["label"], rules)[0] == "xtra":
-            found.append(judge_xtra_entry(f"{title}/@{folder}/{r['label']}", r["label"], rules))
+            found.append(judge_xtra_entry(f"{title}/{_group_name(r)}/{r['label']}", r["label"], rules))
         elif folder is not None and _origin_folder(folder, rules) and not _whole_folder(r):
-            found.append(judge_entry(f"{title}/@{folder}/{r['label']}", r["label"], folder, title, rules))
+            found.append(judge_entry(f"{title}/{_group_name(r)}/{r['label']}", r["label"], folder, title, rules,
+                                     marker))
     plain = [r for r in rows if r["folder"] is None]
     marks = [bool((p := layouts.pattern_of(None, _where(r)[1], patterns)) and p.expected) for r in plain]
     found += [judge_release(f"{title}/{r['label']}", r["label"], title, rules)
               for r, ok in zip(plain, marks, strict=True) if ok]
     misplaced = [r for r, ok in zip(plain, marks, strict=True) if not ok]
     if misplaced and not ats:
-        found.append(Finding("no-at-folder", title, "no @ folder; it holds: "
+        found.append(Finding("no-at-folder", title, "no group folder; it holds: "
                              + ", ".join(r["label"] for r in misplaced[:4])))
     else:
-        found += [judge_outside(f"{title}/{r['label']}", r["label"], rules) for r in misplaced]
+        found += [judge_outside(f"{title}/{r['label']}", r["label"], rules, marker) for r in misplaced]
     return [f for f in found if f is not None]
 
 
@@ -349,10 +362,10 @@ def grouped(findings: list[Finding]) -> list[dict[str, Any]]:
 def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
     """Build the Folder check page: per place (source) of a game library its findings, then spellings across them.
 
-    A place's layout is set on the Admin page; a place without one (not a folder) is judged as at-folders.
+    A place's layout is set on the Admin page; a place without one (not a folder) is judged with the first template layout.
     """
     known = layouts.load(conn)
-    fallback = known.get("at-folders") or next(lay for lay in layouts.TEMPLATE if lay.name == "at-folders")
+    fallback = layouts.TEMPLATE[0]
     by_source: dict[int, dict[str, list[sqlite3.Row]]] = {}
     for row in game_releases(conn):
         by_source.setdefault(row["source_id"], {}).setdefault(row["title"], []).append(row)

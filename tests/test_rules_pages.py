@@ -2,6 +2,7 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import EXAMPLE_RULES_FILE
 
 from hoard import db, events, own_rules, rule_set
 from hoard.admin import create_source
@@ -28,7 +29,7 @@ def change(env, **fields):
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path, request):
     path = str(tmp_path / "t.sqlite3")
     app = create_app(path)
     conn = db.connect(path)
@@ -36,8 +37,14 @@ def env(tmp_path):
     scene = create_source(conn, "folder", "Games (Scene)", root_path=SCENE)
     # The layout the Admin page would have set: Scene release folders in the Scene place.
     with conn:
-        conn.execute("UPDATE sources SET layout = 'children' WHERE id = ?", (scene[0],))
+        conn.execute("UPDATE sources SET layout = 'release-folders' WHERE id = ?", (scene[0],))
     client = TestClient(app)
+    # One person's own rules (origin folders, advice, @Xtra) instead of the neutral template, unless the test is
+    # about the template itself.
+    env = {"client": client, "conn": conn}
+    if request.node.get_closest_marker("template") is None:
+        preview, applied = change(env, action="import", text=EXAMPLE_RULES_FILE.read_text(encoding="utf-8"))
+        assert applied.status_code == 303, preview.text
 
     def put(source, *items, notes=()):
         sid, token = source
@@ -57,7 +64,6 @@ def env(tmp_path):
              rel("Alpha.Update.Crack-GRP", origin="Scene"), rel("Alpha.Fix-GRP", origin="Scene"),
              rel("Alpha-GRP", origin="Scene"), rel("Alpha.Repack.v2-GRP", origin="Scene")),
         *[item(g, rel(f"{g}.Repack-GRP", origin="Scene")) for g in ("Bravo", "Charlie")])
-    env = {"client": client, "conn": conn}
     # One rule of the admin's own: @Tools holds tools.
     change(env, action="add", scope="at", match="name", pattern="Tools", role="extra", tag="tool")
     yield env
@@ -132,6 +138,7 @@ def test_an_at_rule_restores_the_agent_s_origin_when_it_stops_being_the_game(env
     assert role_of(env, "b")[:3] == ("update", None, None)
 
 
+@pytest.mark.template
 def test_rules_can_be_edited_moved_and_deleted(env):
     update, fix = rule_id(env, "update"), rule_id(env, "fix")
     # Fix before Update: Alpha.Fix stays a patch, and nothing reads as an update any more except by its own rule.
@@ -180,6 +187,7 @@ def test_export_import_reset_and_empty(env):
     assert role_of(env, "t")[:3] == ("main", None, "Tools")
 
 
+@pytest.mark.template
 def test_the_template_s_new_changed_and_gone_rules_are_offered(env):
     conn = env["conn"]
     with conn:
@@ -209,6 +217,7 @@ def test_the_template_s_new_changed_and_gone_rules_are_offered(env):
     assert "The template offers" not in env["client"].get("/admin/rules").text
 
 
+@pytest.mark.template
 def test_all_suggestions_can_be_taken_at_once(env):
     conn = env["conn"]
     with conn:
@@ -224,6 +233,7 @@ def test_all_suggestions_can_be_taken_at_once(env):
     assert len(own_rules.read_rules(conn).rules) == len(load_template().rules) + 1  # the admin's @Tools rule
 
 
+@pytest.mark.template
 def test_a_database_from_the_first_template_is_offered_the_respelled_xtra_rules_as_changes(env):
     conn = env["conn"]
     with conn:
@@ -250,19 +260,19 @@ def test_tags_are_named_on_the_rules_page_and_shown_with_the_releases(env):
 
 def test_folder_check_page_judges_each_place_by_its_layout(env):
     page = env["client"].get("/admin/folders").text
-    # Games (at-folders): an unknown @ name, an extra at the top, a role-named folder in @P2P, a folder without @
+    # Games (group-folders): an unknown @ name, an extra at the top, a role-named folder in @P2P, a folder without @
     # next to @ folders, a game folder with no @ folder, and the agent's notes.
     assert "Alpha/@Patches" in page and "move it to @Xtra/Patches" in page
     assert "Beta/@Zzz" in page
     assert "Alpha/@P2P/Crack" in page
-    assert "Delta/Extra stuff" in page and "not inside an @ folder" in page
-    assert "Gamma" in page and "no @ folder; it holds: Gamma.Setup" in page
+    assert "Delta/Extra stuff" in page and "not inside a group folder" in page
+    assert "Gamma" in page and "no group folder; it holds: Gamma.Setup" in page
     assert "Alpha/@Xtra/Silkroad stuff" in page
     assert "Empty Game" in page and "Alpha/readme.txt" in page
     # A name the admin's rule decided has no advice; the whole @GOG folder is not judged as an entry.
     assert "Alpha/@Tools" not in page
     assert "Beta/@GOG/Beta" not in page
-    # Games (Scene) (children): Scene releases are fine there; a word that asks to confirm is a hint.
+    # Games (Scene) (release-folders): Scene releases are fine there; a word that asks to confirm is a hint.
     assert "alpha/Alpha.Addon-GRP" in page and "Alpha/Alpha.Update.v2-GRP" not in page
     # Across the libraries: alpha and Alpha.
     assert "Same game, different spelling" in page and "&#39;Alpha&#39; in Games" in page
@@ -289,3 +299,12 @@ def test_a_rule_changed_to_the_game_itself_drops_its_tag(env):
     preview, applied = change(env, **fields)
     assert preview.status_code == 200 and applied.status_code == 303
     assert conn.execute("SELECT role, tag FROM rules WHERE id = ?", (rule_id,)).fetchone()[:] == ("main", None)
+
+
+def test_the_group_marker_on_the_rules_page_comes_from_the_layouts(env):
+    page = env["client"].get("/admin/rules").text
+    assert "Group folder names <span" in page and "<code>@</code> in\ngroup-folders, release-folders" in page
+    env["client"].post("/admin/layouts/apply", data={"old": "release-folders", "name": "release-folders",
+                                                     "pattern_0": "{game}/+{group}/{release}", "expected_0": "on"})
+    page = env["client"].get("/admin/rules").text
+    assert "<code>+</code> in\nrelease-folders; <code>@</code> in\ngroup-folders" in page

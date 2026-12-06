@@ -28,7 +28,7 @@ CATEGORIES = {c.key: c for c in (
     Category("games", "Games", "/games", "game", GAME_SECTIONS, lookup="igdb"),
     Category("movies", "Movies", "/movies", "movie", (("main", "Movie"), ("extra", "Extras")), lookup="tmdb",
              origin_label="Folder"),
-    Category("tv", "TV Shows", "/tv", "show", (("main", "Seasons"), ("extra", "Extras")), lookup="tmdb",
+    Category("tv", "TV Shows", "/tv-shows", "show", (("main", "Seasons"), ("extra", "Extras")), lookup="tmdb",
              origin_label="Folder"),
 )}
 

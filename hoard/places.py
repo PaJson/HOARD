@@ -20,7 +20,7 @@ class Place:
     (without the @) read as one release."""
     library: str
     path: str
-    layout: str = "at-folders"
+    layout: str = layouts.DEFAULT
     origin: str = ""
     bundle: list[str] = field(default_factory=list)
 
@@ -36,7 +36,7 @@ def from_form(fields: dict[str, str], known: dict[str, layouts.Layout]) -> tuple
     """
     bundle = [b.strip().lstrip("@") for b in fields.get("bundle", "").split(",") if b.strip().lstrip("@")]
     place = Place(" ".join(fields.get("library", "").split()), fields.get("path", "").strip(),
-                  fields.get("layout", "at-folders"), " ".join(fields.get("origin", "").split()), bundle)
+                  fields.get("layout", layouts.DEFAULT), " ".join(fields.get("origin", "").split()), bundle)
     errors = []
     if not place.library:
         errors.append("Give the library a name.")
@@ -47,7 +47,7 @@ def from_form(fields: dict[str, str], known: dict[str, layouts.Layout]) -> tuple
     if place.layout not in known:
         errors.append(f"Unknown layout {place.layout!r}.")
     elif place.bundle and known[place.layout].kind != "games":
-        errors.append("Only game libraries have @ folders to read whole.")
+        errors.append("Only game libraries have group folders to read whole.")
     return place, errors
 
 
@@ -92,7 +92,7 @@ def read(conn: sqlite3.Connection, source_id: int) -> Place | None:
     row = conn.execute("SELECT * FROM sources WHERE id = ? AND kind = 'folder'", (source_id,)).fetchone()
     if row is None:
         return None
-    return Place(row["label"], row["root_path"] or "", row["layout"] or "at-folders", row["origin"] or "",
+    return Place(row["label"], row["root_path"] or "", row["layout"] or layouts.DEFAULT, row["origin"] or "",
                  json.loads(row["bundle"]))
 
 

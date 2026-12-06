@@ -245,7 +245,7 @@ def movies(request: Request, f: ListQuery = Depends(), conn: sqlite3.Connection 
     return browse(request, CATEGORIES["movies"], f, conn)
 
 
-@router.get("/tv", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/tv-shows", response_class=HTMLResponse, include_in_schema=False)
 def shows(request: Request, f: ListQuery = Depends(), conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the TV shows list."""
     return browse(request, CATEGORIES["tv"], f, conn)
@@ -406,7 +406,7 @@ def movie(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get
     return item_page(request, CATEGORIES["movies"], item_id, conn)
 
 
-@router.get("/tv/{item_id}", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/tv-shows/{item_id}", response_class=HTMLResponse, include_in_schema=False)
 def show(request: Request, item_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render one TV show."""
     return item_page(request, CATEGORIES["tv"], item_id, conn)

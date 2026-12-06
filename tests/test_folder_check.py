@@ -113,7 +113,7 @@ def test_scene_games_may_hold_xtra_and_unsure_names_are_hints(tmp_path, folder_c
                 "Odd/@Zzz/z.bin", "Game/notes.nfo"):
         make(root, rel)
     (root / "Hollow").mkdir()
-    found = folder_check(Library("Scene", str(root), layout="children"))
+    found = folder_check(Library("Scene", str(root), layout="release-folders"))
 
     assert set(found) == {"advice", "unknown-folder", "name-hint", "empty", "loose-file"}
     assert set(found["advice"]) == {"Other/@Patches"} and set(found["unknown-folder"]) == {"Odd/@Zzz"}
@@ -136,17 +136,20 @@ def test_a_bundled_gog_folder_is_not_searched_and_spellings_are_compared(tmp_pat
 def test_where_a_misplaced_folder_belongs_comes_from_the_rules():
     rules = Rules(template_rules())
     assert kind_of("Key-Gens", rules) == ("extra", "crack") and kind_of("updates", rules) == ("update", None)
-    assert kind_of("Xtras", rules) == ("extra", None) and kind_of("P2P", rules) is None
+    assert kind_of("Xtras", rules) == ("extra", None) and kind_of("P2P", rules) is None  # no origin names
     assert kind_of("Zork", rules) is None
     # Spelled as the first alternative of the rule that gives the tag or role.
-    assert folder_for("extra", "patch", rules) == "Xtra/Patches" and folder_for("extra", "ost", rules) == "Xtra/OST"
+    assert folder_for("extra", "patch", rules) == "Extras/Patches" and folder_for("extra", "ost", rules) == "Extras/OST"
     assert folder_for("update", None, rules) == "Update" and folder_for("dlc", None, rules) == "DLC"
-    assert folder_for("extra", None, rules) == "Xtra" and folder_for("extra", "odd", rules) == "Xtra/Odd"
+    assert folder_for("extra", None, rules) == "Extras" and folder_for("extra", "odd", rules) == "Extras/Odd"
     # A rule of the admin's own counts too, before the template's.
     own = Rules((Rule(999, "xtra", "Walkthroughs|walkthrough", "extra", "doc"), *template_rules()))
     found = judge_entry("G/@P2P/walkthrough", "walkthrough", "P2P", "G", own)
-    assert found is not None and found.rule == "role-in-origin" and "@Xtra/Walkthroughs/ next to @P2P" in found.message
-    assert folder_for("extra", "doc", rules) == "Xtra/Dox"
+    assert found is not None and found.rule == "role-in-origin" and "@Extras/Walkthroughs/ next to @P2P" in found.message
+    assert folder_for("extra", "doc", rules) == "Extras/Dox"
+    # The marker is the layout's: a layout of +{group} folders gets advice with +.
+    found = judge_entry("G/+P2P/walkthrough", "walkthrough", "P2P", "G", own, marker="+")
+    assert found is not None and "+Extras/Walkthroughs/ next to +P2P" in found.message
 
 
 def test_squash():
