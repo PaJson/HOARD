@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Rules &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% from '_settings.html' import row %}
 {% macro examples(t) %}{% for id, title, label in t.examples %}<a href="/games/{{ id }}" title="{{ label }}">{{ title }}</a>{{ ', ' if not loop.last }}{% endfor %}{% if t.games|length > t.examples|length %} <span class="meta">&hellip;</span>{% endif %}{% endmacro %}
 {% macro change(action, label, id='', to='', key='') %}<form method="post" action="/admin/rules/preview" class="rule-btn"><input type="hidden" name="action" value="{{ action }}">{% if id %}<input type="hidden" name="id" value="{{ id }}">{% endif %}{% if to %}<input type="hidden" name="to" value="{{ to }}">{% endif %}{% if key %}<input type="hidden" name="key" value="{{ key }}">{% endif %}<button type="submit">{{ label }}</button></form>{% endmacro %}
 {% macro notes(rule) %}{{ ([('extras folder' if rule.entries else ''), ('confirm' if rule.confirm else ''), ('advice: ' ~ rule.advice if rule.advice else ''), ('' if rule.template_key else 'yours')]|select|join('; ')) }}{% endmacro %}
@@ -113,30 +114,34 @@ itself.</p>{% endif %}
 </details>
 
 <details class="fold"><summary><h2 id="add">{% if form.id %}Change rule #{{ form.id }}{% else %}Add a rule{% endif %}</h2></summary>
-<form method="post" action="/admin/rules/preview" class="rule-add">
+<form method="post" action="/admin/rules/preview" class="settings rule-form">
   <input type="hidden" name="action" value="{{ 'edit' if form.id else 'add' }}">
   {% if form.id %}<input type="hidden" name="id" value="{{ form.id }}">{% endif %}
-  <label>A <select name="scope">{% for key, name in scopes.items() %}<option value="{{ key }}"{{ ' selected' if key == form.scope }}>{{ name }}</option>{% endfor %}</select></label>
-  <label>compared by <select name="match">{% for key, name in matches.items() %}<option value="{{ key }}"{{ ' selected' if key == form.match }}>{{ name }}</option>{% endfor %}</select></label>
-  <label>with <input name="pattern" required maxlength="200" placeholder="unlocker|unlockers" value="{{ form.pattern }}"></label>
-  <label>becomes <select name="role">{% for key, name in roles.items() %}<option value="{{ key }}"{{ ' selected' if key == form.role }}>{{ name }}</option>{% endfor %}</select></label>
-  <label title="Only an extra has a tag; new tags are named under Tags below">tag <select name="tag" data-extra-only{{ ' disabled' if form.role != 'extra' }}>
+  {% set h_scope %}What the rule looks at. <em>Group folder name</em>: the name after the marker, so <code>Update|Updates</code> reads <code>@Update</code>. <em>Name in an extras folder</em>: an entry of a folder marked <em>extras folder</em>, so <code>Trainer|Trainers</code> reads <code>@Xtra/Trainer</code>. <em>Release name outside a group</em>: a release straight in the game folder, such as a Scene release.{% endset %}
+  {% call row(h_scope) %}<label>A <select name="scope">{% for key, name in scopes.items() %}<option value="{{ key }}"{{ ' selected' if key == form.scope }}>{{ name }}</option>{% endfor %}</select></label>{% endcall %}
+  {% set h_match %}<em>Whole name</em>: the pattern must fit the whole name, so <code>BLACK.AND.WHITE.CREATURE.ISLE-DEViANCE</code> fits that one release only. <em>A word</em> (release names only): the pattern is tried on each word of the name, so <code>nocd</code> fits <code>Tennis.Masters.Series.NoCD.Patch-BAT</code>. Words are split at dots, hyphens, underscores and spaces; the group after the last hyphen and the game's own title words are left out.{% endset %}
+  {% call row(h_match) %}<label>Compared by <select name="match">{% for key, name in matches.items() %}<option value="{{ key }}"{{ ' selected' if key == form.match }}>{{ name }}</option>{% endfor %}</select></label>{% endcall %}
+  {% set h_pattern %}The pattern. <code>|</code> means or: <code>patch|patches</code> fits either word. <code>*</code> stands for any text: <code>*Creature.Isle*</code> fits every name with <code>Creature.Isle</code> in it. <code>?</code> stands for one character: <code>cd?</code> fits <code>cd1</code> and <code>cd2</code>. Brackets give a choice of one character: <code>[Dd]ox</code> fits <code>Dox</code> and <code>dox</code> (case only matters for group folder names).{% endset %}
+  {% call row(h_pattern) %}<label>With <input name="pattern" required maxlength="200" placeholder="unlocker|unlockers" value="{{ form.pattern }}"></label>{% endcall %}
+  {% set h_role %}The section of the game page: Game, DLC, Update or Extra.{% endset %}
+  {% call row(h_role) %}<label>Becomes <select name="role">{% for key, name in roles.items() %}<option value="{{ key }}"{{ ' selected' if key == form.role }}>{{ name }}</option>{% endfor %}</select></label>{% endcall %}
+  {% set h_tag %}Only an extra has a tag, which says what kind of extra it is (Trainer, Manual…). Name a new tag under <a href="#tags">Tags</a> first.{% endset %}
+  {% call row(h_tag) %}<label>Tag <select name="tag" data-extra-only{{ ' disabled' if form.role != 'extra' }}>
     <option value="">no tag</option>
     {% for t in tags %}<option value="{{ t.tag }}"{{ ' selected' if t.tag == form.tag }}>{{ t.label or t.tag }} ({{ t.tag }})</option>{% endfor %}
     {% if form.tag and form.tag not in tags|map(attribute='tag')|list %}<option value="{{ form.tag }}" selected>{{ form.tag }} (new)</option>{% endif %}
-  </select></label>
-  <label><input type="checkbox" name="confirm" value="1"{{ ' checked' if form.confirm }}> ask me to confirm</label>
-  <label title="For a group folder: each entry in it is one release, read by the rules for names in an extras folder"><input type="checkbox" name="entries" value="1"{{ ' checked' if form.entries }}> extras folder (group folders only)</label>
-  <label>advice <input name="advice" maxlength="200" size="28" placeholder="what to do; {name} is the folder" value="{{ form.advice }}"></label>
-  {% if not form.id %}<label>put it <select name="place"><option value="first">first in its list</option><option value="last">last in its list</option></select></label>{% endif %}
-  <button type="submit">Preview</button>{% if form.id %} <a href="/admin/rules#rule-{{ form.id }}">Cancel</a>{% endif %}
+  </select></label>{% endcall %}
+  {% set h_confirm %}The rule still decides, but every release it decides is listed under <a href="#confirm">To confirm</a>, so you can check them. Use it for a word that is sometimes part of a game's own name: <code>fix</code> makes <code>Grand.Prix.Legends.Final.FIX-RAZOR</code> a patch, but a game could have Fix in its title too.{% endset %}
+  {% call row(h_confirm) %}<label><input type="checkbox" name="confirm" value="1"{{ ' checked' if form.confirm }}> Ask me to confirm</label>{% endcall %}
+  {% set h_entries %}Group folder names only. The folder is not one release: each entry in it is a release of its own, read by the rules for names in an extras folder. With <code>Xtra</code> marked, <code>@Xtra/Trainer</code> and <code>@Xtra/Dox</code> are two releases, tagged trainer and doc.{% endset %}
+  {% call row(h_entries) %}<label><input type="checkbox" name="entries" value="1"{{ ' checked' if form.entries }}> Extras folder (group folders only)</label>{% endcall %}
+  {% set h_advice %}Group folder names and names in an extras folder only. What the <a href="/admin/folders">Folder check</a> tells you about a folder this rule decided; the rule still works meanwhile. <code>{name}</code> is replaced by the folder's name: a rule for <code>Patch|Patches</code> with the advice <code>move it to @Xtra/{name}</code> still reads a top-level <code>@Patches</code> as a patch, and the Folder check says “move it to @Xtra/Patches”.{% endset %}
+  {% call row(h_advice) %}<label>Advice <input name="advice" maxlength="200" size="28" placeholder="what to do; {name} is the folder" value="{{ form.advice }}"></label>{% endcall %}
+  {% if not form.id %}
+  {% call row('The first rule in a list that fits decides, so a new rule goes first (an exception usually is one) unless you put it last.') %}<label>Put it <select name="place"><option value="first">first in its list</option><option value="last">last in its list</option></select></label>{% endcall %}
+  {% endif %}
+  {% call row('Shows what the rule would change before anything is saved.') %}<button type="submit">Preview</button>{% if form.id %} <a href="/admin/rules#rule-{{ form.id }}">Cancel</a>{% endif %}{% endcall %}
 </form>
-<p class="meta">A pattern is compared with the whole name, or with each word of a release name. <code>|</code> separates
-alternatives, <code>*</code> is any text, <code>?</code> one character, <code>[abc]</code> one of these:
-<code>*Unlocker*</code> matches any name with Unlocker in it, <code>patch|patches</code> either word. A new rule goes
-first in its list (it decides before the others) unless you put it last. Only an extra has a <em>tag</em>; a new
-tag is named under <a href="#tags">Tags</a> first. <em>Ask me to confirm</em> lists what it decides below;
-<em>advice</em> is what the Folder check says about a folder it decided (<code>{name}</code> is the folder's name).</p>
 </details>
 
 <details class="fold"><summary><h2 id="confirm">To confirm <span class="sum">{{ confirm|length }}</span></h2></summary>
@@ -206,10 +211,10 @@ name shows capitalized. A rule gives a tag; naming one here changes no release.<
   {% endfor %}
   </tbody>
 </table>
-<form method="post" action="/admin/rules/tag" class="rule-add">
-  <label>New tag <input name="tag" maxlength="24" size="14" placeholder="savegame" required></label>
-  <label>called <input name="label" maxlength="200" size="20" placeholder="Saved game" required></label>
-  <button type="submit">Add</button>
+<form method="post" action="/admin/rules/tag" class="settings">
+  {% call row('A short word a rule gives to an extra (letters, no spaces).') %}<label>New tag <input name="tag" maxlength="24" size="14" placeholder="savegame" required></label>{% endcall %}
+  {% call row('What the tag is called on pages and in notifications.') %}<label>Called <input name="label" maxlength="200" size="20" placeholder="Saved game" required></label>{% endcall %}
+  {% call row('Naming a tag changes no release.') %}<button type="submit">Add</button>{% endcall %}
 </form>
 </details>
 

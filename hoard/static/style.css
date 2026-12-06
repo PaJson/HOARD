@@ -110,7 +110,19 @@ td.holds { white-space: nowrap; }
 .rule-add { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 12px 0 4px; }
 .rule-add input, .rule-add select { font: inherit; padding: 3px 6px; }
 /* Ends a row of a wrapping form, so it breaks where it makes sense instead of where the width runs out. */
+.settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; align-items: start; margin: 12px 0 4px; }
+.settings .ctl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.settings .ctl input, .settings .ctl select { font: inherit; padding: 3px 6px; }
+.settings .hint { margin: 0; padding-top: 4px; }
+.settings [hidden] { display: none; }
+@media (max-width: 700px) { .settings { grid-template-columns: 1fr; gap: 4px; } .settings .hint { margin-bottom: 10px; } }
 .form-break { flex-basis: 100%; height: 0; }
+/* The rule form's help: one row per setting, its name on the left. */
+.rule-help { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 12px 0 0;
+  color: var(--muted); max-width: 120ch; }
+.rule-help dt { font-weight: 600; color: var(--text); }
+.rule-help dd { margin: 0; }
+@media (max-width: 700px) { .rule-help { grid-template-columns: 1fr; gap: 2px; } .rule-help dd { margin-bottom: 8px; } }
 .preview-box { margin: 8px 0 12px; }
 .preview-box p { margin: 4px 0; }
 .preview-list { overflow-wrap: anywhere; }

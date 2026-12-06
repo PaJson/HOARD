@@ -1,0 +1,8 @@
+{# Settings rows: the control on the left, its explanation on the right (two equal columns).
+   Use: {% from '_settings.html' import row %}, a <form class="settings">, and per setting
+   {% call row('Hint text, may hold <code>html</code> written in the template') %}<label>...</label>{% endcall %}.
+   Hints are trusted template text (marked safe), never user input. Below 700 px the hint sits under its control.
+   kind: the row only shows while the form's layout is of that kind (app.js follows the drop-down); shown says
+   whether it starts out shown. #}
+{% macro row(hint, kind=None, shown=True) %}{% set attrs %}{% if kind %} data-kind="{{ kind }}"{{ '' if shown else ' hidden' }}{% endif %}{% endset %}<div class="ctl"{{ attrs }}>{{ caller() }}</div>
+<p class="meta hint"{{ attrs }}>{{ hint|safe }}</p>{% endmacro %}

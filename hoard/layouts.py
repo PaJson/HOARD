@@ -23,6 +23,12 @@ LOOSE_SUFFIXES = (".url", ".htm", ".html")
 IGNORED_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
 NAME_MAX = 100
 MAX_PATTERNS = 8
+# What a pattern (or the layout's "anything else") does with what it takes: `expected` is how the library should look,
+# `misplaced` is read all the same (nothing disappears) but the Folder check reports it, `ignore` is skipped silently.
+MODES = {"expected": "Expected", "misplaced": "Misplaced", "ignore": "Ignore"}
+# What happens to a folder in a game folder that no pattern takes (the layout's `rest`): misplaced or ignore only.
+REST_MODES = {key: MODES[key] for key in ("misplaced", "ignore")}
+ADVICE_MAX = 200
 # The file types a new movies or shows layout counts as videos (labels, editions, episodes); edited per layout.
 VIDEO_SUFFIXES = (".mkv", ".mp4", ".avi", ".m4v", ".webm", ".ts", ".m2ts", ".wmv", ".mov", ".mpg", ".mpeg",
                   ".iso", ".vob")
@@ -35,17 +41,18 @@ class TreeError(ValueError):
 
 @dataclass(frozen=True)
 class Layout:
-    """A named way to lay out a library's folders: its kind, its patterns and whether each is expected there.
+    """A named way to lay out a library's folders: its kind and its patterns, each (text, mode, advice).
 
-    A pattern that is not expected is still read (nothing disappears), but the Folder check calls what it takes
-    misplaced. Movies and shows show their pattern as text only; their code is built in, but `videos` (the file
-    types that count as video, lower case with the dot) is theirs to edit. Game layouts leave it empty.
+    Misplaced is read (nothing disappears) but reported by the Folder check, ignore is skipped; `rest` is the same
+    for a folder no pattern takes. Movies and shows have built-in code and edit only `videos` (video file types,
+    lower case with the dot); game layouts leave it empty.
     """
     name: str
     kind: str
-    patterns: tuple[tuple[str, bool], ...]
+    patterns: tuple[tuple[str, str, str], ...]
     about: str = ""
     videos: tuple[str, ...] = ()
+    rest: str = "misplaced"
 
     @property
     def category(self) -> str:
@@ -57,7 +64,7 @@ class Layout:
         """Return how many folder levels the agent must list (None: all)."""
         if self.kind != "games":
             return FIXED_DEPTH[self.kind]
-        return max(len(text.split("/")) for text, _expected in self.patterns)
+        return max(len(text.split("/")) for text, _mode, _advice in self.patterns)
 
     @property
     def marker(self) -> str:
@@ -66,20 +73,20 @@ class Layout:
 
     def game_patterns(self) -> list["Pattern"]:
         """Return the parsed patterns, group patterns first (a marked folder is a group before it is a release)."""
-        found = [parse_pattern(text, expected) for text, expected in self.patterns]
+        found = [parse_pattern(text, mode, advice) for text, mode, advice in self.patterns]
         return sorted(found, key=lambda p: p.marker is None)
 
 
 TEMPLATE = (
-    Layout("group-folders", "games", (("{game}/@{group}/{release}", True), ("{game}/{folder}", False)),
+    Layout("group-folders", "games", (("{game}/@{group}/{release}", "expected", ""), ("{game}/{folder}", "misplaced", "")),
            "each game folder holds group folders marked with @: the game itself (named after where it came from), "
            "@Update, @DLC, @Extras/<Name>"),
-    Layout("release-folders", "games", (("{game}/{folder}", True), ("{game}/@{group}/{release}", True)),
+    Layout("release-folders", "games", (("{game}/{folder}", "expected", ""), ("{game}/@{group}/{release}", "expected", "")),
            "each game folder holds release folders (Scene style), the words in a name say what each is; group "
            "folders may sit next to them"),
-    Layout("movies", "movies", (("{title} ({year}) {tmdb-N}", True),), "the whole movie folder is one release",
+    Layout("movies", "movies", (("{title} ({year}) {tmdb-N}", "expected", ""),), "the whole movie folder is one release",
            VIDEO_SUFFIXES),
-    Layout("shows", "shows", (("{show}/Season NN", True),), "every season is a release, other folders are extras",
+    Layout("shows", "shows", (("{show}/Season NN", "expected", ""),), "every season is a release, other folders are extras",
            VIDEO_SUFFIXES),
 )
 
@@ -98,8 +105,8 @@ def deep_enough(layout: Layout, depth: int | None) -> bool:
 
 def _of_row(row: sqlite3.Row) -> Layout:
     """Build a Layout from its table row."""
-    return Layout(row["name"], row["kind"], tuple((str(t), bool(e)) for t, e in json.loads(row["patterns"])),
-                  row["about"], tuple(row["videos"].split()))
+    return Layout(row["name"], row["kind"], tuple((str(t), str(m), str(a)) for t, m, a in json.loads(row["patterns"])),
+                  row["about"], tuple(row["videos"].split()), row["rest"])
 
 
 def seed(conn: sqlite3.Connection) -> bool:
@@ -114,9 +121,9 @@ def seed(conn: sqlite3.Connection) -> bool:
 
 def _insert(conn: sqlite3.Connection, layout: Layout) -> None:
     """Store a new layout (inside the caller's transaction)."""
-    conn.execute("INSERT INTO layouts (name, kind, patterns, about, videos) VALUES (?,?,?,?,?)",
+    conn.execute("INSERT INTO layouts (name, kind, patterns, about, videos, rest) VALUES (?,?,?,?,?,?)",
                  (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about,
-                  " ".join(layout.videos)))
+                  " ".join(layout.videos), layout.rest))
 
 
 def load(conn: sqlite3.Connection) -> dict[str, Layout]:
@@ -144,9 +151,10 @@ def save(conn: sqlite3.Connection, old: str | None, layout: Layout) -> None:
         if old is None:
             _insert(conn, layout)
             return
-        conn.execute("UPDATE layouts SET name = ?, kind = ?, patterns = ?, about = ?, videos = ? WHERE name = ?",
+        conn.execute("UPDATE layouts SET name = ?, kind = ?, patterns = ?, about = ?, videos = ?, rest = ?"
+                     " WHERE name = ?",
                      (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about,
-                      " ".join(layout.videos), old))
+                      " ".join(layout.videos), layout.rest, old))
         if layout.name != old:
             conn.execute("UPDATE sources SET layout = ? WHERE kind = 'folder' AND layout = ?", (layout.name, old))
 
@@ -162,8 +170,8 @@ def delete(conn: sqlite3.Connection, name: str) -> None:
 def from_form(fields: dict[str, str], known: dict[str, Layout], old: Layout | None) -> tuple[Layout, list[str]]:
     """Read a game layout from the Layouts page's form; return it with what is wrong with it.
 
-    The form has rows `pattern_N` and `expected_N` (on or missing); empty rows are left out. Editing a movies or
-    shows layout changes its name, note and video file types (`videos`, see video_types).
+    The form has rows `pattern_N`, `mode_N` and `advice_N` (empty rows are left out) and the field `rest`. Editing a
+    movies or shows layout changes its name, note and video file types (`videos`, see video_types).
     """
     name = " ".join(fields.get("name", "").split())
     about = " ".join(fields.get("about", "").split())
@@ -177,22 +185,31 @@ def from_form(fields: dict[str, str], known: dict[str, Layout], old: Layout | No
     if old is not None and old.kind != "games":
         # A form without the field (an older page) keeps the layout's types.
         videos, wrong = video_types(fields["videos"]) if "videos" in fields else (old.videos, [])
-        return Layout(name, old.kind, old.patterns, about, videos), errors + wrong
+        return Layout(name, old.kind, old.patterns, about, videos, old.rest), errors + wrong
     patterns = []
     for n in range(MAX_PATTERNS):
         text = "/".join(part.strip() for part in fields.get(f"pattern_{n}", "").split("/")).strip("/")
         if not text:
             continue
+        mode = fields.get(f"mode_{n}", "expected")
+        advice = " ".join(fields.get(f"advice_{n}", "").split())
+        if mode not in MODES:
+            errors.append(f"A pattern is Expected, Misplaced or Ignore, not {mode!r}.")
+        if len(advice) > ADVICE_MAX:
+            errors.append(f"Advice may be at most {ADVICE_MAX} characters.")
         try:
             parse_pattern(text)
         except ValueError as e:
             errors.append(str(e))
-        patterns.append((text, fields.get(f"expected_{n}") == "on"))
+        patterns.append((text, mode, advice))
     if not patterns:
         errors.append("Give the layout at least one pattern.")
-    if len({t for t, _e in patterns}) != len(patterns):
+    if len({p[0] for p in patterns}) != len(patterns):
         errors.append("A pattern is written twice.")
-    return Layout(name, "games", tuple(patterns), about), errors
+    rest = fields.get("rest", "misplaced")
+    if rest not in REST_MODES:
+        errors.append("Anything else is either Misplaced or Ignore.")
+    return Layout(name, "games", tuple(patterns), about, (), rest), errors
 
 
 def video_types(text: str) -> tuple[tuple[str, ...], list[str]]:
@@ -308,19 +325,25 @@ TAKES = {"{release}": "release", "{file}": "file", "{folder}": "folder"}
 
 @dataclass(frozen=True)
 class Pattern:
-    """One parsed game pattern: the group marker (None without a group level), what its last level takes, and
-    whether the Folder check expects what it takes."""
+    """One parsed game pattern: the group marker (None without a group level), what its last level takes, and what
+    to do with it (a mode of MODES, with the advice the Folder check gives for a misplaced one)."""
     marker: str | None
     takes: str
     text: str = ""
-    expected: bool = True
+    mode: str = "expected"
+    advice: str = ""
+
+    @property
+    def expected(self) -> bool:
+        """Say whether the Folder check expects what the pattern takes."""
+        return self.mode == "expected"
 
     def fits(self, node: dict[str, Any]) -> bool:
         """Say whether a node is what the last level takes (a release is either a folder or a file)."""
         return self.takes == "release" or (self.takes == "folder") == is_folder(node)
 
 
-def parse_pattern(text: str, expected: bool = True) -> Pattern:
+def parse_pattern(text: str, mode: str = "expected", advice: str = "") -> Pattern:
     """Read `{game}/@{group}/{release}`, `{game}/{folder}` and the like; raise ValueError for anything else."""
     parts = text.strip().split("/")
     if parts[0] != "{game}" or len(parts) not in (2, 3) or parts[-1] not in TAKES:
@@ -331,7 +354,7 @@ def parse_pattern(text: str, expected: bool = True) -> Pattern:
         if not parts[1].endswith("{group}") or len(parts[1]) == len("{group}") or "{" in parts[1][:-7]:
             raise ValueError(f"The middle level must be a marker and {{group}}, like @{{group}}: {text!r}")
         marker = parts[1][:-len("{group}")]
-    return Pattern(marker, TAKES[parts[-1]], text.strip(), expected)
+    return Pattern(marker, TAKES[parts[-1]], text.strip(), mode, advice)
 
 
 def pattern_of(group: str | None, is_dir: bool, patterns: list[Pattern]) -> Pattern | None:
@@ -343,13 +366,13 @@ def pattern_of(group: str | None, is_dir: bool, patterns: list[Pattern]) -> Patt
                 None)
 
 
-def _game(place: Any, game: dict[str, Any], path: str, patterns: list[Pattern],
-          notes: list[dict[str, str]]) -> list[dict[str, Any]]:
+def _game(place: Any, game: dict[str, Any], path: str, patterns: list[Pattern], notes: list[dict[str, str]],
+          rest: str = "misplaced") -> list[dict[str, Any]]:
     """Read one game folder into releases with the layout's patterns: the first that takes an entry decides.
 
     A release straight in the game folder takes the place's origin (Scene in a Scene library) and the rules read
-    the words in its name. Empty folders (or with no files: no release) and stray files go to `notes`, for the
-    Folder check page; a file no pattern takes is a stray file.
+    the words in its name. Empty folders and stray files go to `notes`. A folder no pattern takes is read as a
+    release when `rest` is misplaced (the Folder check reports it) and skipped on ignore; a file, as a stray.
     """
     name = game["name"]
     releases = []
@@ -365,12 +388,14 @@ def _game(place: Any, game: dict[str, Any], path: str, patterns: list[Pattern],
                                                  and entry["name"].startswith(p.marker))
                         or (p.marker is None and p.fits(entry)
                             and not any(q.marker and entry["name"].startswith(q.marker) for q in patterns))), None)
-        if pattern is None:
-            # No pattern takes it: a file is a stray (unless a link file or desktop.ini), a folder is skipped.
-            if _stray(entry):
+        if pattern is None and (rest == "ignore" or not is_folder(entry)):
+            # Nothing takes it: a file is a stray (unless a link file or desktop.ini), skipped without a word on ignore.
+            if rest != "ignore" and _stray(entry):
                 notes.append({"path": f"{name}/{entry['name']}", "kind": "loose-file"})
             continue
-        if pattern.marker is not None:
+        if pattern is not None and pattern.mode == "ignore":
+            continue
+        if pattern is not None and pattern.marker is not None:
             releases += _group(place, entry, where, pattern, notes, name)
             continue
         release = _release(entry["name"], entry, where, place.origin or place.library)
@@ -416,7 +441,7 @@ def _games(place: Any, layout: Layout, tree: dict[str, Any], notes: list[dict[st
             if _stray(game):
                 notes.append({"path": game["name"], "kind": "loose-file"})
             continue
-        releases = _game(place, game, os.path.join(place.path, game["name"]), patterns, notes)
+        releases = _game(place, game, os.path.join(place.path, game["name"]), patterns, notes, layout.rest)
         if releases:
             items.append({"key": f"folder:{game['name']}", "category": layout.category, "title": game["name"],
                           "releases": releases})

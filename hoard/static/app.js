@@ -54,10 +54,30 @@ document.addEventListener("DOMContentLoaded", openTarget);
 
 // Rule form: the tag is only for an extra, so it is switched off (and not sent) while another role is chosen.
 document.addEventListener("change", (event) => {
-  const role = event.target.closest("form.rule-add select[name=role]");
+  const role = event.target.closest("form.rule-form select[name=role]");
   const tag = role && role.form.querySelector("[data-extra-only]");
   if (tag) {
     tag.disabled = role.value !== "extra";
+  }
+});
+
+// Place form: the hints follow the Layout drop-down. Only the chosen layout's note shows, and a row or text marked
+// with data-kind (a space-separated list) only while the chosen layout is of that kind; a hidden field is switched
+// off, so it is not sent (the server refuses Read whole for a movie or show layout).
+document.addEventListener("change", (event) => {
+  const select = event.target.closest("select[data-follow]");
+  if (!select) {
+    return;
+  }
+  const kind = select.selectedOptions[0]?.dataset.kind;
+  for (const el of select.form.querySelectorAll("[data-layout]")) {
+    el.hidden = el.dataset.layout !== select.value;
+  }
+  for (const el of select.form.querySelectorAll("[data-kind]:not(option)")) {
+    el.hidden = !el.dataset.kind.split(" ").includes(kind);
+    for (const field of el.querySelectorAll("input, select")) {
+      field.disabled = el.hidden;
+    }
   }
 });
 
