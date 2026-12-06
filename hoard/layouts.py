@@ -213,7 +213,7 @@ def totals(node: dict[str, Any]) -> tuple[int, int, str | None]:
 
 
 # ext4 keeps a time as 32 bits of seconds plus two epoch bits; a file written with wrong epoch bits shows a birth
-# time whole steps of 2**32 seconds (136 years) late: 2160, 2297, 2434 (seen on optiplex's /srv/Media, 2026-12-07).
+# time whole steps of 2**32 seconds (136 years) late: 2160, 2297, 2434 (seen on the test server's media disk, 2026-12-07).
 EPOCH_STEP = timedelta(seconds=2**32)
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 

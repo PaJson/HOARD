@@ -125,7 +125,7 @@ def test_a_birth_time_with_wrong_ext4_epoch_bits_is_moved_back():
     from hoard.layouts import repair_time
 
     now = datetime(2026, 12, 7, tzinfo=UTC)
-    # Seen on optiplex: 2160 and 2432 are 2023-12-23 plus one and three steps of 2**32 seconds.
+    # Seen on the test server: 2160 and 2432 are 2023-12-23 plus one and three steps of 2**32 seconds.
     assert repair_time("2160-01-30T00:19:17Z", now) == "2023-12-23T17:51:01Z"
     assert repair_time("2432-04-13T13:15:46Z", now) == "2023-12-23T17:50:58Z"
     # A time that is not in the future, or not a time, is left alone.

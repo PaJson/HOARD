@@ -103,6 +103,8 @@ html { scroll-padding-top: 72px; }
 .rule-acts { white-space: nowrap; text-align: right; }
 /* The Layouts page's Holds column: a category name (TV Shows) stays on one line. */
 td.holds { white-space: nowrap; }
+/* A pattern or a path that must not break in the middle (the Layouts page: the notes wrap instead). */
+.nowrap { white-space: nowrap; }
 .rule-add { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 12px 0 4px; }
 .rule-add input, .rule-add select { font: inherit; padding: 3px 6px; }
 /* Ends a row of a wrapping form, so it breaks where it makes sense instead of where the width runs out. */

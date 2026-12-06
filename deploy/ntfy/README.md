@@ -22,7 +22,7 @@ On the server, in HOARD's folder:
 2. In `.env`, the address the phone will use (through nginx, step 6), and the profile so that `docker compose up -d` (and `update.sh`) start ntfy too:
 
    ```
-   HOARD_NTFY_BASE_URL=https://optiplex.example.ts.net:8184
+   HOARD_NTFY_BASE_URL=https://myserver.example.ts.net:8184
    COMPOSE_PROFILES=ntfy
    ```
 
