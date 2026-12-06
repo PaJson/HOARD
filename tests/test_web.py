@@ -107,7 +107,9 @@ def test_static_files_are_linked_with_a_content_hash(web):
     client = web[0]
     html = client.get("/games").text
     links = re.findall(r'(?:href|src)="(/static/[^"]+\?v=[0-9a-f]{10})"', html)
-    assert {link.split("?")[0] for link in links} == {"/static/style.css", "/static/htmx.min.js", "/static/app.js"}
+    assert {link.split("?")[0] for link in links} == {"/static/style.css", "/static/htmx.min.js", "/static/app.js",
+                                                     "/static/favicon.ico", "/static/apple-touch-icon.png",
+                                                     "/static/logo.png"}
     assert all(client.get(link).status_code == 200 for link in links)
 
 

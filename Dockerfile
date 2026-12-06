@@ -19,5 +19,5 @@ VOLUME /data
 
 EXPOSE 7777
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-    CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:7777/api/v1/info', timeout=4)"
+    CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:7777/health', timeout=4)"
 CMD ["python", "-m", "uvicorn", "hoard.main:app", "--factory", "--host", "0.0.0.0", "--port", "7777"]
