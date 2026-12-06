@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import layouts, places, trees
 from .admin_auth import ADMIN
+from .categories import CATEGORIES
 from .deps import get_conn
 from .web import templates
 
@@ -66,7 +67,8 @@ def render(request: Request, conn: sqlite3.Connection, fields: dict[str, str] | 
     return templates.TemplateResponse(request, "layouts.html", {
         "layouts": known, "users": _users(conn), "form": fields, "old": old, "errors": errors or [],
         "previews": previews, "done": DONE.get(done, ""), "rows": range(_rows(fields)),
-        "takes": layouts.TAKES, "delete": delete if delete in known else ""})
+        "takes": layouts.TAKES, "delete": delete if delete in known else "",
+        "category_names": {key: c.name for key, c in CATEGORIES.items()}})
 
 
 @router.get("/admin/layouts", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)

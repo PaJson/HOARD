@@ -6,7 +6,8 @@
 {% macro pattern(r) %}<code>{{ r.pattern|replace('|', ' | ') }}</code>{% endmacro %}
 {% block content %}
 <h1>Rules</h1>
-<p class="meta">How HOARD decides what a game's releases are: the game itself, DLC, an update or an extra (with a tag).
+<p class="meta">Games only: movies and TV shows are read by their folder names, with no rules. How HOARD decides
+what a game's releases are: the game itself, DLC, an update or an extra (with a tag).
 The rules are one list: the first switched-on rule that matches decides. Each rule looks at one name of a release, so
 the rules for group folders, for names in an extras folder and for release names never compete and are shown apart. Every change shows
 the releases it would move before you apply it, and applies to every release at once, without a rescan. The counts are

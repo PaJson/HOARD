@@ -2,8 +2,9 @@
 {% block title %}Layouts &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
 <h1>Layouts</h1>
-<p class="meta">A layout says how a library's folders are laid out, so HOARD knows which folder is a game and which
-are its releases. Each place on the <a href="/admin">Admin page</a> picks one. A game layout is a list of patterns;
+<p class="meta">A layout says how a library's folders are laid out, so HOARD knows which folder is a game, a movie
+or a show and which are its releases. Each place on the <a href="/admin">Admin page</a> picks one. Only game layouts
+can be written: movies and TV shows are read by built-in code. A game layout is a list of patterns;
 the first pattern that takes a folder or file in a game folder decides. A pattern that is not expected is still read
 (nothing disappears), but the <a href="/admin/folders">Folder check</a> calls what it takes misplaced. A change is
 applied at once to the last scan of every place that uses the layout, without a rescan and without news; Preview
@@ -23,7 +24,7 @@ shows what it would do first.</p>
   {% set used = users.get(name, []) %}
   <tr>
     <td><strong>{{ name }}</strong>{% if lay.about %}<br><span class="meta">{{ lay.about }}</span>{% endif %}</td>
-    <td>{{ lay.category }}</td>
+    <td>{{ category_names.get(lay.category, lay.category) }}</td>
     <td>{% for text, expected in lay.patterns %}<code>{{ text }}</code>{% if lay.kind != 'games' %} <span class="meta">built in</span>{% elif not expected %} <span class="meta">read, not expected</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
     <td>{% for u in used %}{{ u.library }} <span class="meta">{{ u.path }}</span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="meta">no place</span>{% endfor %}</td>
     <td class="rule-acts"><a class="rule-link" href="/admin/layouts?edit={{ name|urlencode }}#form">Edit</a>{% if lay.kind == 'games' %}<a class="rule-link" href="/admin/layouts?copy={{ name|urlencode }}#form">Copy</a>{% endif %}{% if not used %}<a class="rule-link" href="/admin/layouts?delete={{ name|urlencode }}">Delete</a>{% endif %}</td>
