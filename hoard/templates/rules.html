@@ -8,7 +8,7 @@
 <h1>Rules</h1>
 <p class="meta">How HOARD decides what a game's releases are: the game itself, DLC, an update or an extra (with a tag).
 The rules are one list: the first switched-on rule that matches decides. Each rule looks at one name of a release, so
-the rules for @ folders, for names in an extras folder and for release names never compete and are shown apart. Every change shows
+the rules for group folders, for names in an extras folder and for release names never compete and are shown apart. Every change shows
 the releases it would move before you apply it, and applies to every release at once, without a rescan. The counts are
 the current games' releases. <a href="/admin/folders">Folder check</a> lists the folders that do not follow the
 rules.</p>
@@ -41,14 +41,15 @@ take one (after a preview); an ignored one is offered again only when a later te
 <details class="fold" open><summary><h2 id="rules">The rules</h2></summary>
 {% for sec in sections %}
 <details class="fold" open><summary><h3 id="scope-{{ sec.scope }}">{{ sec.title }} <span class="sum">{{ sec.rules|length }}</span></h3></summary>
-{% if sec.scope == 'at' %}<p class="meta">A folder in a game folder whose name starts with @ (without the @). Case matters.
-An @ name that becomes the game itself is also the release's origin. A name no rule knows is read as the game itself, so
+{% if sec.scope == 'at' %}<p class="meta">A group folder in a game folder: one whose name starts with the marker its
+<a href="/admin/layouts">layout</a> sets (<code>@</code> in <code>{game}/@{group}/{release}</code>); the rule reads the
+name without the marker. Case matters. A group name that becomes the game itself is also the release's origin. A name no rule knows is read as the game itself, so
 nothing disappears. A rule marked <em>extras folder</em> reads each entry of the folder by its own name (below).</p>
 {% elif sec.scope == 'xtra' %}<p class="meta">An entry of an extras folder (an @ folder whose rule is marked
 <em>extras folder</em>, such as <code>@Xtra/&lt;Name&gt;</code>); a rule here gives its tag. Any case; runs of spaces
 count as one. Each entry is one release (a Patches folder with three patches is one row). An entry no rule knows is
 what the folder's rule gives: an extra without a tag.</p>
-{% else %}<p class="meta">A folder without @ (a Scene release). A rule of match <em>a word</em> looks at each word of the
+{% else %}<p class="meta">A release straight in the game folder, not in a group folder (a Scene release). A rule of match <em>a word</em> looks at each word of the
 name (split at dots, hyphens, underscores and spaces; the group after the last hyphen, the game's own title words and
 "Incl.DLC" left out); <em>whole name</em> compares the whole name. Any case. A release no rule knows is the game
 itself.</p>{% endif %}
@@ -73,7 +74,7 @@ itself.</p>{% endif %}
 {% endif %}
 {% if sec.scope == 'at' %}
 {% if unknown_at %}
-<details class="fold" open><summary><h4>@ names no rule knows <span class="sum">{{ unknown_at|length }}</span></h4></summary>
+<details class="fold" open><summary><h4>Group names no rule knows <span class="sum">{{ unknown_at|length }}</span></h4></summary>
 <table class="adm rules">
   <thead><tr><th>Name</th><th>What to do</th><th class="num">Releases</th><th>For example</th><th></th></tr></thead>
   <tbody>
@@ -168,7 +169,7 @@ to decide one differently.</p>
 
 <details class="fold" open><summary><h2 id="words">Words no rule knows <span class="sum">{{ words|length }}</span></h2></summary>
 {% if words %}
-<p class="meta">Words in release names (without @) of at least three games that no word rule knows, most games first:
+<p class="meta">Words in release names (not in a group folder) of at least three games that no word rule knows, most games first:
 a hint where a rule may be missing. Words with digits and short words are left out.</p>
 <table class="adm rules">
   <thead><tr><th>Word</th><th class="num">Games</th><th class="num">Releases</th><th>For example</th><th></th></tr></thead>

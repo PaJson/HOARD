@@ -70,7 +70,7 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   <button type="button" hx-get="/admin/pick" hx-include="#place-path" hx-target="#pick" hx-swap="outerHTML" hx-indicator="#pick-wait">Browse&hellip;</button>
   <span id="pick-wait" class="htmx-indicator meta">looking&hellip;</span>
   <span class="form-break"></span>
-  <label>layout <select name="layout">{% for key, (category, text) in layouts.items() %}<option value="{{ key }}" title="{{ text }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ category }})</option>{% endfor %}</select></label>
+  <label>layout <select name="layout">{% for key, lay in layouts.items() %}<option value="{{ key }}" title="{{ lay.about }}"{{ ' selected' if key == form.layout }}>{{ key }} ({{ lay.category }})</option>{% endfor %}</select></label>
   <label>origin <input name="origin" maxlength="100" size="8" placeholder="GOG" value="{{ form.origin }}"></label>
   <label title="@ folders whose files are one release (GOG's installer and its .bin parts)">read whole <input name="bundle" maxlength="200" size="8" placeholder="GOG" value="{{ form.bundle }}"></label>
   <button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <button type="submit" formaction="/admin/places/preview#place" title="What these settings would make of the place's last scan, before saving">Preview</button> <a href="/admin#libraries">Cancel</a>{% endif %}
@@ -80,8 +80,9 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
 <p class="meta"><em>Library</em>: the tab's name; a second place with the same name joins that tab. <em>Folder</em>:
 the path as the folder agent sees it; <em>Browse</em> picks it from the folders the server sees (the same ones in
 Docker), and a new folder is checked when it is saved. A share that does not answer within a few seconds (a sleeping
-PC) is saved unchecked. <em>Layout</em>:
-{% for key, (category, text) in layouts.items() %}<code>{{ key }}</code> {{ text }}{{ '; ' if not loop.last else '.' }}{% endfor %}
+PC) is saved unchecked. <em>Layout</em>: how the library's folders are laid out, from the <a href="/admin/layouts">Layouts</a>
+page:
+{% for key, lay in layouts.items() %}<code>{{ key }}</code> {{ lay.about }}{{ '; ' if not loop.last else '.' }}{% endfor %}
 <em>Origin</em>: where the releases came from (Scene), shown as a badge; empty: the library's name. In game libraries
 the game itself in an @ folder takes the folder's name instead (@GOG, @P2P). <em>Read whole</em>: @ folder names,
 comma-separated, whose content is one release. A new folder, layout, origin or read-whole list makes the next scan a
@@ -95,7 +96,9 @@ baseline, so it reports no news.</p>
 <p><a href="/admin/rules">Rules</a> <span class="meta">what decides each release's section and tag, with what each
 rule matched</span><br>
 <a href="/admin/folders">Folder check</a> <span class="meta">game folders that do not follow the rules, from the last
-scans</span></p>
+scans</span><br>
+<a href="/admin/layouts">Layouts</a> <span class="meta">how a library's folders are laid out: name them, write their
+patterns, see what a change does before saving it</span></p>
 
 <h2>Clients <span class="sum">{{ clients|length }}</span></h2>
 <p class="meta">Programs that follow the updates (the events API). Make one with

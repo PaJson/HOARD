@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import admin_auth, db, enrich, events, folder_pick, notify, places, tmdb, trees
+from . import admin_auth, db, enrich, events, folder_pick, layouts, notify, places, tmdb, trees
 from .admin import delete_source
 from .admin_auth import ADMIN
 from .categories import CATEGORIES
@@ -160,7 +160,7 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
         "libraries": libraries(conn),
         "names": sorted({r[0] for r in conn.execute("SELECT label FROM sources")}, key=str.casefold),
         "agents": places.folder_agents(conn),
-        "layouts": places.LAYOUTS,
+        "layouts": layouts.load(conn),
         "form": _place_form(conn, edit, fields),
         "errors": errors or [],
         "done": DONE.get(done.removesuffix("-slow"), "") + (SLOW_NOTE if done.endswith("-slow") else ""),
@@ -195,7 +195,7 @@ async def preview_place(request: Request, conn: sqlite3.Connection = Depends(get
     from .review import form
 
     fields = await form(request)
-    place, errors = places.from_form(fields)
+    place, errors = places.from_form(fields, layouts.load(conn))
     source_id = int(fields["id"]) if fields.get("id", "").isdigit() else None
     before = places.read(conn, source_id) if source_id is not None else None
     if before is None:
@@ -251,7 +251,7 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
         if places.read(conn, source_id) is not None:
             delete_source(conn, source_id)
         return RedirectResponse("/admin?done=deleted#libraries", status_code=303)
-    place, errors = places.from_form(fields)
+    place, errors = places.from_form(fields, layouts.load(conn))
     agents = places.folder_agents(conn)
     agent = next((a["id"] for a in agents if str(a["id"]) == fields.get("agent")), agents[0]["id"] if agents else None)
     if action == "edit" and source_id is not None:

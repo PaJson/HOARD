@@ -15,7 +15,7 @@ from .schemas import ReleaseIn
 
 # What a rule looks at: an @ folder's name, the name of an entry in an extras folder (an @ folder whose rule has
 # `entries`, @Xtra in the template), or a release name without @.
-SCOPES = {"at": "@ folder name", "xtra": "name in an extras folder", "release": "release name without @"}
+SCOPES = {"at": "group folder name", "xtra": "name in an extras folder", "release": "release name outside a group"}
 # How a pattern is compared: with the whole name, or with each word of a release name.
 MATCHES = {"name": "whole name", "word": "a word"}
 ROLES = ("main", "dlc", "update", "extra")

@@ -11,39 +11,29 @@ from typing import Any
 
 from . import db, layouts
 
-# Each layout: the category its library holds, and what a folder in it should look like (for the Admin page).
-LAYOUTS = {
-    "at-folders": ("games", ("<game>/@Folder/<entry>: the game in an @ folder named after its origin (@P2P, @GOG), "
-                             "@Update, @DLC, @Xtra/<Name>")),
-    "children": ("games", "<game>/<release>: Scene release folders; the words in a name say what it is"),
-    "movies": ("movies", "<Title (Year) {tmdb-123}>: the whole movie folder is one release"),
-    "shows": ("tv", "<Show {tvdb-456}>/Season 01: every season is a release"),
-}
-GAME_LAYOUTS = tuple(k for k, (category, _) in LAYOUTS.items() if category == "games")
 NAME_MAX = 100
 
 
 @dataclass
 class Place:
-    """What the admin says about one place; `bundle` holds @ folder names (without the @) read as one release."""
+    """What the admin says about one place; `layout` names a layout (table layouts), `bundle` holds @ folder names
+    (without the @) read as one release."""
     library: str
     path: str
     layout: str = "at-folders"
     origin: str = ""
     bundle: list[str] = field(default_factory=list)
 
-    @property
-    def category(self) -> str:
-        """Return the category its library holds, from the layout."""
-        return LAYOUTS[self.layout][0]
-
     def scan_settings(self) -> tuple[str, str, str, list[str]]:
         """Return what decides what a scan sees (all but the library's name, which only names the tab)."""
         return self.path, self.layout, self.origin, self.bundle
 
 
-def from_form(fields: dict[str, str]) -> tuple[Place, list[str]]:
-    """Read a place from the Admin page's form; return it with what is wrong with it (empty when it is fine)."""
+def from_form(fields: dict[str, str], known: dict[str, layouts.Layout]) -> tuple[Place, list[str]]:
+    """Read a place from the Admin page's form; return it with what is wrong with it (empty when it is fine).
+
+    `known` is every layout by name (layouts.load).
+    """
     bundle = [b.strip().lstrip("@") for b in fields.get("bundle", "").split(",") if b.strip().lstrip("@")]
     place = Place(" ".join(fields.get("library", "").split()), fields.get("path", "").strip(),
                   fields.get("layout", "at-folders"), " ".join(fields.get("origin", "").split()), bundle)
@@ -54,10 +44,9 @@ def from_form(fields: dict[str, str]) -> tuple[Place, list[str]]:
         errors.append(f"A name may be at most {NAME_MAX} characters.")
     if not place.path:
         errors.append("Give the folder's path as the agent sees it (/srv/Storage1/Games).")
-    if place.layout not in LAYOUTS:
+    if place.layout not in known:
         errors.append(f"Unknown layout {place.layout!r}.")
-        place.layout = "at-folders"
-    if place.bundle and place.layout not in GAME_LAYOUTS:
+    elif place.bundle and known[place.layout].kind != "games":
         errors.append("Only game libraries have @ folders to read whole.")
     return place, errors
 
@@ -77,6 +66,13 @@ def _ask_scan(conn: sqlite3.Connection, source_id: int) -> None:
     """Ask the agent to scan the place at its next heartbeat (as the Rescan button does)."""
     conn.execute("INSERT OR IGNORE INTO rescans (source_id, requested_at) VALUES (?, ?)",
                  (source_id, db.utcnow_iso()))
+
+
+def ask_baseline(conn: sqlite3.Connection, source_id: int) -> None:
+    """Ask the agent to scan a place again and make that scan a baseline (its layout changed under it: no news)."""
+    with conn:
+        conn.execute("UPDATE sources SET last_snapshot_at = NULL WHERE id = ?", (source_id,))
+        _ask_scan(conn, source_id)
 
 
 def add(conn: sqlite3.Connection, agent_id: int, place: Place) -> int:
@@ -129,11 +125,13 @@ def for_agent(conn: sqlite3.Connection, agent_id: int) -> list[dict[str, Any]]:
     The agent only uses the source, path and depth (how many folder levels to list); the rest is for others to read.
     """
     found = []
+    known = layouts.load(conn)
     for row in conn.execute("SELECT * FROM sources WHERE agent_id = ? AND kind = 'folder'"
                             " ORDER BY label COLLATE NOCASE, id", (agent_id,)):
-        layout = row["layout"] or "at-folders"
+        layout = known.get(row["layout"] or "")
+        # A place whose layout is gone (it cannot be deleted while in use) is listed 3 deep, as a game library.
         found.append({"source_id": row["id"], "library": row["label"], "path": row["root_path"] or "",
-                      "layout": layout, "depth": layouts.DEPTH.get(layout, 3),
-                      "category": LAYOUTS.get(layout, LAYOUTS["at-folders"])[0],
+                      "layout": row["layout"], "depth": layout.depth if layout else 3,
+                      "category": layout.category if layout else "games",
                       "origin": row["origin"], "bundle": json.loads(row["bundle"])})
     return found

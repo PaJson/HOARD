@@ -38,9 +38,9 @@ def parse(raw: bytes, gzipped: bool) -> dict[str, Any]:
     return doc
 
 
-def snapshot_of(place: places.Place, doc: dict[str, Any]) -> SnapshotIn:
+def snapshot_of(conn: sqlite3.Connection, place: places.Place, doc: dict[str, Any]) -> SnapshotIn:
     """Make the snapshot a tree stands for under the place's settings; raise ValueError (TreeError) if it cannot."""
-    items, notes = layouts.read_tree(place, doc["tree"], doc.get("depth"))
+    items, notes = layouts.read_tree(place, layouts.get(conn, place.layout), doc["tree"], doc.get("depth"))
     return SnapshotIn.model_validate({"generated_at": doc["generated_at"], "items": items, "notes": notes})
 
 
@@ -66,7 +66,7 @@ def apply_tree(conn: sqlite3.Connection, source_id: int, doc: dict[str, Any], ru
     place = places.read(conn, source_id)
     if place is None:
         raise ValueError(f"source {source_id} is not a folder place")
-    result = apply_snapshot(conn, source_id, snapshot_of(place, doc), rules=rules)
+    result = apply_snapshot(conn, source_id, snapshot_of(conn, place, doc), rules=rules)
     store(conn, source_id, doc)
     return result
 
@@ -78,10 +78,11 @@ def reread(conn: sqlite3.Connection, source_id: int, rules: Rules) -> bool:
     the agent must scan again.
     """
     place, doc = places.read(conn, source_id), load(conn, source_id)
-    if place is None or doc is None or not layouts.deep_enough(place.layout, doc["depth"]):
+    layout = layouts.get(conn, place.layout) if place else None
+    if place is None or doc is None or layout is None or not layouts.deep_enough(layout, doc["depth"]):
         return False
     try:
-        snap = snapshot_of(place, doc)
+        snap = snapshot_of(conn, place, doc)
     except ValueError:
         # An empty library under the new layout, or a tree it cannot read: leave it to the next scan.
         return False
@@ -95,21 +96,25 @@ def reread(conn: sqlite3.Connection, source_id: int, rules: Rules) -> bool:
 PREVIEW_ROWS = 100
 
 
-def preview(conn: sqlite3.Connection, source_id: int, place: places.Place, rules: Rules) -> dict[str, Any]:
-    """Say what the place's kept tree would become under new settings, against what it holds now; nothing changes.
+def preview(conn: sqlite3.Connection, source_id: int, place: places.Place, rules: Rules,
+            given: layouts.Layout | None = None) -> dict[str, Any]:
+    """Say what the place's kept tree would become under new settings (or an unsaved layout, `given`); no change.
 
-    Returns `ok` False with a `why` when there is no kept tree or it is not listed deep enough for the layout. Else
-    counts before and after, the games that would appear or go, and releases (by @ folder and name) whose section,
-    tag or origin would change; a release is matched by what the agent saw, as the update events do.
+    `ok` False with a `why` when there is no kept tree or it is not listed deep enough for the layout. Else counts
+    before and after, the games that would appear or go, and releases (by @ folder and name) whose section, tag or
+    origin would change; a release is matched by what the agent saw, as the update events do.
     """
     doc = load(conn, source_id)
     if doc is None:
         return {"ok": False, "why": "There is no scan of this place on the server yet: the preview needs one."}
-    if not layouts.deep_enough(place.layout, doc["depth"]):
+    layout = given or layouts.get(conn, place.layout)
+    if layout is None:
+        return {"ok": False, "why": f"There is no layout called {place.layout}."}
+    if not layouts.deep_enough(layout, doc["depth"]):
         return {"ok": False, "why": f"The last scan does not list folders deep enough for the layout {place.layout}: "
                                     "save it, and the agent scans the place again."}
     try:
-        items, notes = layouts.read_tree(place, doc["tree"], doc["depth"])
+        items, notes = layouts.read_tree(place, layout, doc["tree"], doc["depth"])
     except ValueError as e:
         return {"ok": False, "why": str(e)}
     snap = SnapshotIn.model_validate({"generated_at": doc["generated_at"], "items": items, "notes": notes,

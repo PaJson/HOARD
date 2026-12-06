@@ -109,6 +109,9 @@ details.fold > summary { display: flex; align-items: baseline; gap: 6px; cursor:
 details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary::before { content: "\25B8"; color: var(--muted); }
 details.fold[open] > summary::before { content: "\25BE"; }
+/* A fold inside a fold (the scopes under The rules, their unknown names) is indented, with a line down its side, so
+   it reads as part of the section above. */
+details.fold details.fold { margin-left: 6px; padding-left: 16px; border-left: 2px solid var(--line); }
 details.check { margin: 10px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 details.check > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
 details.check > summary .sum { color: var(--muted); font-weight: 400; margin-left: 6px; }

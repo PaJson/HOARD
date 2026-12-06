@@ -617,3 +617,67 @@ def test_the_tree_endpoint_refuses_what_it_cannot_read(tmp_path, server):
     assert put({"tree": tree}).status_code == 422
     assert client.put("/api/v1/sources/1/tree", content=b"not gzip", headers={**headers, "Content-Encoding": "gzip"}
                       ).status_code == 422
+
+
+def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tmp_path, server):
+    from agents.folder_agent.__main__ import run_once
+
+    make(tmp_path, "lib/Game A/@P2P/Game.A.v1/game.exe", 100)
+    make(tmp_path, "lib/Game A/setup.exe", 100)
+    client, conn = server["client"], server["conn"]
+    add_place(client, library="Games", path=str(tmp_path / "lib"), layout="at-folders")
+    assert run_once(server["agent"]) is True
+    page = client.get("/admin/layouts").text
+    assert "at-folders" in page and "children" in page and "{game}/{folder}" in page and "Games" in page
+
+    # A pattern for files straight in a game folder: the preview shows the installer becoming a release.
+    form = {"old": "at-folders", "name": "at-folders", "about": "",
+            "pattern_0": "{game}/@{group}/{release}", "expected_0": "on",
+            "pattern_1": "{game}/{folder}", "pattern_2": "{game}/{file}", "expected_2": "on"}
+    page = client.post("/admin/layouts/preview", data=form).text
+    assert "releases 1 &rarr; 2" in page and "setup.exe" in page
+    assert conn.execute("SELECT COUNT(*) FROM releases").fetchone()[0] == 1
+    # Saving under a new name renames it for the place and applies the patterns to the kept tree: no rescan, no news.
+    conn.execute("DELETE FROM rescans")
+    conn.commit()
+    r = client.post("/admin/layouts/apply", data={**form, "name": "mine"}, follow_redirects=False)
+    assert r.headers["location"] == "/admin/layouts?done=saved"
+    assert conn.execute("SELECT layout FROM sources").fetchone()[0] == "mine"
+    assert sorted(row[0] for row in conn.execute("SELECT label FROM releases")) == ["Game.A.v1", "setup.exe"]
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+    # The Folder check reads each pattern's mark: the installer is expected now, an @ folder no longer is.
+    page = client.get("/admin/folders").text
+    assert "Game A/setup.exe" not in page
+    client.post("/admin/layouts/apply", data={**form, "old": "mine", "name": "mine", "expected_0": ""})
+    page = client.get("/admin/folders").text
+    assert "Group folder the layout does not expect" in page and "Game A/@P2P" in page
+    # The agent is told how deep the patterns need; a layout in use cannot be deleted, an unused one can.
+    headers = {"Authorization": f"Bearer {server['agent'].token}"}
+    places = client.get("/api/v1/agents/me/places", headers=headers).json()["places"]
+    assert [(p["layout"], p["depth"]) for p in places] == [("mine", 3)]
+    assert "is used by a place" in client.post("/admin/layouts/delete", data={"name": "mine"}).text
+    assert client.post("/admin/layouts/delete", data={"name": "children"}, follow_redirects=False).status_code == 303
+    assert "children" not in [r[0] for r in conn.execute("SELECT name FROM layouts")]
+
+
+def test_the_layout_form_refuses_bad_patterns_and_names(server):
+    client = server["client"]
+    form = {"name": "x", "pattern_0": "{title}/{release}"}
+    assert "Not a game pattern" in client.post("/admin/layouts/apply", data=form).text
+    assert "at least one pattern" in client.post("/admin/layouts/apply", data={"name": "x"}).text
+    assert "already a layout called" in client.post("/admin/layouts/apply",
+                                                    data={"name": "movies", "pattern_0": "{game}/{file}"}).text
+    r = client.post("/admin/layouts/apply", data={"name": "flat", "pattern_0": "{game}/{file}", "expected_0": "on"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/admin/layouts?done=added"
+    from hoard import layouts
+
+    flat = layouts.get(server["conn"], "flat")
+    assert flat is not None and flat.depth == 2
+    # Movies and shows keep their built-in reading: only the name and note change.
+    client.post("/admin/layouts/apply", data={"old": "movies", "name": "films", "about": "mine",
+                                              "pattern_0": "{game}/{file}"})
+    films = layouts.get(server["conn"], "films")
+    assert films is not None
+    assert (films.kind, films.patterns, films.about) == ("movies", (("{title} ({year}) {tmdb-N}", True),), "mine")

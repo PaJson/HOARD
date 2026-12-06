@@ -17,6 +17,7 @@ from . import (
     enrich,
     events,
     files,
+    layouts_web,
     media_lookup,
     notify,
     own_rules,
@@ -74,6 +75,7 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
     app.include_router(events.router)
     app.include_router(admin_web.router)
     app.include_router(rules_web.router)
+    app.include_router(layouts_web.router)
 
     @app.get("/api/v1/info")
     def get_info() -> dict[str, str]:
