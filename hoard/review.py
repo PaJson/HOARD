@@ -1,5 +1,6 @@
 """The review page, where a person settles the lookups that were not sure, and the cached covers.
 
+Games come from IGDB (by title), movies and shows from TMDB (only those found by name); one section per category.
 Forms post plain URL-encoded bodies, read here without a form library. The page and its actions need the admin
 password (admin_auth); the covers are open, as the game pages show them.
 """
@@ -15,18 +16,21 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 
 from modules.titles import group_key
 
-from . import db, enrich
+from . import db, enrich, media_lookup
 from .admin_auth import ADMIN
 from .categories import CATEGORIES
 from .deps import get_conn
+from .grouping import copy_key
 from .igdb import IMAGE_ID, credentials
 from .matching import decide, search_term
-from .tmdb import COVER_ID
+from .tmdb import COVER_ID, Tmdb, token
 from .web import templates
 
 router = APIRouter()
 # Candidates shown per work; the rest are rarely the right one.
 SHOWN = 6
+# The categories a person reviews, with the catalog that looks them up; a movie or show only when found by name.
+REVIEWED = {"games": "IGDB", "movies": "TMDB", "tv": "TMDB"}
 
 
 async def form(request: Request) -> dict[str, str]:
@@ -41,12 +45,19 @@ def back_to(fields: dict[str, str], default: str = "/review") -> RedirectRespons
     return RedirectResponse(target if ok else default, status_code=303)
 
 
-def first_items(conn: sqlite3.Connection) -> dict[str, int]:
-    """Return the first current game item of every title group, to link a work to its game page."""
-    found: dict[str, int] = {}
-    for r in conn.execute("SELECT id, title FROM items WHERE category = 'games' AND missing_since IS NULL"
-                          " ORDER BY id"):
-        found.setdefault(group_key(r["title"]), r["id"])
+def first_items(conn: sqlite3.Connection) -> dict[tuple[str, str], int]:
+    """Return the first current item of every work, by (category, work group key), to link a work to its page.
+
+    A game's work is its title group; a movie's or show's its id or, without one, its title ("title:alien (1979)").
+    """
+    found: dict[tuple[str, str], int] = {}
+    for r in conn.execute("SELECT id, category, title, external_ids FROM items WHERE missing_since IS NULL"
+                          " AND category IN ('games', 'movies', 'tv') ORDER BY id"):
+        if r["category"] == "games":
+            key = group_key(r["title"])
+        else:
+            key = media_lookup.work_key(copy_key({}, r["category"], r["title"], r["external_ids"]))
+        found.setdefault((r["category"], key), r["id"])
     return found
 
 
@@ -65,17 +76,24 @@ def folder_contents(conn: sqlite3.Connection) -> dict[str, list[str]]:
     return found
 
 
-def card(work: sqlite3.Row, items: dict[str, int], contents: dict[str, list[str]] | None = None) -> dict[str, Any]:
-    """Describe one work for the review page: its game, what was searched, why it is unsure and the candidates."""
+def card(work: sqlite3.Row, items: dict[tuple[str, str], int],
+         contents: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    """Describe one work for the review page: its item, what was searched, why it is unsure and the candidates."""
     candidates = json.loads(work["candidates"])
+    cat = CATEGORIES[work["category"]]
     # The reason is worked out again from the stored candidates, as the lookup decided.
     if work["status"] != "review":
         reason = ""
     elif work["search_title"]:
         reason = "Searched under another name: pick the right one."
-    else:
+    elif cat.key == "games":
         reason = decide(work["folder_title"], candidates).reason
-    return {"id": work["id"], "folder_title": work["folder_title"], "item_id": items.get(work["group_key"]),
+    else:
+        reason = media_lookup.decide(work["folder_title"], candidates).reason
+    item_id = items.get((cat.key, work["group_key"]))
+    return {"id": work["id"], "folder_title": work["folder_title"], "item_id": item_id,
+            "url": f"{cat.url}/{item_id}" if item_id else None, "noun": cat.noun,
+            "catalog": REVIEWED.get(cat.key, cat.lookup.upper()),
             "term": search_term(work["search_title"] or work["folder_title"]), "status": work["status"],
             "confirmed": bool(work["confirmed"]), "title": work["title"], "year": work["release_year"],
             "candidates": candidates[:SHOWN], "reason": reason,
@@ -88,14 +106,16 @@ def review(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HT
     enrich.sync_works(conn)
     items = first_items(conn)
     contents = folder_contents(conn)
-    # Only works whose game still exists; a title that left every library keeps its work but is not listed.
-    rows = [w for w in conn.execute("SELECT * FROM works WHERE category = 'games' AND status IN ('review', 'not_found')"
-                                    " AND confirmed = 0"
-                                    " ORDER BY folder_title COLLATE NOCASE") if w["group_key"] in items]
-    # One folded section per category a person reviews (only games today: TMDB matches movies and shows by id).
-    groups = [{"cat": CATEGORIES["games"], "catalog": "IGDB", "counts": enrich.counts(conn),
-               "unsure": [card(w, items, contents) for w in rows if w["status"] == "review"],
-               "missing": [card(w, items, contents) for w in rows if w["status"] == "not_found"]}]
+    # Only works whose item still exists; a title that left every library keeps its work but is not listed.
+    rows = [w for w in conn.execute(f"SELECT * FROM works WHERE {enrich.WAITING} ORDER BY folder_title COLLATE NOCASE")
+            if (w["category"], w["group_key"]) in items]
+    # One folded section per category; Games always (it is what IGDB serves), the others when they have something.
+    groups = [{"cat": cat, "catalog": REVIEWED[cat.key], "counts": enrich.counts(conn, cat.key),
+               "configured": (credentials() if cat.key == "games" else token()) is not None,
+               "unsure": [card(w, items, contents) for w in mine if w["status"] == "review"],
+               "missing": [card(w, items, contents) for w in mine if w["status"] == "not_found"]}
+              for cat in CATEGORIES.values() if cat.key in REVIEWED
+              for mine in [[w for w in rows if w["category"] == cat.key]] if cat.key == "games" or mine]
     return templates.TemplateResponse(request, "review.html", {
         "groups": groups, "configured": credentials() is not None,
     })
@@ -107,17 +127,21 @@ def review_one(request: Request, work_id: int, conn: sqlite3.Connection = Depend
     work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
     if work is None:
         raise HTTPException(404, "Not found")
-    chosen = conn.execute("SELECT value FROM external_ids WHERE work_id = ? AND system = 'igdb'",
-                          (work_id,)).fetchone()
+    system = "igdb" if work["category"] == "games" else "tmdb"
+    chosen = conn.execute("SELECT value FROM external_ids WHERE work_id = ? AND system = ?",
+                          (work_id, system)).fetchone()
+    configured = (credentials() if system == "igdb" else token()) is not None
     return templates.TemplateResponse(request, "review_one.html", {
-        "w": card(work, first_items(conn), folder_contents(conn)), "configured": credentials() is not None,
+        "w": card(work, first_items(conn), folder_contents(conn)), "configured": configured,
         "picked": int(chosen["value"]) if chosen else None})
 
 
-def _work(conn: sqlite3.Connection, work_id: int) -> None:
-    """Fail with 404 unless the work exists."""
-    if conn.execute("SELECT 1 FROM works WHERE id = ?", (work_id,)).fetchone() is None:
+def _work(conn: sqlite3.Connection, work_id: int) -> str:
+    """Return the work's category; fail with 404 unless the work exists."""
+    row = conn.execute("SELECT category FROM works WHERE id = ?", (work_id,)).fetchone()
+    if row is None:
         raise HTTPException(404, "Not found")
+    return row["category"]
 
 
 def decided(request: Request, fields: dict[str, str], work_id: int) -> Response:
@@ -130,18 +154,26 @@ def decided(request: Request, fields: dict[str, str], work_id: int) -> Response:
         return back_to(fields)
     with closing(db.connect(request.app.state.db_path)) as conn:
         work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
-        item_id = first_items(conn).get(work["group_key"])
-    return templates.TemplateResponse(request, "_review_done.html", {"w": work, "item_id": item_id})
+        shown = card(work, first_items(conn))
+    return templates.TemplateResponse(request, "_review_done.html", {"w": work, "card": shown})
 
 
 @router.post("/review/{work_id}/pick", include_in_schema=False, dependencies=ADMIN)
 async def review_pick(request: Request, work_id: int) -> Response:
-    """Confirm one candidate as the game, and save its cover."""
+    """Confirm one candidate as the game (igdb_id) or the movie or show (tmdb_id), and save its cover.
+
+    A movie or show is filled from TMDB's details when TMDB_TOKEN is set (one request), else from the candidate.
+    """
     fields = await form(request)
     with closing(db.connect(request.app.state.db_path)) as conn:
-        _work(conn, work_id)
-        if not fields.get("igdb_id", "").isdigit() or not enrich.pick(conn, work_id, int(fields["igdb_id"])):
-            raise HTTPException(400, "Not one of this game's candidates")
+        if _work(conn, work_id) == "games":
+            ok = fields.get("igdb_id", "").isdigit() and enrich.pick(conn, work_id, int(fields["igdb_id"]))
+        else:
+            access = token()
+            ok = fields.get("tmdb_id", "").isdigit() and media_lookup.pick(
+                conn, Tmdb(access) if access else None, work_id, int(fields["tmdb_id"]))
+        if not ok:
+            raise HTTPException(400, "Not one of this title's candidates")
         cover = conn.execute("SELECT cover FROM works WHERE id = ?", (work_id,)).fetchone()["cover"]
     enrich.save_cover(request.app.state.covers, cover)
     return decided(request, fields, work_id)
@@ -152,8 +184,10 @@ async def review_none(request: Request, work_id: int) -> Response:
     """Record that the game is not in the catalog, so it is not asked about again."""
     fields = await form(request)
     with closing(db.connect(request.app.state.db_path)) as conn:
-        _work(conn, work_id)
-        enrich.reject(conn, work_id)
+        if _work(conn, work_id) == "games":
+            enrich.reject(conn, work_id)
+        else:
+            media_lookup.reject(conn, work_id)
     return decided(request, fields, work_id)
 
 
@@ -162,10 +196,11 @@ async def review_search(request: Request, work_id: int) -> RedirectResponse:
     """Look the game up again under another name; the new candidates come back to the review list."""
     fields = await form(request)
     with closing(db.connect(request.app.state.db_path)) as conn:
-        _work(conn, work_id)
+        category = _work(conn, work_id)
         enrich.search_again(conn, work_id, fields.get("q", "")[:200])
-    if request.app.state.worker is not None:
-        request.app.state.worker.poke()
+    worker = request.app.state.worker if category == "games" else request.app.state.media_worker
+    if worker is not None:
+        worker.poke()
     return back_to(fields)
 
 

@@ -3,13 +3,13 @@
 {% block head %}{% if w.status == 'pending' and configured %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block title %}{{ w.folder_title }} &middot; Review &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a class="back" href="{{ '/games/%d' % w.item_id if w.item_id else '/review' }}">&larr; {{ 'Game' if w.item_id else 'Review' }}</a></p>
+<p class="crumbs"><a class="back" href="{{ w.url or '/review' }}">&larr; {{ w.noun|capitalize if w.url else 'Review' }}</a></p>
 <h1>{{ w.folder_title }}</h1>
 <p class="meta">
   {% if w.status == 'matched' %}Now: {{ w.title }}{% if w.year %} ({{ w.year }}){% endif %}{{ ', chosen by you' if w.confirmed else ', matched by name' }}.
-  {% elif w.status == 'not_found' %}{{ 'Marked as not on IGDB.' if w.confirmed else 'Not found on IGDB.' }}
-  {% elif w.status == 'review' %}Not sure which game this is.
+  {% elif w.status == 'not_found' %}{{ ('Marked as not on ' if w.confirmed else 'Not found on ') ~ w.catalog }}.
+  {% elif w.status == 'review' %}Not sure which {{ w.noun }} this is.
   {% else %}Waiting for the lookup.{% endif %}
 </p>
-{{ work_card(w, configured, '/games/%d' % w.item_id if w.item_id else '/review/%d' % w.id, picked=picked) }}
+{{ work_card(w, configured, w.url or '/review/%d' % w.id, picked=picked) }}
 {% endblock %}

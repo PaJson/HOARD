@@ -117,8 +117,9 @@ shows): name them, write the game layouts' patterns, see what a change does befo
 
 <h2>Catalogs <span class="sum">{{ catalogs|length }}</span></h2>
 <p class="meta">Outside catalogs HOARD looks titles up in, for descriptions, genres, years and covers. They are not
-sources: nothing is listed because of them. IGDB is searched by title, so an unsure match waits for your review;
-TMDB is asked by the id in the folder's name, so nothing is guessed.</p>
+sources: nothing is listed because of them. IGDB is searched by title, so an unsure match waits for your review.
+TMDB is asked by the id in the folder's name, so nothing is guessed; a folder without one is searched by name and
+year, and an unsure match waits for your review too.</p>
 <table class="adm">
   <thead><tr><th>Catalog</th><th>Serves</th><th class="num">Matched</th><th class="num">Unsure</th>
     <th class="num">Not found</th><th class="num">Waiting</th></tr></thead>
@@ -129,8 +130,8 @@ TMDB is asked by the id in the folder's name, so nothing is guessed.</p>
     <td>{% if loop.first %}{{ cat.name }}{% if not cat.on %} <span class="warn-text">off</span>{% endif %}{% endif %}</td>
     <td>{{ c.name }}</td>
     <td class="num">{{ c.matched }}</td>
-    <td class="num">{% if cat.review and c.review %}<a href="/review">{{ c.review }}</a>{% elif cat.review %}0{% endif %}</td>
-    <td class="num">{% if cat.review and c.not_found %}<a href="/review">{{ c.not_found }}</a>{% else %}{{ c.not_found }}{% endif %}</td>
+    <td class="num">{% if cat.review and c.review %}<a href="/review#{{ c.key }}">{{ c.review }}</a>{% elif cat.review %}0{% endif %}</td>
+    <td class="num">{% if cat.review and c.not_found %}<a href="/review#{{ c.key }}">{{ c.not_found }}</a>{% else %}{{ c.not_found }}{% endif %}</td>
     <td class="num">{{ c.pending or '' }}</td>
   </tr>
   {% endfor %}

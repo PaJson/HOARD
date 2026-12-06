@@ -1,8 +1,8 @@
-"""TMDB client: details of a movie or a show by its id, posters; answers are cached in SQLite like IGDB's.
+"""TMDB client: details of a movie or a show by its id, a search by name, posters; answers are cached in SQLite.
 
-Read from TMDB's docs (developer.themoviedb.org, 2026-12-04), run on the test server the same day: v3 with the
-"API Read Access Token" as a Bearer header, GET /3/movie/{id}, /3/tv/{id}, /3/find/{id}?external_source=tvdb_id,
-posters at image.tmdb.org/t/p/<size><poster_path>. Free for non-commercial use with attribution to TMDB.
+Read from TMDB's docs (developer.themoviedb.org, 2026-12-04; search 2026-12-06): v3 with the "API Read Access Token"
+as a Bearer header, GET /3/movie/{id}, /3/tv/{id}, /3/find/{id}?external_source=tvdb_id, /3/search/movie and
+/3/search/tv ?query=, posters at image.tmdb.org/t/p/<size><poster_path>. Free for non-commercial use, with attribution.
 """
 import os
 import re
@@ -109,6 +109,25 @@ class Tmdb:
         if not value.isdigit():
             return None
         return self._get(conn, f"/{kind}/{value}")
+
+
+    def search(self, conn: sqlite3.Connection, category: str, query: str) -> list[dict[str, Any]]:
+        """Return TMDB's first page of movies (category movies) or shows (tv) found under a name, as candidates.
+
+        No year filter: the docs do not say what the movie search's `year` matches, so the year is compared here.
+        """
+        kind = "movie" if category == "movies" else "tv"
+        found = self._get(conn, f"/search/{kind}", {"query": query}) or {}
+        return [candidate(category, r) for r in found.get("results") or [] if isinstance(r.get("id"), int)]
+
+
+def candidate(category: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Turn one TMDB search result into a review candidate: id, name, original name, year, cover, summary."""
+    date = result.get("release_date") or result.get("first_air_date") or ""
+    return {"tmdb_id": result["id"], "name": result.get("title") or result.get("name") or "",
+            "original": result.get("original_title") or result.get("original_name"),
+            "year": int(date[:4]) if date[:4].isdigit() else None,
+            "cover": cover_id(result.get("poster_path")), "summary": result.get("overview") or ""}
 
 
 def work_fields(category: str, answer: dict[str, Any]) -> dict[str, Any]:
