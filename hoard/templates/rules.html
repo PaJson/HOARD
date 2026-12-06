@@ -15,11 +15,13 @@ rules.</p>
 <p class="meta"><a href="#rules">The rules</a> &middot; <a href="#add">Add a rule</a> &middot;
   <a href="#confirm">To confirm</a> &middot; <a href="#conflicts">Conflicts</a> &middot;
   <a href="#words">Words no rule knows</a> &middot; <a href="#tags">Tags</a> &middot;
-  <a href="#set">Export, import, template</a></p>
+  <a href="#set">Export, import, template</a>
+  <span class="fold-all meta">sections: <button type="button" class="link" data-folds="open">open all</button> &middot;
+  <button type="button" class="link" data-folds="close">close all</button></span></p>
 {% if done is not none %}<p class="ok">Applied: {{ done|plural('release') }} moved.</p>{% endif %}
 
 {% if suggestions %}
-<details class="fold" open><summary><h2 id="template">The template offers {{ suggestions|length }} change{{ 's' if suggestions|length != 1 }} <span class="sum">template version {{ template_version }}</span></h2></summary>
+<details class="fold" open data-keep><summary><h2 id="template">The template offers {{ suggestions|length }} change{{ 's' if suggestions|length != 1 }} <span class="sum">template version {{ template_version }}</span></h2></summary>
 <p class="meta">This version of HOARD brings rules your list does not have, or has differently. Nothing changes until you
 take one (after a preview); an ignored one is offered again only when a later template changes it.</p>
 {% if suggestions|length > 1 %}<p>{{ change('take', 'Take all ' ~ suggestions|length, key=suggestions|map(attribute='key')|join('|')) }}</p>{% endif %}
@@ -38,9 +40,9 @@ take one (after a preview); an ignored one is offered again only when a later te
 </details>
 {% endif %}
 
-<details class="fold" open><summary><h2 id="rules">The rules</h2></summary>
+<details class="fold"><summary><h2 id="rules">The rules</h2></summary>
 {% for sec in sections %}
-<details class="fold" open><summary><h3 id="scope-{{ sec.scope }}">{{ sec.title }} <span class="sum">{{ sec.rules|length }}</span></h3></summary>
+<details class="fold"><summary><h3 id="scope-{{ sec.scope }}">{{ sec.title }} <span class="sum">{{ sec.rules|length }}</span></h3></summary>
 {% if sec.scope == 'at' %}<p class="meta">A group folder in a game folder: one whose name starts with the marker its
 <a href="/admin/layouts">layout</a> sets (<code>@</code> in <code>{game}/@{group}/{release}</code>); the rule reads the
 name without the marker. Case matters. A group name that becomes the game itself is also the release's origin. A name no rule knows is read as the game itself, so
@@ -74,7 +76,7 @@ itself.</p>{% endif %}
 {% endif %}
 {% if sec.scope == 'at' %}
 {% if unknown_at %}
-<details class="fold" open><summary><h4>Group names no rule knows <span class="sum">{{ unknown_at|length }}</span></h4></summary>
+<details class="fold"><summary><h4>Group names no rule knows <span class="sum">{{ unknown_at|length }}</span></h4></summary>
 <table class="adm rules">
   <thead><tr><th>Name</th><th>What to do</th><th class="num">Releases</th><th>For example</th><th></th></tr></thead>
   <tbody>
@@ -88,7 +90,7 @@ itself.</p>{% endif %}
 {% else %}<p class="ok">Every @ name in use is known.</p>{% endif %}
 {% elif sec.scope == 'xtra' %}
 {% if unknown_xtra %}
-<details class="fold" open><summary><h4>Names in an extras folder no rule knows <span class="sum">{{ unknown_xtra|length }}</span></h4></summary>
+<details class="fold"><summary><h4>Names in an extras folder no rule knows <span class="sum">{{ unknown_xtra|length }}</span></h4></summary>
 <p class="meta">Extras without a tag. Put them in a folder named for what they are, or add a rule.</p>
 <table class="adm rules">
   <thead><tr><th>Name</th><th class="num">Releases</th><th>For example</th><th></th></tr></thead>
@@ -108,7 +110,7 @@ itself.</p>{% endif %}
 {% endfor %}
 </details>
 
-<details class="fold" open><summary><h2 id="add">{% if form.id %}Change rule #{{ form.id }}{% else %}Add a rule{% endif %}</h2></summary>
+<details class="fold"><summary><h2 id="add">{% if form.id %}Change rule #{{ form.id }}{% else %}Add a rule{% endif %}</h2></summary>
 <form method="post" action="/admin/rules/preview" class="rule-add">
   <input type="hidden" name="action" value="{{ 'edit' if form.id else 'add' }}">
   {% if form.id %}<input type="hidden" name="id" value="{{ form.id }}">{% endif %}
@@ -131,7 +133,7 @@ first in its list (it decides before the others) unless you put it last. <em>Ask
 <em>advice</em> is what the Folder check says about a folder it decided (<code>{name}</code> is the folder's name).</p>
 </details>
 
-<details class="fold" open><summary><h2 id="confirm">To confirm <span class="sum">{{ confirm|length }}</span></h2></summary>
+<details class="fold"><summary><h2 id="confirm">To confirm <span class="sum">{{ confirm|length }}</span></h2></summary>
 {% if confirm %}
 <p class="meta">Decided by a rule that asks to confirm (a word that often belongs to the game itself). If one is wrong,
 add a rule for it before that rule, or change the rule.</p>
@@ -149,7 +151,7 @@ add a rule for it before that rule, or change the rule.</p>
 {% endif %}
 </details>
 
-<details class="fold" open><summary><h2 id="conflicts">Conflicts <span class="sum">{{ conflicts|length }}</span></h2></summary>
+<details class="fold"><summary><h2 id="conflicts">Conflicts <span class="sum">{{ conflicts|length }}</span></h2></summary>
 {% if conflicts %}
 <p class="meta">Names that rules with different outcomes match; the first of them decided. Move a rule up, or add one,
 to decide one differently.</p>
@@ -167,7 +169,7 @@ to decide one differently.</p>
 {% endif %}
 </details>
 
-<details class="fold" open><summary><h2 id="words">Words no rule knows <span class="sum">{{ words|length }}</span></h2></summary>
+<details class="fold"><summary><h2 id="words">Words no rule knows <span class="sum">{{ words|length }}</span></h2></summary>
 {% if words %}
 <p class="meta">Words in release names (not in a group folder) of at least three games that no word rule knows, most games first:
 a hint where a rule may be missing. Words with digits and short words are left out.</p>
@@ -185,7 +187,7 @@ a hint where a rule may be missing. Words with digits and short words are left o
 {% endif %}
 </details>
 
-<details class="fold" open><summary><h2 id="tags">Tags <span class="sum">{{ tags|length }}</span></h2></summary>
+<details class="fold"><summary><h2 id="tags">Tags <span class="sum">{{ tags|length }}</span></h2></summary>
 <p class="meta">What an extra's tag is called on the game page, the Updates page and in notifications. A tag without a
 name shows capitalized. A rule gives a tag; naming one here changes no release.</p>
 <table class="adm rules">
@@ -205,7 +207,7 @@ name shows capitalized. A rule gives a tag; naming one here changes no release.<
 </form>
 </details>
 
-<details class="fold" open><summary><h2 id="set">Export, import, template</h2></summary>
+<details class="fold"><summary><h2 id="set">Export, import, template</h2></summary>
 <p class="meta">Your list started from the template{% if started_from %} (version {{ started_from }}){% endif %}; this
 HOARD brings template version {{ template_version }}. A rule set is a TOML file in the template's shape.</p>
 <p><a class="rule-link" href="/admin/rules/export">Export the rules</a></p>

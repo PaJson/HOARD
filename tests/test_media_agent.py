@@ -102,7 +102,7 @@ def test_game_patterns_are_read_and_a_file_pattern_takes_loose_files(tmp_path, m
     for bad in ("{game}", "{title}/{release}", "{game}/{group}/{release}", "{game}/@{group}/{x}", "{game}/a/b/c"):
         with pytest.raises(ValueError):
             layouts.parse_pattern(bad)
-    for f in ("Game/setup.exe", "Game/@GOG/setup.exe", "Game/Game.v1-GRP/a.rar"):
+    for f in ("Game/setup.exe", "Game/@GOG/setup.exe", "Game/Game.v1-GRP/a.rar", "Game/Homepage.url"):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f).write_text("x")
     lib = Library("Games", str(tmp_path))

@@ -94,6 +94,10 @@ main, .top, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 #pick-wait:not(.htmx-request) { display: none; }
 .pick button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
 .pick button.link:hover { text-decoration: underline; }
+.fold-all button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.fold-all button.link:hover { text-decoration: underline; }
+.fold-all { margin-left: 12px; }
+.adm.layout-patterns { width: auto; }
 .rule-acts { white-space: nowrap; text-align: right; }
 .rule-add { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 12px 0 4px; }
 .rule-add input, .rule-add select { font: inherit; padding: 3px 6px; }

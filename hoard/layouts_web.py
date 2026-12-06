@@ -50,6 +50,12 @@ def _form_of(layout: layouts.Layout | None, copy: bool = False) -> dict[str, str
     return fields
 
 
+def _rows(fields: dict[str, str]) -> int:
+    """Return how many pattern rows the form shows: the filled ones and two empty ones, at most MAX_PATTERNS."""
+    filled = [n for n in range(layouts.MAX_PATTERNS) if fields.get(f"pattern_{n}", "").strip()]
+    return min(layouts.MAX_PATTERNS, (max(filled) + 1 if filled else 0) + 2)
+
+
 def render(request: Request, conn: sqlite3.Connection, fields: dict[str, str] | None = None,
            errors: list[str] | None = None, previews: list[dict[str, Any]] | None = None, done: str = "",
            delete: str = "") -> HTMLResponse:
@@ -59,7 +65,7 @@ def render(request: Request, conn: sqlite3.Connection, fields: dict[str, str] | 
     old = known.get(fields.get("old", ""))
     return templates.TemplateResponse(request, "layouts.html", {
         "layouts": known, "users": _users(conn), "form": fields, "old": old, "errors": errors or [],
-        "previews": previews, "done": DONE.get(done, ""), "rows": range(layouts.MAX_PATTERNS),
+        "previews": previews, "done": DONE.get(done, ""), "rows": range(_rows(fields)),
         "takes": layouts.TAKES, "delete": delete if delete in known else ""})
 
 

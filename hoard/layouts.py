@@ -290,6 +290,9 @@ def _game(place: Any, game: dict[str, Any], path: str, patterns: list[Pattern],
     if not children:
         notes.append({"path": name, "kind": "empty"})
     for entry in children:
+        if _loose_file(entry):
+            # A link file is never a release, whatever the patterns say.
+            continue
         where = os.path.join(path, entry["name"])
         pattern = next((p for p in patterns if (p.marker is not None and is_folder(entry)
                                                  and entry["name"].startswith(p.marker))

@@ -86,8 +86,9 @@ def test_rules_page_counts_matches_and_lists_what_to_look_at(env):
     assert "pattern=repack#add" in page and 'href="/games/' in page
     # Nothing new in the template, every tag named.
     assert "The template offers" not in page and "<td>art</td>" in page
-    # Every heading folds its section away: each sits in the summary of an open <details class="fold">.
-    assert page.count('<details class="fold" open><summary><h') == page.count("<h2") + page.count("<h3") + page.count("<h4")
+    # Every heading folds its section away: each sits in the summary of a <details class="fold">, closed until the
+    # page script opens the ones left open (only the template's suggestions are always open).
+    assert page.count('<details class="fold"><summary><h') == page.count("<h2") + page.count("<h3") + page.count("<h4")
     assert page.count("<details") == page.count("</details>")
 
 
