@@ -156,7 +156,7 @@ def test_sub_headings_are_the_origin_else_the_at_folder(tmp_path, decide):
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
-    at = scan_library(Library("Games", str(tmp_path), layout="at-folders"))
+    at = scan_library(Library("Games", str(tmp_path), layout="group-folders"))
     (g,) = [item for item in at if item["title"] == "G"]
     assert {label: d[2] for label, d in decide(g).items()} == {"Game-GRP": "P2P", "Repos": "GitHub", "u.exe": None}
     path = str(tmp_path / "t.sqlite3")

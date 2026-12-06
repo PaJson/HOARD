@@ -166,12 +166,12 @@ def change(client, **fields):
 def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
     client, conn = places_env(env, tmp_path), env["conn"]
     page = client.get("/admin").text
-    assert "Add a place" in page and "at-folders (games)" in page and "shows (tv)" in page
-    r = change(client, action="add", library=" Games  (GOG) ", path="/srv/Storage1/Games (GOG)", layout="at-folders",
+    assert "Add a place" in page and "group-folders (games)" in page and "shows (tv)" in page
+    r = change(client, action="add", library=" Games  (GOG) ", path="/srv/Storage1/Games (GOG)", layout="group-folders",
                origin="GOG", bundle="@GOG, Patches")
     assert r.status_code == 303 and r.headers["location"] == "/admin?done=added#libraries"
     row = conn.execute("SELECT * FROM sources WHERE root_path = '/srv/Storage1/Games (GOG)'").fetchone()
-    assert (row["label"], row["layout"], row["origin"], row["bundle"]) == ("Games (GOG)", "at-folders", "GOG",
+    assert (row["label"], row["layout"], row["origin"], row["bundle"]) == ("Games (GOG)", "group-folders", "GOG",
                                                                            '["GOG", "Patches"]')
     sid = row["id"]
     # Its first scan is asked for at once; the agent's list says how to scan it.
@@ -185,7 +185,7 @@ def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
     conn.execute("DELETE FROM rescans")
     conn.commit()
     fields = {"action": "edit", "id": str(sid), "library": "GOG", "path": "/srv/Storage1/Games (GOG)",
-              "layout": "at-folders", "origin": "GOG", "bundle": "GOG, Patches"}
+              "layout": "group-folders", "origin": "GOG", "bundle": "GOG, Patches"}
     assert change(client, **fields).headers["location"] == "/admin?done=saved#libraries"
     row = conn.execute("SELECT label, last_snapshot_at FROM sources WHERE id = ?", (sid,)).fetchone()
     assert tuple(row) == ("GOG", "2026-12-05T10:00:00Z")
@@ -202,16 +202,16 @@ def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
 
 
 @pytest.mark.parametrize(("fields", "reason"), [
-    ({"library": "", "path": "/srv/x", "layout": "at-folders"}, "Give the library a name."),
-    ({"library": "Games", "path": "", "layout": "at-folders"}, "Give the folder&#39;s path"),
+    ({"library": "", "path": "/srv/x", "layout": "group-folders"}, "Give the library a name."),
+    ({"library": "Games", "path": "", "layout": "group-folders"}, "Give the folder&#39;s path"),
     ({"library": "Games", "path": "/srv/x", "layout": "nope"}, "Unknown layout"),
     ({"library": "Movies", "path": "/srv/m", "layout": "movies", "bundle": "GOG"}, "Only game libraries"),
-    ({"library": "Games", "path": "/srv/Taken", "layout": "at-folders"}, "/srv/Taken is already a place."),
+    ({"library": "Games", "path": "/srv/Taken", "layout": "group-folders"}, "/srv/Taken is already a place."),
 ])
 @pytest.mark.usefixtures("folders_exist")
 def test_a_bad_place_is_refused_with_a_reason(env, tmp_path, fields, reason):
     client = places_env(env, tmp_path)
-    assert change(client, action="add", library="Games", path="/srv/Taken", layout="at-folders").status_code == 303
+    assert change(client, action="add", library="Games", path="/srv/Taken", layout="group-folders").status_code == 303
     r = change(client, action="add", **fields)
     assert r.status_code == 400 and reason in r.text
     assert env["conn"].execute("SELECT COUNT(*) FROM sources WHERE kind = 'folder' AND agent_id = 2").fetchone()[0] == 1
@@ -221,7 +221,7 @@ def test_a_bad_place_is_refused_with_a_reason(env, tmp_path, fields, reason):
 def test_a_library_may_have_two_places_and_the_agent_lists_them(env, tmp_path):
     client = places_env(env, tmp_path)
     for disk in ("Storage1", "Storage2"):
-        change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="at-folders")
+        change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="group-folders")
     change(client, action="add", library="TV Shows", path="/srv/Media/TV", layout="shows", origin="Sorted")
     token = (tmp_path / "folder-agent.json").read_text()
     import json
@@ -234,7 +234,7 @@ def test_a_library_may_have_two_places_and_the_agent_lists_them(env, tmp_path):
 
 def test_places_are_changed_by_the_admin_only(env, tmp_path, visitor):
     client = places_env(env, tmp_path)
-    assert change(client, action="add", library="Games", path="/srv/x", layout="at-folders").status_code == 403
+    assert change(client, action="add", library="Games", path="/srv/x", layout="group-folders").status_code == 403
     assert env["conn"].execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 1
 
 
@@ -256,7 +256,7 @@ def test_the_picker_walks_down_from_its_root_and_marks_the_places(env, tmp_path,
     root = srv(tmp_path, monkeypatch)
     client = places_env(env, tmp_path)
     games = str(root / "Storage1" / "Games")
-    assert change(client, action="add", library="Games", path=games, layout="at-folders").status_code == 303
+    assert change(client, action="add", library="Games", path=games, layout="group-folders").status_code == 303
     page = client.get("/admin").text
     assert 'hx-get="/admin/pick"' in page and 'id="pick"' in page
 
@@ -283,18 +283,18 @@ def test_a_new_folder_is_checked_when_the_place_is_saved(env, tmp_path, monkeypa
 
     root = srv(tmp_path, monkeypatch)
     client = places_env(env, tmp_path)
-    r = change(client, action="add", library="Games", path=str(root / "Storage9"), layout="at-folders")
+    r = change(client, action="add", library="Games", path=str(root / "Storage9"), layout="group-folders")
     assert r.status_code == 400 and "There is no folder" in r.text
-    r = change(client, action="add", library="Games", path=str(root / "Storage1" / "notes.txt"), layout="at-folders")
+    r = change(client, action="add", library="Games", path=str(root / "Storage1" / "notes.txt"), layout="group-folders")
     assert r.status_code == 400 and "is a file, not a folder" in r.text
     # A folder outside the picker's root may still be typed: it only has to be there.
     other = tmp_path / "elsewhere"
     other.mkdir()
-    assert change(client, action="add", library="Other", path=str(other), layout="at-folders").status_code == 303
+    assert change(client, action="add", library="Other", path=str(other), layout="group-folders").status_code == 303
 
     # A share that does not answer in time is saved, with a note.
     monkeypatch.setattr(folder_pick, "look", lambda path, wait=None: folder_pick.Look("slow"))
-    r = change(client, action="add", library="Games", path="/srv/Storage2/Games", layout="at-folders")
+    r = change(client, action="add", library="Games", path="/srv/Storage2/Games", layout="group-folders")
     assert r.headers["location"] == "/admin?done=added-slow#libraries"
     assert "did not answer in time" in client.get("/admin?done=added-slow").text
 
@@ -304,7 +304,7 @@ def test_a_new_folder_is_checked_when_the_place_is_saved(env, tmp_path, monkeypa
 
     monkeypatch.setattr(folder_pick, "look", never)
     sid = env["conn"].execute("SELECT id FROM sources WHERE root_path = ?", (str(other),)).fetchone()[0]
-    r = change(client, action="edit", id=str(sid), library="Others", path=str(other), layout="at-folders")
+    r = change(client, action="edit", id=str(sid), library="Others", path=str(other), layout="group-folders")
     assert r.headers["location"] == "/admin?done=saved#libraries"
 
 
@@ -339,7 +339,7 @@ def test_the_picker_is_for_the_admin_only(env, tmp_path, monkeypatch, visitor):
 def test_a_library_is_renamed_with_all_its_places_at_once(env, tmp_path):
     client, conn = places_env(env, tmp_path), env["conn"]
     for disk in ("Storage1", "Storage2"):
-        change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="at-folders")
+        change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="group-folders")
     change(client, action="add", library="Movies", path="/srv/Media/Movies", layout="movies")
     page = client.get("/admin").text
     assert 'href="/admin?rename=Games%20%28GOG%29#libraries"' in page

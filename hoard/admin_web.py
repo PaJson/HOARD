@@ -139,7 +139,7 @@ def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, st
         return fields
     place = places.read(conn, edit) if edit is not None else None
     if place is None:
-        return {"layout": "at-folders"}
+        return {"layout": layouts.DEFAULT}
     return {"id": str(edit), "library": place.library, "path": place.path, "layout": place.layout,
             "origin": place.origin, "bundle": ", ".join(place.bundle)}
 

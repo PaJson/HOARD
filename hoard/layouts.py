@@ -52,6 +52,11 @@ class Layout:
             return FIXED_DEPTH[self.kind]
         return max(len(text.split("/")) for text, _expected in self.patterns)
 
+    @property
+    def marker(self) -> str:
+        """Return the marker of the first group pattern (what advice puts before a group folder's name), else @."""
+        return next((p.marker for p in self.game_patterns() if p.marker), "@") if self.kind == "games" else "@"
+
     def game_patterns(self) -> list["Pattern"]:
         """Return the parsed patterns, group patterns first (a marked folder is a group before it is a release)."""
         found = [parse_pattern(text, expected) for text, expected in self.patterns]
@@ -59,13 +64,19 @@ class Layout:
 
 
 TEMPLATE = (
-    Layout("at-folders", "games", (("{game}/@{group}/{release}", True), ("{game}/{folder}", False)),
-           "the game in an @ folder named after its origin (@P2P, @GOG), @Update, @DLC, @Xtra/<Name>"),
-    Layout("children", "games", (("{game}/{folder}", True), ("{game}/@{group}/{release}", True)),
-           "Scene release folders, the words in a name say what it is; @ folders may sit next to them"),
+    Layout("group-folders", "games", (("{game}/@{group}/{release}", True), ("{game}/{folder}", False)),
+           "each game folder holds group folders marked with @: the game itself (named after where it came from), "
+           "@Update, @DLC, @Extras/<Name>"),
+    Layout("release-folders", "games", (("{game}/{folder}", True), ("{game}/@{group}/{release}", True)),
+           "each game folder holds release folders (Scene style), the words in a name say what each is; group "
+           "folders may sit next to them"),
     Layout("movies", "movies", (("{title} ({year}) {tmdb-N}", True),), "the whole movie folder is one release"),
     Layout("shows", "shows", (("{show}/Season NN", True),), "every season is a release, other folders are extras"),
 )
+
+
+# What a new place, or one whose layout is unknown, is read with.
+DEFAULT = TEMPLATE[0].name
 
 
 def deep_enough(layout: Layout, depth: int | None) -> bool:

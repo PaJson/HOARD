@@ -111,7 +111,7 @@ def test_game_with_only_extras_has_no_origin(tmp_path, decide):
 def test_scene_library_each_release_folder_is_a_release(tmp_path):
     make(tmp_path, "Some Game/Some.Game-CODEX/data.bin", 7)
     make(tmp_path, "Some Game/Some.Game.v1.2-CODEX/data.bin", 9)
-    lib = Library("Games (Scene)", str(tmp_path), layout="children", origin="Scene")
+    lib = Library("Games (Scene)", str(tmp_path), layout="release-folders", origin="Scene")
 
     (game,) = scan_library(lib)
 
@@ -128,7 +128,7 @@ def test_both_game_layouts_are_read_alike(tmp_path, decide):
     make(tmp_path / "p2p", "Paprium/Release/game.exe")
     make(tmp_path / "p2p", "Paprium/@P2P/game.7z")
 
-    (scene,) = scan_library(Library("Games (Scene)", str(tmp_path / "scene"), layout="children", origin="Scene"))
+    (scene,) = scan_library(Library("Games (Scene)", str(tmp_path / "scene"), layout="release-folders", origin="Scene"))
     p2p = by_title(scan_library(Library("Games", str(tmp_path / "p2p"))))
 
     assert decide(scene) == {"Some.Game-CODEX": ("main", None, "Scene"), "Dox": ("extra", "doc", "Scene")}
@@ -138,7 +138,7 @@ def test_both_game_layouts_are_read_alike(tmp_path, decide):
 
 def test_scene_library_without_an_origin_uses_its_name(tmp_path):
     make(tmp_path, "Some Game/Some.Game-CODEX/data.bin", 7)
-    (game,) = scan_library(Library("Games (Scene)", str(tmp_path), layout="children"))
+    (game,) = scan_library(Library("Games (Scene)", str(tmp_path), layout="release-folders"))
     assert game["releases"][0]["origin"] == "Games (Scene)"
 
 
@@ -262,9 +262,9 @@ def test_the_agent_scans_the_places_set_on_the_admin_page(tmp_path, server):
     make(tmp_path, "disk2/Game B/setup_b.exe", 100)
     client, conn = server["client"], server["conn"]
     # One library spread over two disks; the second holds release folders (the Scene layout).
-    add_place(client, library="Games (GOG)", path=str(tmp_path / "disk1"), layout="at-folders", origin="GOG",
+    add_place(client, library="Games (GOG)", path=str(tmp_path / "disk1"), layout="group-folders", origin="GOG",
               bundle="@GOG")
-    add_place(client, library="Games (GOG)", path=str(tmp_path / "disk2"), layout="children", origin="GOG")
+    add_place(client, library="Games (GOG)", path=str(tmp_path / "disk2"), layout="release-folders", origin="GOG")
 
     assert run_once(server["agent"]) is True
     puts = [url for verb, url in server["served"].calls if verb == "put"]
@@ -290,7 +290,7 @@ def test_another_agent_s_token_gets_no_places_and_cannot_send(server):
     from hoard.admin import create_source
 
     client = server["client"]
-    add_place(client, library="Games", path="/srv/Games", layout="at-folders")
+    add_place(client, library="Games", path="/srv/Games", layout="group-folders")
     other, token = create_source(server["conn"], "gog", "GOG")
     r = client.get("/api/v1/agents/me/places", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200 and r.json()["places"] == []
@@ -483,7 +483,7 @@ def test_asked_places_reads_each_heartbeat_and_stays_quiet_on_errors(server, mon
 
     client = server["client"]
     for path in ("/a", "/b", "/c"):
-        add_place(client, library="Games", path=path, layout="at-folders")
+        add_place(client, library="Games", path=path, layout="group-folders")
     # Adding a place asks for its first scan; the first heartbeats take those requests.
     assert [lib.path for lib in asked_places(server["agent"])] == ["/a", "/b", "/c"]
     assert asked_places(server["agent"]) == []
@@ -508,8 +508,8 @@ def test_a_hanging_library_fails_only_its_own_source(tmp_path, server, monkeypat
 
     make(tmp_path, "Games/Game A/@P2P/setup.exe")
     make(tmp_path, "Slow/Game B/@P2P/setup.exe")
-    add_place(server["client"], library="Slow", path=str(tmp_path / "Slow"), layout="at-folders")
-    add_place(server["client"], library="Games", path=str(tmp_path / "Games"), layout="at-folders")
+    add_place(server["client"], library="Slow", path=str(tmp_path / "Slow"), layout="group-folders")
+    add_place(server["client"], library="Games", path=str(tmp_path / "Games"), layout="group-folders")
     agent = Agent("http://hoard", server["agent"].token, stall_seconds=0.3)
     puts = server["served"].calls
     release = _hang_on(monkeypatch, "Slow")
@@ -562,10 +562,10 @@ def test_new_settings_are_previewed_on_the_last_scan_then_applied_without_a_resc
     make(tmp_path, "lib/Game B/@P2P/Game.B.v1/game.exe", 100)
     client, conn = server["client"], server["conn"]
     path = str(tmp_path / "lib")
-    add_place(client, library="Games", path=path, layout="at-folders")
+    add_place(client, library="Games", path=path, layout="group-folders")
     assert run_once(server["agent"]) is True
     assert conn.execute("SELECT COUNT(*) FROM trees").fetchone()[0] == 1
-    fields = {"action": "edit", "id": "1", "library": "Games", "path": path, "layout": "at-folders", "origin": ""}
+    fields = {"action": "edit", "id": "1", "library": "Games", "path": path, "layout": "group-folders", "origin": ""}
 
     # Reading @GOG whole: its two files become one release. The preview says so and saves nothing.
     page = client.post("/admin/places/preview", data={**fields, "bundle": "GOG"}).text
@@ -625,13 +625,13 @@ def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tm
     make(tmp_path, "lib/Game A/@P2P/Game.A.v1/game.exe", 100)
     make(tmp_path, "lib/Game A/setup.exe", 100)
     client, conn = server["client"], server["conn"]
-    add_place(client, library="Games", path=str(tmp_path / "lib"), layout="at-folders")
+    add_place(client, library="Games", path=str(tmp_path / "lib"), layout="group-folders")
     assert run_once(server["agent"]) is True
     page = client.get("/admin/layouts").text
-    assert "at-folders" in page and "children" in page and "{game}/{folder}" in page and "Games" in page
+    assert "group-folders" in page and "release-folders" in page and "{game}/{folder}" in page and "Games" in page
 
     # A pattern for files straight in a game folder: the preview shows the installer becoming a release.
-    form = {"old": "at-folders", "name": "at-folders", "about": "",
+    form = {"old": "group-folders", "name": "group-folders", "about": "",
             "pattern_0": "{game}/@{group}/{release}", "expected_0": "on",
             "pattern_1": "{game}/{folder}", "pattern_2": "{game}/{file}", "expected_2": "on"}
     page = client.post("/admin/layouts/preview", data=form).text
@@ -657,8 +657,8 @@ def test_a_layout_is_edited_previewed_and_applied_to_every_place_that_uses_it(tm
     places = client.get("/api/v1/agents/me/places", headers=headers).json()["places"]
     assert [(p["layout"], p["depth"]) for p in places] == [("mine", 3)]
     assert "is used by a place" in client.post("/admin/layouts/delete", data={"name": "mine"}).text
-    assert client.post("/admin/layouts/delete", data={"name": "children"}, follow_redirects=False).status_code == 303
-    assert "children" not in [r[0] for r in conn.execute("SELECT name FROM layouts")]
+    assert client.post("/admin/layouts/delete", data={"name": "release-folders"}, follow_redirects=False).status_code == 303
+    assert "release-folders" not in [r[0] for r in conn.execute("SELECT name FROM layouts")]
 
 
 def test_the_layout_form_refuses_bad_patterns_and_names(server):

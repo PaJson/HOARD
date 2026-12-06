@@ -85,7 +85,7 @@ def test_the_category_and_depth_come_from_the_layout():
     from helpers import LAYOUTS
 
     assert {name: (lay.category, lay.depth) for name, lay in LAYOUTS.items()} == {
-        "at-folders": ("games", 3), "children": ("games", 3), "movies": ("movies", 3), "shows": ("tv", None)}
+        "group-folders": ("games", 3), "release-folders": ("games", 3), "movies": ("movies", 3), "shows": ("tv", None)}
     from hoard import layouts
 
     assert layouts.Layout("flat", "games", (("{game}/{release}", True),)).depth == 2

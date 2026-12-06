@@ -16,12 +16,17 @@ def decide(rules=None, title="Game", **release):
 
 
 def test_an_at_folder_of_the_game_itself_is_its_origin():
-    role, tag, origin, by, rule, rule_id = decide(folder="GitHub")
-    assert (role, tag, origin, by) == ("main", None, "GitHub", "rule")
-    assert rule_id is not None and rule == f"#{rule_id} @GitHub"
-    assert TEMPLATE.by_id[rule_id].pattern.startswith("GOG|")
-    # A folder no rule knows is the game itself too, so nothing disappears; the rule text says so.
+    from helpers import example_rules
+
+    # The template knows no one's origin folders: a folder no rule knows is the game itself, so nothing disappears.
+    assert decide(folder="GitHub") == ("main", None, "GitHub", "rule", "no rule @GitHub", None)
     assert decide(folder="Zzz") == ("main", None, "Zzz", "rule", "no rule @Zzz", None)
+    # A list of one's own names them, with the same outcome.
+    rules = example_rules()
+    role, tag, origin, by, rule, rule_id = classify(ReleaseIn(label="x", delivery="files", folder="GitHub"), "Game",
+                                                    rules)
+    assert (role, tag, origin, by) == ("main", None, "GitHub", "rule")
+    assert rule_id is not None and rule == f"#{rule_id} @GitHub" and rules.by_id[rule_id].pattern.startswith("GOG|")
     # @ names: case matters.
     assert decide(folder="gog")[4] == "no rule @gog"
 
