@@ -23,6 +23,8 @@ RULE_TITLES = {
     "loose-file": "Loose file where only folders are expected (ignored)",
     "empty": "Empty folder",
     "spelling": "Same game, different spelling in different libraries",
+    "catalog-name": "Same title in the catalog, different folder names in different libraries",
+    "no-id": "Movie or show folder without an id (not looked up in a catalog)",
     "name-hint": "Name suggests a different kind, or a rule asks to confirm it (hint only)",
 }
 
@@ -177,4 +179,37 @@ def spelling_findings(libraries: list[tuple[str, list[str]]]) -> list[Finding]:
             names = sorted(variants, key=str.casefold)
             where = "; ".join(f"'{n}' in {', '.join(variants[n])}" for n in names)
             found.append(Finding("spelling", " / ".join(names), f"{where}: use one spelling everywhere"))
+    return sorted(found, key=lambda f: f.path.casefold())
+
+
+def folder_name(title: str) -> str:
+    """Return a catalog title written as a folder name may be: ':' after a word as '-', what Windows forbids as '_'.
+
+    The same naming rules matching.search_term undoes: "Halo: Reach" is "Halo- Reach".
+    """
+    name = re.sub(r"(?<=\w)\s*:\s+", "- ", title)
+    name = re.sub(r'[<>:"/\\|?*]', "_", name)
+    return name.rstrip(". ")
+
+
+def catalog_name_findings(groups: list[tuple[str, list[tuple[str, str]]]]) -> list[Finding]:
+    """Find titles a catalog matched whose folders have other names in different libraries.
+
+    `groups` holds per matched title the catalog's title and its folders as (library, folder name) pairs. Names that
+    differ only in case or spaces are left to spelling_findings(); the advice is the catalog's title as a folder name.
+    """
+    found = []
+    for title, folders in groups:
+        names: dict[str, list[str]] = {}
+        for library, name in folders:
+            names.setdefault(name, [])
+            if library not in names[name]:
+                names[name].append(library)
+        if len({lib for lib, _n in folders}) < 2 or len({group_key(n) for n in names}) < 2:
+            continue
+        ordered = sorted(names, key=str.casefold)
+        where = "; ".join(f"'{n}' in {', '.join(names[n])}" for n in ordered)
+        found.append(Finding("catalog-name", " / ".join(ordered),
+                             f"{where}: the catalog calls it “{title}”; one name everywhere, such as"
+                             f" '{folder_name(title)}', keeps them together for every tool"))
     return sorted(found, key=lambda f: f.path.casefold())

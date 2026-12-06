@@ -10,21 +10,22 @@
 {% endmacro %}
 {% block content %}
 <h1>Folder check</h1>
-<p class="meta">Game folders that do not follow the folder rules (see <a href="/admin/rules">Rules</a>), judged from
-what each place's last scan reported, as <code>check-folders.sh</code> judges the folders themselves. Problems still
-scan; nothing disappears, but a misplaced folder may land in the wrong section. Hints only ask you to look. Paths
-are relative to the place's folder. Renamed or moved folders show here after the next scan.</p>
+<p class="meta">Game folders that do not follow the folder rules (see <a href="/admin/rules">Rules</a>), movie and
+show folders without an id, and titles named differently in different libraries, judged from what each place's last
+scan reported. Problems still scan; nothing disappears, but a misplaced folder may land in the wrong section. Hints
+only ask you to look. Paths are relative to the place's folder. Renamed or moved folders show here after the next
+scan.</p>
 
 {% for p in places %}
-<h2>{{ p.name }} <span class="sum">{{ p.games|plural('game folder') }} &middot; {{ p.problems|plural('problem') }} &middot; {{ p.hints|plural('hint') }}</span></h2>
+<h2>{{ p.name }} <span class="sum">{{ p.games|plural(p.noun) }} &middot; {{ p.problems|plural('problem') }} &middot; {{ p.hints|plural('hint') }}</span></h2>
 <p class="meta">{{ p.where }} &middot; layout {{ p.layout }} &middot; source id {{ p.id }} &middot; last scan {{ p.snapshot|utc if p.snapshot else 'never' }}</p>
 {% for group in p.groups %}{{ findings(group) }}{% else %}<p class="ok">All good.</p>{% endfor %}
 {% else %}
-<p class="empty">No game library has been scanned yet.</p>
+<p class="empty">No library has been scanned yet.</p>
 {% endfor %}
 
 {% if places|length > 1 %}
-<h2>Across the libraries <span class="sum">{{ spelling|length|plural('problem') }}</span></h2>
-{% if spelling %}{{ findings({'title': spelling_title, 'findings': spelling}) }}{% else %}<p class="ok">Every game is spelled the same everywhere.</p>{% endif %}
+<h2>Across the libraries <span class="sum">{{ across|sum(attribute='findings', start=[])|length|plural('problem') }}</span></h2>
+{% for group in across %}{{ findings(group) }}{% else %}<p class="ok">Every title has one folder name everywhere.</p>{% endfor %}
 {% endif %}
 {% endblock %}

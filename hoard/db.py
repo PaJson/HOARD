@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS releases (
 -- about it. Items find their work by category and group key; nothing in items points here, so a rescan never
 -- touches a work. status: pending (to look up), matched, review (a person must pick) or not_found.
 -- confirmed: a person decided (picked a match or said there is none); the lookup leaves it alone.
+-- title is the catalog's own (TMDB: the international one); original_title the original-language one (TMDB only).
 CREATE TABLE IF NOT EXISTS works (
     id           INTEGER PRIMARY KEY,
     category     TEXT NOT NULL,
@@ -98,6 +99,7 @@ CREATE TABLE IF NOT EXISTS works (
     status       TEXT NOT NULL DEFAULT 'pending',
     confirmed    INTEGER NOT NULL DEFAULT 0,
     title        TEXT,
+    original_title TEXT,
     description  TEXT,
     genres       TEXT NOT NULL DEFAULT '[]',
     release_year INTEGER,
@@ -223,6 +225,18 @@ CREATE TABLE IF NOT EXISTS layouts (
     about    TEXT NOT NULL DEFAULT '',
     videos   TEXT NOT NULL DEFAULT '',
     rest     TEXT NOT NULL DEFAULT 'misplaced'
+);
+
+-- A library's own settings (a library is the name its sources share, sources.label; one without a row has the
+-- defaults). titles: a JSON list of where its titles come from, in order: catalogs ("igdb", "tmdb") and "folder",
+-- the folder's own name, which is always the last resort. original: when a catalog's original-language title is
+-- shown instead of its international one (always, latin: when written in Latin letters, never). show_other: the
+-- other of the two follows in brackets when they differ.
+CREATE TABLE IF NOT EXISTS libraries (
+    name       TEXT PRIMARY KEY,
+    titles     TEXT NOT NULL DEFAULT '["folder"]',
+    show_other INTEGER NOT NULL DEFAULT 0,
+    original   TEXT NOT NULL DEFAULT 'latin'
 );
 
 -- Each folder place's last tree from the folder agent (gzipped JSON as hoard/layouts.py reads it), so a changed

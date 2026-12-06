@@ -107,7 +107,7 @@
       <span class="tags">{% for t in it.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>
       {% endif %}
     </div>
-    <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
+    <div class="ptitle">{{ it.title }}{% if it.also %} <span class="also">({{ it.also }})</span>{% endif %}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
     {# The date (or what the list is sorted by) first, then the count: releases, versions, or seasons and episodes. #}
     <div class="pmeta">{% if sort == 'size' and it.total_size is not none %}<span>{{ it.total_size|filesize }}</span>{% elif sort == 'updated' and it.updated_day %}<span>updated {{ it.updated_day }}</span>{% elif sort == 'year' %}<span>{{ it.year or 'year unknown' }}</span>{% elif it.day %}<span>added {{ it.day }}</span>{% endif %}<span>{% if it.seasons is not none %}{{ it.seasons|plural('season') }}, {% endif %}{{ it.count|plural(cat.count_noun) }}{% if it.editions > 1 %}, {{ it.editions|plural('edition') }}{% endif %}</span></div>
     <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>

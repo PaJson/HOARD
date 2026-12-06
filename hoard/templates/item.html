@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% from "_row.html" import node %}
-{% block title %}{{ item.title }} &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block title %}{{ title.text }} &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a class="back" data-back href="{{ nav.back }}" title="Back to the list">&larr; {{ cat.name }}</a> <span class="here">&rsaquo; {{ item.title }}</span>
+<p class="crumbs"><a class="back" data-back href="{{ nav.back }}" title="Back to the list">&larr; {{ cat.name }}</a> <span class="here">&rsaquo; {{ title.text }}</span>
   {% if nav.position %}<span class="prevnext">
     {% if nav.prev %}<a class="back step" rel="prev" href="{{ nav.prev.href }}" title="Previous in the list: {{ nav.prev.title }} (left arrow key)">&lsaquo; <span class="step-title">{{ nav.prev.title }}</span></a>{% endif %}
     <span class="meta">{{ nav.position[0] }} of {{ nav.position[1] }}</span>
@@ -12,13 +12,13 @@
 <div class="item-head">
   <div class="cover large">
     {% if work and work.cover %}<img src="/covers/{{ work.cover }}.jpg" alt="Cover of {{ work.title }}">{% else %}
-    <span class="initial">{{ item.title[:1]|upper }}</span>{% endif %}
+    <span class="initial">{{ title.text[:1]|upper }}</span>{% endif %}
     {% if origins %}
     <span class="badges">{% for b in origins %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
     {% endif %}
   </div>
   <div>
-    <h1>{{ item.title }}</h1>
+    <h1>{{ title.text }}{% if title.also %} <span class="also">({{ title.also }})</span>{% endif %}</h1>
     {% if catalog %}
     <p class="meta catalog">
       {%- for p in catalog %}{{ ' · ' if not loop.first }}

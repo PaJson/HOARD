@@ -60,9 +60,9 @@ def lookup_pending(conn: sqlite3.Connection, client: Details, covers: Path | Non
         found = work_fields(work["category"], answer) if answer else None
         with conn:
             if found:
-                conn.execute("UPDATE works SET status='matched', title=?, description=?, genres=?, release_year=?,"
-                             " cover=?, url=?, checked_at=? WHERE id=?",
-                             (found["title"], found["description"], json.dumps(found["genres"]),
+                conn.execute("UPDATE works SET status='matched', title=?, original_title=?, description=?, genres=?,"
+                             " release_year=?, cover=?, url=?, checked_at=? WHERE id=?",
+                             (found["title"], found["original_title"], found["description"], json.dumps(found["genres"]),
                               found["release_year"], found["cover"], found["url"], db.utcnow_iso(), work["id"]))
                 conn.execute("INSERT OR REPLACE INTO external_ids (work_id, system, value) VALUES (?, 'tmdb', ?)",
                              (work["id"], found["tmdb_id"]))

@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from modules import app_info
 
-from . import admin_auth, db, enrich, events, matching, media_lookup
+from . import admin_auth, db, enrich, events, libraries, matching, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
 from .deps import get_conn
 from .grouping import GameKey, copy_ids, copy_key, game_keys
@@ -230,6 +230,31 @@ def entry_of(copies: list[sqlite3.Row], count_noun: str = "release") -> dict[str
             "added": added, "updated": updated, "day": added[:10], "updated_day": updated[:10]}
 
 
+def matched_works(conn: sqlite3.Connection, cat: Category, keys: dict[str, GameKey]) -> dict[GameKey, sqlite3.Row]:
+    """Return what the catalog lookup knows of each entry (by its copy key): only matched works."""
+    works: dict[GameKey, sqlite3.Row] = {}
+    for r in conn.execute("SELECT group_key, title, original_title, cover, release_year, genres FROM works"
+                          " WHERE category = ? AND status = 'matched'", (cat.key,)):
+        if cat.key == "games":
+            works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
+        else:
+            # A movie's or show's work is named by its id: "tmdb:65" is the copy key ("tmdb", "65").
+            system, _, value = r["group_key"].partition(":")
+            works.setdefault((system, value), r)
+    return works
+
+
+def title_of(cat: Category, copies: list[tuple[str, str, str]], work: sqlite3.Row | None,
+             libs: dict[str, libraries.Library], view: str | None) -> libraries.Title:
+    """Return the title of an entry from its copies ((library, folder name, added) each) and its matched work.
+
+    The copy with the oldest game comes first: its library is asked first (libraries.choose).
+    """
+    ordered = sorted(copies, key=lambda c: c[2] or "￿")
+    found = {cat.lookup: (work["title"], work["original_title"])} if work and cat.lookup and work["title"] else {}
+    return libraries.choose([libraries.Copy(lib, folder) for lib, folder, _a in ordered], found, libs, view)
+
+
 class ListQuery:
     """The filters, search, sort order and layout of a list page, read from the address."""
 
@@ -292,14 +317,26 @@ def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, 
     names = sorted(set(in_library) | ({library} if library else set()), key=str.casefold)
     tabs = [{"label": name, "n": len(in_library.get(name, ()))} for name in names]
     total = len(copies)
+    works = matched_works(conn, cat, keys)
+    libs = libraries.load(conn)
+    titles = {key: title_of(cat, [(r["library"], r["title"], r["added"]) for r in group], works.get(key), libs,
+                            library) for key, group in copies.items()}
 
     where, params = [base], []
     if library is not None:
         where.append("i.source_id IN (SELECT id FROM sources WHERE label = ?)")
         params.append(library)
     if q.strip():
-        where.append("i.title LIKE ?")
-        params.append(f"%{q.strip()}%")
+        # The folders' names and the catalog's titles all count, so "Witcher 3: Wild Hunt" finds "Witcher 3- Wild Hunt".
+        needle = q.strip().casefold()
+        hits = []
+        for key, group in copies.items():
+            work = works.get(key)
+            names = [r["title"] for r in group] + ([work["title"] or "", work["original_title"] or ""] if work else [])
+            if any(needle in n.casefold() for n in names):
+                hits += [r["id"] for r in group]
+        where.append("i.id IN (SELECT value FROM json_each(?))")
+        params.append(json.dumps(hits))
 
     clause = " AND ".join(where)
     origin_options = [r[0] for r in conn.execute(
@@ -327,7 +364,7 @@ def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, 
     for key, group in copies.items():
         if any(r["id"] in matched for r in group):
             entries.append(entry_of(group, cat.count_noun))
-            entries[-1]["key"] = key
+            entries[-1].update(key=key, title=titles[key].text, also=titles[key].also)
     # Offered when some title here qualifies (or it is the one chosen); listed before the roles.
     for value, (label, field) in reversed(PLACE_FILTERS.items()):
         if has == value or any(e[field] > 1 for e in entries):
@@ -336,15 +373,6 @@ def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, 
         field = PLACE_FILTERS[has][1]
         entries = [e for e in entries if e[field] > 1]
     # What the catalog lookup knows: cover, release year and genres (only for matched works).
-    works: dict[GameKey, sqlite3.Row] = {}
-    for r in conn.execute("SELECT group_key, cover, release_year, genres FROM works"
-                          " WHERE category = ? AND status = 'matched'", (cat.key,)):
-        if cat.key == "games":
-            works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
-        else:
-            # A movie's or show's work is named by its id: "tmdb:65" is the copy key ("tmdb", "65").
-            system, _, value = r["group_key"].partition(":")
-            works.setdefault((system, value), r)
     for entry in entries:
         w = works.get(entry["key"])
         # Without a catalog match the year the agent read from the folder name is used (movies, shows).
@@ -447,12 +475,12 @@ def show(request: Request, item_id: int, f: ListQuery = Depends(),
 
 
 def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dict[str, str],
-                 admin: bool = False) -> list[dict[str, Any]]:
+                 admin: bool = False, heading: libraries.Title | None = None) -> list[dict[str, Any]]:
     """Return the parts of the catalog row under the heading: year, genres, the catalog's links and its state.
 
-    The catalog's own title only shows when it is not the heading in other words (a Swedish folder name for a movie
-    TMDB knows in English); the year in brackets, case and punctuation do not count. A part with `url` is a link,
-    `here` marks a link inside HOARD.
+    `title` is the folder's name. Whichever of it and the catalog's title the heading does not show is named here,
+    unless it is the heading in other words (the year in brackets, case and punctuation do not count). A part with
+    `url` is a link, `here` marks a link inside HOARD.
     """
     system = cat.lookup.upper()
     parts: list[dict[str, Any]] = []
@@ -461,7 +489,11 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
             parts.append({"text": str(work["release_year"])})
         if genres := json.loads(work["genres"] or "[]"):
             parts.append({"text": ", ".join(genres)})
-        if matching.normalize(matching.search_term(title)) != matching.normalize(work["title"]):
+        if heading and heading.catalog:
+            # The heading is the catalog's: the folder's own name is the one to mention.
+            if matching.normalize(matching.search_term(title)) != matching.normalize(heading.text):
+                parts.append({"text": f"Folder: “{title}”"})
+        elif matching.normalize(matching.search_term(title)) != matching.normalize(work["title"]):
             parts.append({"text": f"{system}: “{work['title']}”"})
         if work["url"]:
             parts.append({"text": system, "url": work["url"]})
@@ -584,7 +616,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
                   if u.lower().startswith(("http://", "https://")) and u not in links]
     sources = list(dict.fromkeys(c["source_label"] for c in copies))
 
-    dates = conn.execute(f"SELECT {ADDED_SQL} AS added, {UPDATED_SQL} AS updated FROM items i"
+    dates = conn.execute(f"SELECT i.id, {ADDED_SQL} AS added, {UPDATED_SQL} AS updated FROM items i"
                          f" WHERE i.id IN ({marks})", ids).fetchall()
     added = min((d["added"] for d in dates if d["added"]), default="")[:10]
     updated = max((d["updated"] for d in dates if d["updated"]), default="")[:10]
@@ -593,10 +625,16 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
         work = enrich.work_for(conn, cat.key, item["title"])
     else:
         work = media_lookup.work_of(conn, cat.key, item) if cat.lookup else None
+    # The same title as the list it came from shows: the library's tab (?library=) follows its own title list.
+    keys = game_keys(conn) if cat.key == "games" else {}
+    added_of = {d["id"]: d["added"] for d in dates}
+    title = title_of(cat, [(c["source_label"], c["title"], added_of.get(c["id"]) or "") for c in copies],
+                     matched_works(conn, cat, keys).get(copy_key(keys, cat.key, item["title"], item["external_ids"])),
+                     libraries.load(conn), f.library)
     return templates.TemplateResponse(request, "item.html", {
         "cat": cat, "fields": fields, "item": item, "origins": found, "sections": sections, "sources": sources,
-        "nav": neighbours(conn, cat, item_id, f),
-        "work": work, "catalog": catalog_line(cat, item["title"], work, catalog_links, admin),
+        "nav": neighbours(conn, cat, item_id, f), "title": title,
+        "work": work, "catalog": catalog_line(cat, item["title"], work, catalog_links, admin, title),
         # An agent's own description wins over the catalog's.
         "description": next((c["description"] for c in copies if c["description"]), None)
         or (work["description"] if work else None),

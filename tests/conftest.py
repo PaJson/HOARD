@@ -75,8 +75,9 @@ def folder_check(tmp_path):
             for group in place["groups"]:
                 for f in group["findings"]:
                     found.setdefault(f.rule, {})[f.path] = f
-        for f in report["spelling"]:
-            found.setdefault("spelling", {})[f.path] = f
+        for group in report["across"]:
+            for f in group["findings"]:
+                found.setdefault(f.rule, {})[f.path] = f
         return found
 
     return run

@@ -3,18 +3,27 @@
 {% block title %}Review &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
 <h1>Review</h1>
-<p class="meta">
-  IGDB lookup: {{ counts.matched }} matched &middot; {{ counts.review }} unsure &middot; {{ counts.not_found }} not found
-  {% if counts.pending %}&middot; {{ counts.pending }} waiting{% endif %}
-</p>
+<p class="meta">Titles the catalog lookup could not settle alone, per category. Each section folds away and stays as you
+left it.
+  <span class="fold-all meta">sections: <button type="button" class="link" data-folds="open">open all</button> &middot;
+  <button type="button" class="link" data-folds="close">close all</button></span></p>
 {% if not configured %}
 <p class="warn">IGDB is not set up: put IGDB_CLIENT_ID and IGDB_CLIENT_SECRET in the server's .env and restart it.</p>
 {% endif %}
 
-<h2>Which game is it? <span class="sum">{{ unsure|length }}</span></h2>
-<p class="meta">Pick the right one, search under another name, or say it is not on IGDB.</p>
-{% for w in unsure %}{{ work_card(w, configured, '/review') }}{% else %}<p class="empty">Nothing to decide.</p>{% endfor %}
-
-<h2>Not found <span class="sum">{{ missing|length }}</span></h2>
-{% for w in missing %}{{ work_card(w, configured, '/review') }}{% else %}<p class="empty">Every game was found.</p>{% endfor %}
+{% for g in groups %}
+<details class="fold"><summary><h2 id="{{ g.cat.key }}">{{ g.cat.name }} <span class="sum">{{ (g.unsure|length + g.missing|length)|plural('title') }} to settle</span></h2></summary>
+<p class="meta">
+  {{ g.catalog }} lookup: {{ g.counts.matched }} matched &middot; {{ g.counts.review }} unsure &middot; {{ g.counts.not_found }} not found
+  {% if g.counts.pending %}&middot; {{ g.counts.pending }} waiting{% endif %}
+</p>
+<details class="fold"><summary><h3 id="{{ g.cat.key }}-unsure">Which {{ g.cat.noun }} is it? <span class="sum">{{ g.unsure|length }}</span></h3></summary>
+<p class="meta">Pick the right one, search under another name, or say it is not on {{ g.catalog }}.</p>
+{% for w in g.unsure %}{{ work_card(w, configured, '/review') }}{% else %}<p class="empty">Nothing to decide.</p>{% endfor %}
+</details>
+<details class="fold"><summary><h3 id="{{ g.cat.key }}-missing">Not found <span class="sum">{{ g.missing|length }}</span></h3></summary>
+{% for w in g.missing %}{{ work_card(w, configured, '/review') }}{% else %}<p class="empty">Every {{ g.cat.noun }} was found.</p>{% endfor %}
+</details>
+</details>
+{% endfor %}
 {% endblock %}
