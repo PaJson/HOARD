@@ -161,7 +161,7 @@ def check_lookup(web, conn, app, libs):
     conn.commit()
     assert "2002 · Drama, Music · TMDB: “Eight Mile” · <a" in web.get(f"/movies/{items['8 Mile (2002)']}").text
     assert "TMDB: not found under this id · <a" in web.get(f"/movies/{items['Gone (2001)']}").text
-    assert "An alien lives with a family." in web.get(f"/tv/{items['ALF']}").text
+    assert "An alien lives with a family." in web.get(f"/tv-shows/{items['ALF']}").text
     assert web.get("/covers/tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg").content.startswith(b"poster")
     admin = web.get("/admin").text
     movies = admin[admin.index("<td>Movies</td>"):]

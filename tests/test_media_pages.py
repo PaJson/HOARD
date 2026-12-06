@@ -83,8 +83,8 @@ def test_a_movie_page_lists_both_copies_and_links_to_tmdb(site):
 
 def test_a_show_page_has_seasons_and_extras(site):
     web, _conn, items, *_ = site
-    assert titles(web.get("/tv?view=grid").text) == ["ALF"]
-    page = web.get(f"/tv/{items['ALF']}").text
+    assert titles(web.get("/tv-shows?view=grid").text) == ["ALF"]
+    page = web.get(f"/tv-shows/{items['ALF']}").text
     assert "2 seasons, 2 episodes" in page and 'href="https://thetvdb.com/dereferrer/series/78020"' in page
     assert "<h2>Seasons</h2>" in page and "<h2>Extras</h2>" in page
     assert "Season 01 (1986-1987) · 1 episode" in page

@@ -117,3 +117,27 @@ def test_game_patterns_are_read_and_a_file_pattern_takes_loose_files(tmp_path, m
     (game,) = scan_library(lib, notes, layout=files)
     assert sorted(r["label"] for r in game["releases"]) == ["Game.v1-GRP", "setup.exe", "setup.exe"]
     assert notes == []
+
+
+def test_a_birth_time_with_wrong_ext4_epoch_bits_is_moved_back():
+    from datetime import UTC, datetime
+
+    from hoard.layouts import repair_time
+
+    now = datetime(2026, 12, 7, tzinfo=UTC)
+    # Seen on optiplex: 2160 and 2432 are 2023-12-23 plus one and three steps of 2**32 seconds.
+    assert repair_time("2160-01-30T00:19:17Z", now) == "2023-12-23T17:51:01Z"
+    assert repair_time("2432-04-13T13:15:46Z", now) == "2023-12-23T17:50:58Z"
+    # A time that is not in the future, or not a time, is left alone.
+    assert repair_time("2023-12-23T17:51:04Z", now) == "2023-12-23T17:51:04Z"
+    assert repair_time(None, now) is None and repair_time("soon", now) == "soon"
+
+
+def test_the_tv_shows_pages_live_at_tv_shows(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from hoard.main import create_app
+
+    client = TestClient(create_app(str(tmp_path / "t.sqlite3")))
+    assert client.get("/tv-shows").status_code == 200
+    assert client.get("/tv").status_code == 404

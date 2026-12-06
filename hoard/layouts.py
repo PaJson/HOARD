@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 # A layout's kind and the category its libraries hold.
@@ -211,6 +212,31 @@ def totals(node: dict[str, Any]) -> tuple[int, int, str | None]:
     return size, count, newest
 
 
+# ext4 keeps a time as 32 bits of seconds plus two epoch bits; a file written with wrong epoch bits shows a birth
+# time whole steps of 2**32 seconds (136 years) late: 2160, 2297, 2434 (seen on optiplex's /srv/Media, 2026-12-07).
+EPOCH_STEP = timedelta(seconds=2**32)
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def repair_time(stamp: str | None, now: datetime | None = None) -> str | None:
+    """Return a time the agent sent, moved back by whole 2**32 s steps when it lies in the future (see EPOCH_STEP).
+
+    Only an exact step is undone, so the low 32 bits, which ext4 stored right, keep the real time to the second.
+    """
+    if not stamp:
+        return stamp
+    try:
+        when = datetime.strptime(stamp, TIME_FORMAT).replace(tzinfo=UTC)
+    except ValueError:
+        return stamp
+    limit = (now or datetime.now(UTC)) + timedelta(days=1)
+    if when <= limit:
+        return stamp
+    while when > limit:
+        when -= EPOCH_STEP
+    return when.strftime(TIME_FORMAT) if when.year >= 1980 else None
+
+
 def _release(label: str, node: dict[str, Any], path: str, origin: str | None = None, folder: str | None = None,
              role: str | None = None) -> dict[str, Any]:
     """Build one snapshot release for a file or folder of the tree, with size, count and dates.
@@ -228,7 +254,7 @@ def _release(label: str, node: dict[str, Any], path: str, origin: str | None = N
         "location": {"type": "server_path", "path": path, "is_dir": is_folder(node)},
         "size_bytes": size,
         "file_count": count,
-        "created_at": node.get("created"),
+        "created_at": repair_time(node.get("created")),
         "modified_at": newest,
     }
 
