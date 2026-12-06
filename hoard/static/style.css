@@ -34,6 +34,8 @@ html { scroll-padding-top: 72px; }
 .top { display: flex; align-items: center; gap: 24px; height: 56px; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .08em; color: var(--text); font-size: 18px; }
 .brand:hover { text-decoration: none; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-tag { font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--muted); white-space: nowrap; }
 .brand img { display: block; }
 .top nav { display: flex; gap: 18px; }
 .top nav a { color: var(--muted); white-space: nowrap; }
@@ -464,3 +466,8 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
   .games.list .c-origin, .games.list .c-dl, .games.list .c-size, .games.list .c-upd { display: none; }
 }
 .adm.rules td.becomes { white-space: nowrap; }
+
+/* The tagline under the name would crowd the menu on a narrow window. */
+@media (max-width: 800px) {
+  .brand-tag { display: none; }
+}

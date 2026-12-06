@@ -519,6 +519,7 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 ### Library order (branch `library-order`, 2026-12-06, asked by the maintainer)
 
 - Libraries had no order but their names. `libraries.position` (nullable, schema change, no wipe: `ALTER TABLE libraries ADD COLUMN position INTEGER`) gives each library a place; `libraries.order` sorts the placed ones by position, then the unplaced by name. Up and Down buttons under Settings in the Admin table (`POST /admin/libraries/move`, `libraries.move`: every library gets a position first, then it swaps with its neighbour). The order also decides the source tabs of the category pages and the places on the Folder check page; "All" stays first, Origin drop-downs stay alphabetical. A rename keeps the position; a library joined into another takes that one's.
+- Same branch, asked by the maintainer: the name's version and tagline (`v0.9.0 · Don't trust the stores to stay online.`) sit under "HOARD" in the top bar of every page (hidden below 800 px) instead of in a footer that only some pages had; the footer is left only for TMDB's attribution on movie and show pages.
 
 ### Open decisions and ideas
 
