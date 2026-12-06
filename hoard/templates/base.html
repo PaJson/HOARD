@@ -14,7 +14,7 @@
 <body class="{% block body_class %}{% endblock %}">
   <header class="topbar">
     <div class="top">
-      <a class="brand" href="/"><img src="{{ static_url('logo.png') }}" alt="" width="32" height="32">{{ app_info.APP_NAME }}</a>
+      <a class="brand" href="/"><img src="{{ static_url('logo.png') }}" alt="" width="32" height="32"><span class="brand-text"><span class="brand-name">{{ app_info.APP_NAME }}</span><span class="brand-tag">v{{ app_info.__version__ }} &middot; {{ app_info.APP_TAGLINE }}</span></span></a>
       <nav>
         {% for c in nav_categories(request) %}
         <a href="{{ c.url }}" class="{{ 'active' if request.url.path == c.url or request.url.path.startswith(c.url ~ '/') }}">{{ c.name }}</a>
@@ -42,10 +42,12 @@
   <main>
     {% block content %}{% endblock %}
   </main>
+  {# The name, version and tagline are in the top bar; the footer only carries TMDB's attribution. #}
+  {% if cat is defined and cat.lookup == 'tmdb' %}
   <footer>
-    {{ app_info.APP_NAME }} v{{ app_info.__version__ }} &middot; {{ app_info.APP_TAGLINE }}
-    {% if cat is defined and cat.lookup == 'tmdb' %}{% include '_tmdb.html' %}{% endif %}
+    {% include '_tmdb.html' %}
   </footer>
+  {% endif %}
   {% endblock %}
 </body>
 </html>

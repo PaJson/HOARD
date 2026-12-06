@@ -6,7 +6,9 @@
   <tr{% if not loop.first %} class="more"{% endif %}>
     <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>
       <br><span class="meta">titles: {{ lib.title_text }}</span>
-      <br><a class="rule-link lib-rename" href="/admin?library={{ lib.name|urlencode }}#library-form" title="Name and titles of this library, every place of it at once">Settings</a>{% endif %}</td>
+      <br><a class="rule-link lib-rename" href="/admin?library={{ lib.name|urlencode }}#library-form" title="Name and titles of this library, every place of it at once">Settings</a>
+      <form method="post" action="/admin/libraries/move" class="rule-btn lib-move"><input type="hidden" name="name" value="{{ lib.name }}">
+        <button type="submit" name="dir" value="up" title="Move up: tabs follow this order">&uarr;</button><button type="submit" name="dir" value="down" title="Move down: tabs follow this order">&darr;</button></form>{% endif %}</td>
     <td>{{ p.where }}<br><span class="meta">{{ p.kind }} &middot; source id {{ p.id }}</span></td>
     <td>{% if p.layout %}{{ p.layout }}{% if p.origin or p.bundle %}<br><span class="meta">{% if p.origin %}origin {{ p.origin }}{% endif %}{% if p.origin and p.bundle %} &middot; {% endif %}{% if p.bundle %}whole: {% for b in p.bundle %}@{{ b }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</span>{% endif %}{% endif %}</td>
     <td class="num">{{ p.current }}</td>

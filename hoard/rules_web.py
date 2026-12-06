@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import events, layouts, own_rules, rule_set
+from . import events, layouts, libraries, own_rules, rule_set
 from .admin_auth import ADMIN
 from .categories import MEDIA_IDS
 from .classify import MATCHES, ROLES, SCOPES, Rules, release_words, scope_of, tokens_of
@@ -384,8 +384,9 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
     no_id = media_without_id(conn)
     places = []
     titles = []
-    for src in conn.execute("SELECT id, label, root_path, layout, last_snapshot_at FROM sources"
-                            " ORDER BY label COLLATE NOCASE, id"):
+    rank = {name: n for n, name in enumerate(libraries.order(conn))}
+    for src in sorted(conn.execute("SELECT id, label, root_path, layout, last_snapshot_at FROM sources"),
+                      key=lambda r: (rank[r["label"]], r["id"])):
         games = by_source.get(src["id"], {})
         layout = known.get(src["layout"] or "")
         media = no_id.get(src["id"], []) if layout is not None and layout.kind != "games" else None

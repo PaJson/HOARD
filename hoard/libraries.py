@@ -74,6 +74,38 @@ def save(conn: sqlite3.Connection, library: Library) -> None:
                       library.original if library.original in ORIGINAL else DEFAULT_ORIGINAL))
 
 
+def order(conn: sqlite3.Connection, names: Iterable[str] | None = None) -> list[str]:
+    """Return library names in the admin's order: the placed ones by position, then the others by name.
+
+    `names` are the libraries to order; by default every library that has a source.
+    """
+    if names is None:
+        names = [r["label"] for r in conn.execute("SELECT DISTINCT label FROM sources")]
+    placed = {r["name"]: r["position"] for r in conn.execute("SELECT name, position FROM libraries")
+              if r["position"] is not None}
+    return sorted(set(names), key=lambda n: (n not in placed, placed.get(n, 0), n.casefold(), n))
+
+
+def move(conn: sqlite3.Connection, name: str, up: bool) -> bool:
+    """Move a library one step up or down; False when it is not there or already at that end.
+
+    Every library gets a position first, so the order shown is the order stored.
+    """
+    names = order(conn)
+    if name not in names:
+        return False
+    at = names.index(name)
+    to = at - 1 if up else at + 1
+    if not 0 <= to < len(names):
+        return False
+    names[at], names[to] = names[to], names[at]
+    with conn:
+        for position, each in enumerate(names):
+            conn.execute("INSERT INTO libraries (name, position) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET"
+                         " position = excluded.position", (each, position))
+    return True
+
+
 def rename(conn: sqlite3.Connection, old: str, new: str) -> bool:
     """Give a library (every source with its name, and its settings) a new name; True when it joined another.
 

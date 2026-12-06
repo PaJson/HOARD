@@ -405,10 +405,10 @@ def test_games_page_is_a_fixed_header_over_a_scrolling_panel_with_the_letter_bar
     chrome, panel = html.index('class="chrome"'), html.index('class="panel"')
     scroller, alpha = html.index('class="scroller"'), html.index('class="alpha"')
     assert chrome < panel < alpha < scroller
-    # Other pages keep the ordinary scrolling page, with the footer.
+    # Other pages keep the ordinary scrolling page. The version and tagline are in the top bar of every page.
     start = web[0].get("/").text
-    assert '<body class="">' in start and 'class="panel"' not in start and "<footer>" in start
-    assert "<footer>" not in html
+    assert '<body class="">' in start and 'class="panel"' not in start
+    assert "stay online" in html and "stay online" in start and "<footer>" not in start and "<footer>" not in html
 
 
 def test_letter_script_ships_with_the_page(web):

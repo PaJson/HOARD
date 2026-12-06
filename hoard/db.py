@@ -235,9 +235,11 @@ CREATE TABLE IF NOT EXISTS layouts (
 -- defaults). titles: a JSON list of where its titles come from, in order: catalogs ("igdb", "tmdb") and "folder",
 -- the folder's own name, which is always the last resort. original: when a catalog's original-language title is
 -- shown instead of its international one (always, latin: when written in Latin letters, never). show_other: the
--- other of the two follows in brackets when they differ.
+-- other of the two follows in brackets when they differ. position: its place in the order of the tabs and the
+-- Admin table (NULL: not placed yet, after the placed ones, by name).
 CREATE TABLE IF NOT EXISTS libraries (
     name       TEXT PRIMARY KEY,
+    position   INTEGER,
     titles     TEXT NOT NULL DEFAULT '["folder"]',
     show_other INTEGER NOT NULL DEFAULT 0,
     original   TEXT NOT NULL DEFAULT 'latin'

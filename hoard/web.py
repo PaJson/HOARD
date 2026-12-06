@@ -316,7 +316,7 @@ def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, 
         copies.setdefault(key, []).append(r)
         in_library.setdefault(r["library"], set()).add(key)
     # A tab per library that has something in this category (or is the one chosen).
-    names = sorted(set(in_library) | ({library} if library else set()), key=str.casefold)
+    names = libraries.order(conn, set(in_library) | ({library} if library else set()))
     tabs = [{"label": name, "n": len(in_library.get(name, ()))} for name in names]
     total = len(copies)
     works = matched_works(conn, cat, keys)
