@@ -24,6 +24,10 @@ log = logging.getLogger("hoard.enrich")
 # Categories that have a catalog to look things up in; others simply have no works.
 CATEGORIES = ("games",)
 BATCH = 25
+# The works the review page lists: unsure or not found, not settled by a person; movies and shows only when they
+# were searched by name (a folder without an id).
+WAITING = ("status IN ('review', 'not_found') AND confirmed = 0"
+           " AND (category = 'games' OR (category IN ('movies', 'tv') AND group_key LIKE 'title:%'))")
 # How long the thread rests when there is nothing to do, or after IGDB could not be reached.
 IDLE_SECONDS = 3600
 RETRY_SECONDS = 600

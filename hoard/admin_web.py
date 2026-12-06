@@ -96,7 +96,7 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
 # The outside catalogs: name, whether a person reviews unsure matches, and the .env settings that switch it on.
 CATALOGS = {
     "igdb": ("IGDB", True, "IGDB_CLIENT_ID and IGDB_CLIENT_SECRET"),
-    "tmdb": ("TMDB", False, "TMDB_TOKEN (the API Read Access Token from themoviedb.org/settings/api)"),
+    "tmdb": ("TMDB", True, "TMDB_TOKEN (the API Read Access Token from themoviedb.org/settings/api)"),
 }
 
 
@@ -105,7 +105,8 @@ def catalogs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     on = {"igdb": credentials() is not None, "tmdb": tmdb.token() is not None}
     found = []
     for key, (name, review, off) in CATALOGS.items():
-        served = [{"name": c.name, **enrich.counts(conn, c.key)} for c in CATEGORIES.values() if c.lookup == key]
+        served = [{"name": c.name, "key": c.key, **enrich.counts(conn, c.key)} for c in CATEGORIES.values()
+                  if c.lookup == key]
         if served:
             found.append({"name": name, "on": on[key], "review": review, "off": off, "categories": served})
     return found

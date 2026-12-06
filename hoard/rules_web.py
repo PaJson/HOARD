@@ -31,7 +31,7 @@ from .folder_check import (
     spelling_findings,
     suggest_name,
 )
-from .grouping import copy_key, game_keys
+from .grouping import copy_key, title_keys
 from .web import templates
 
 router = APIRouter()
@@ -433,10 +433,11 @@ def catalog_groups(conn: sqlite3.Connection) -> list[tuple[str, list[tuple[str, 
 
     Games are joined by their IGDB game, movies and shows by their id; the original-language title comes first.
     """
-    keys = game_keys(conn)
+    keys = {c: title_keys(conn, c) for c in ("games", "movies", "tv")}
     titles: dict[tuple[str, tuple[str, str]], str] = {}
-    for w in conn.execute("SELECT w.category, w.group_key, w.title, w.original_title, e.value AS igdb FROM works w"
-                          " LEFT JOIN external_ids e ON e.work_id = w.id AND e.system = 'igdb'"
+    for w in conn.execute("SELECT w.category, w.group_key, w.title, w.original_title, e.value AS igdb, t.value AS tmdb"
+                          " FROM works w LEFT JOIN external_ids e ON e.work_id = w.id AND e.system = 'igdb'"
+                          " LEFT JOIN external_ids t ON t.work_id = w.id AND t.system = 'tmdb'"
                           " WHERE w.status = 'matched' AND w.title IS NOT NULL"):
         title = w["original_title"] or w["title"]
         if w["category"] == "games":
@@ -444,12 +445,15 @@ def catalog_groups(conn: sqlite3.Connection) -> list[tuple[str, list[tuple[str, 
                 titles[("games", ("igdb", w["igdb"]))] = title
         else:
             system, _, value = w["group_key"].partition(":")
+            if system == "title":
+                # Found by name: its copies are keyed by the TMDB entry (grouping.title_keys).
+                system, value = "tmdb", w["tmdb"] or ""
             titles[(w["category"], (system, value))] = title
     groups: dict[tuple[str, tuple[str, str]], list[tuple[str, str]]] = {}
     for r in conn.execute("SELECT i.category, i.title, i.external_ids, s.label FROM items i"
                           " JOIN sources s ON s.id = i.source_id WHERE i.missing_since IS NULL"
                           " AND i.category IN ('games', 'movies', 'tv')"):
-        key = (r["category"], copy_key(keys, r["category"], r["title"], r["external_ids"]))
+        key = (r["category"], copy_key(keys[r["category"]], r["category"], r["title"], r["external_ids"]))
         if key in titles:
             groups.setdefault(key, []).append((r["label"], r["title"]))
     return [(titles[key], folders) for key, folders in groups.items()]

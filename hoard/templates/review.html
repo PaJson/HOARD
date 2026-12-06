@@ -19,10 +19,10 @@ left it.
 </p>
 <details class="fold"><summary><h3 id="{{ g.cat.key }}-unsure">Which {{ g.cat.noun }} is it? <span class="sum">{{ g.unsure|length }}</span></h3></summary>
 <p class="meta">Pick the right one, search under another name, or say it is not on {{ g.catalog }}.</p>
-{% for w in g.unsure %}{{ work_card(w, configured, '/review') }}{% else %}<p class="empty">Nothing to decide.</p>{% endfor %}
+{% for w in g.unsure %}{{ work_card(w, g.configured, '/review') }}{% else %}<p class="empty">Nothing to decide.</p>{% endfor %}
 </details>
 <details class="fold"><summary><h3 id="{{ g.cat.key }}-missing">Not found <span class="sum">{{ g.missing|length }}</span></h3></summary>
-{% for w in g.missing %}{{ work_card(w, configured, '/review') }}{% else %}<p class="empty">Every {{ g.cat.noun }} was found.</p>{% endfor %}
+{% for w in g.missing %}{{ work_card(w, g.configured, '/review') }}{% else %}<p class="empty">Every {{ g.cat.noun }} was found.</p>{% endfor %}
 </details>
 </details>
 {% endfor %}

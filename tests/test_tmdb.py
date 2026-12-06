@@ -101,6 +101,10 @@ class FakeDetails:
         self.asked.append((category, system, value))
         return {("movies", "65"): MOVIE, ("tv", "78020"): SHOW}.get((category, value))
 
+    def search(self, conn, category, query):
+        self.asked.append((category, "search", query))
+        return []
+
 
 def make(root, rel):
     path = root / rel
@@ -138,11 +142,12 @@ def check_lookup(web, conn, app, libs):
                        json=build_snapshot(lib)).status_code == 200
     client = FakeDetails()
     covers = app.state.covers
-    assert media_lookup.lookup_pending(conn, client, covers) == 3  # the folder without an id has no work
-    assert sorted(client.asked) == [("movies", "tmdb", "404"), ("movies", "tmdb", "65"), ("tv", "tvdb", "78020")]
+    assert media_lookup.lookup_pending(conn, client, covers) == 4  # the folder without an id is searched by name
+    assert sorted(client.asked) == [("movies", "search", "No Id"), ("movies", "tmdb", "404"),
+                                    ("movies", "tmdb", "65"), ("tv", "tvdb", "78020")]
     assert media_lookup.lookup_pending(conn, client, covers) == 0
-    assert enrich.counts(conn, "movies") == {"matched": 1, "review": 0, "not_found": 1, "pending": 0}
-    # Games are not touched by the TMDB lookup, and movies never reach the review page.
+    assert enrich.counts(conn, "movies") == {"matched": 1, "review": 0, "not_found": 2, "pending": 0}
+    # Games are not touched by the TMDB lookup, and a movie found by its id never reaches the review page.
     assert enrich.counts(conn)["matched"] == 0
     assert "8 Mile" not in web.get("/review").text
     assert (covers / "tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg").read_bytes().startswith(b"poster")
@@ -165,6 +170,6 @@ def check_lookup(web, conn, app, libs):
     assert web.get("/covers/tmdb-7BmQj8qE1FLuLTf7Xjf9sdIHzoa.jpg").content.startswith(b"poster")
     admin = web.get("/admin").text
     movies = admin[admin.index("<td>Movies</td>"):]
-    # Movies: 1 matched, no unsure column for TMDB, 1 not found.
-    cells = re.findall(r"<td[^>]*>([^<]*)</td>", movies[:movies.index("</tr>")])
-    assert cells[:4] == ["Movies", "1", "", "1"] and "TMDB_TOKEN" in admin
+    # Movies: 1 matched, 0 unsure, 2 not found (one by its id, one by its name: that one links to the review).
+    cells = re.findall(r"<td[^>]*>(.*?)</td>", movies[:movies.index("</tr>")])
+    assert cells[:4] == ["Movies", "1", "0", '<a href="/review#movies">2</a>'] and "TMDB_TOKEN" in admin

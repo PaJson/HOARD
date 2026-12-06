@@ -19,7 +19,7 @@ from modules import app_info
 from . import admin_auth, db, enrich, events, libraries, matching, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
 from .deps import get_conn
-from .grouping import GameKey, copy_ids, copy_key, game_keys
+from .grouping import GameKey, copy_ids, copy_key, title_keys
 from .tmdb import ATTRIBUTION as TMDB_NOTICE
 
 router = APIRouter()
@@ -97,8 +97,7 @@ def is_admin(request: Request) -> bool:
 def review_count(request: Request) -> int:
     """Return how many lookups wait for a person (shown next to Review in the top bar)."""
     with closing(db.connect(request.app.state.db_path)) as conn:
-        return conn.execute("SELECT COUNT(*) FROM works WHERE category = 'games' AND status IN ('review', 'not_found')"
-                            " AND confirmed = 0").fetchone()[0]
+        return conn.execute(f"SELECT COUNT(*) FROM works WHERE {enrich.WAITING}").fetchone()[0]
 
 
 def shown_categories(conn: sqlite3.Connection) -> list[Category]:
@@ -125,12 +124,12 @@ def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTML
     """Render the start page: one tile per category that has a page, with how much it holds."""
     # Copies per title: folders that hold the game itself (not only its extras), in any library or on any disk.
     copies: dict[str, dict[GameKey, int]] = {}
-    keys = game_keys(conn)
+    keys = {c: title_keys(conn, c) for c in CATEGORIES}
     for r in conn.execute("SELECT category, title, external_ids, EXISTS (SELECT 1 FROM releases r"
                           " WHERE r.item_id = i.id AND r.role = 'main') AS has_game"
                           " FROM items i WHERE missing_since IS NULL"):
         per_title = copies.setdefault(r["category"], {})
-        key = copy_key(keys, r["category"], r["title"], r["external_ids"])
+        key = copy_key(keys.get(r["category"], {}), r["category"], r["title"], r["external_ids"])
         per_title[key] = per_title.get(key, 0) + r["has_game"]
     categories = [{"cat": c, "entries": len(copies.get(c.key, {})),
                    "copies": sum(1 for n in copies.get(c.key, {}).values() if n > 1)}
@@ -238,9 +237,10 @@ def matched_works(conn: sqlite3.Connection, cat: Category, keys: dict[str, GameK
         if cat.key == "games":
             works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
         else:
-            # A movie's or show's work is named by its id: "tmdb:65" is the copy key ("tmdb", "65").
+            # A movie's or show's work is named by its id: "tmdb:65" is the copy key ("tmdb", "65"); one found by
+            # name ("title:alien (1979)") belongs to the TMDB entry it was matched to.
             system, _, value = r["group_key"].partition(":")
-            works.setdefault((system, value), r)
+            works.setdefault(keys.get(value, (system, value)) if system == "title" else (system, value), r)
     return works
 
 
@@ -308,7 +308,7 @@ def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, 
         f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {base} ORDER BY i.id").fetchall()
     copies: dict[GameKey, list[sqlite3.Row]] = {}
     in_library: dict[str, set[GameKey]] = {}
-    keys = game_keys(conn) if cat.key == "games" else {}
+    keys = title_keys(conn, cat.key)
     for r in rows:
         key = copy_key(keys, cat.key, r["title"], r["external_ids"])
         copies.setdefault(key, []).append(r)
@@ -483,6 +483,8 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
     `url` is a link, `here` marks a link inside HOARD.
     """
     system = cat.lookup.upper()
+    # Searched by name (every game; a movie or show without an id): a match may be wrong, so the admin can change it.
+    by_name = work is not None and (cat.lookup == "igdb" or str(work["group_key"]).startswith("title:"))
     parts: list[dict[str, Any]] = []
     if work and work["status"] == "matched":
         if work["release_year"]:
@@ -497,17 +499,17 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
             parts.append({"text": f"{system}: “{work['title']}”"})
         if work["url"]:
             parts.append({"text": system, "url": work["url"]})
-    elif work and cat.lookup == "tmdb" and work["status"] == "not_found" and admin:
-        parts.append({"text": "TMDB: not found under this id"})
-    elif work and cat.lookup == "igdb" and admin:
-        parts.append({"text": {"review": "IGDB: not sure which game this is",
-                               "not_found": "IGDB: not in the catalog" if work["confirmed"] else "IGDB: not found",
-                               }.get(work["status"], "IGDB: not looked up yet")})
+    elif work and not by_name and work["status"] == "not_found" and admin:
+        parts.append({"text": f"{system}: not found under this id"})
+    elif work and by_name and admin:
+        parts.append({"text": {"review": f"{system}: not sure which {cat.noun} this is",
+                               "not_found": f"{system}: not in the catalog" if work["confirmed"]
+                               else f"{system}: not found", }.get(work["status"], f"{system}: not looked up yet")})
     # The ids' own pages; the lookup's link above already covers its catalog.
     parts += [{"text": name, "url": url} for name, url in sorted(links.items())
               if not (name == system and any(p.get("url") for p in parts))]
     # How sure the match is and the way to change it are for the admin, who can act on them.
-    if work and cat.lookup == "igdb" and admin:
+    if work and by_name and admin:
         if work["status"] == "matched" and not work["confirmed"]:
             parts.append({"text": "matched by name"})
         parts.append({"text": "Change" if work["status"] == "matched" else "Choose", "url": f"/review/{work['id']}",
@@ -626,7 +628,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
     else:
         work = media_lookup.work_of(conn, cat.key, item) if cat.lookup else None
     # The same title as the list it came from shows: the library's tab (?library=) follows its own title list.
-    keys = game_keys(conn) if cat.key == "games" else {}
+    keys = title_keys(conn, cat.key)
     added_of = {d["id"]: d["added"] for d in dates}
     title = title_of(cat, [(c["source_label"], c["title"], added_of.get(c["id"]) or "") for c in copies],
                      matched_works(conn, cat, keys).get(copy_key(keys, cat.key, item["title"], item["external_ids"])),
