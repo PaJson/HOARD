@@ -15,7 +15,7 @@ from .classify import Rules, classify
 from .schemas import SnapshotIn, SnapshotResult
 from .snapshot import apply_snapshot
 
-# The most a tree may unpack to: optiplex's biggest place (44,000 files) is about 6 MB of JSON.
+# The most a tree may unpack to: the test server's biggest place (44,000 files) is about 6 MB of JSON.
 MAX_TREE_BYTES = 512 * 1024**2
 
 
