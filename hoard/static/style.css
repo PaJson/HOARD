@@ -326,7 +326,9 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 /* The title is above the poster and the text always beside it; the description (and links) scroll after 320 px.
    Stacked, with no scrolling, on a narrow screen. */
 .item-head { display: flex; gap: 24px; align-items: flex-start; }
+.item-head .side { flex: none; width: 180px; }
 .item-head .info { flex: 1; min-width: 0; }
+.item-head .dates { margin-top: 8px; font-size: 13px; }
 .item-head .info .meta:first-child { margin-top: 0; }
 .item-head .desc { max-height: 320px; overflow-y: auto; margin-top: 8px; padding-right: 8px; }
 .item-head .desc > p:first-child { margin-top: 0; }
@@ -434,6 +436,7 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
   .top nav { gap: 12px; overflow-x: auto; scrollbar-width: none; }
   .cands { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .cover.large { width: 120px; }
+  .item-head .side { width: 120px; }
   .vrow { grid-template-columns: minmax(0, 1fr) 90px 100px; }
   .vrow .files, .vrow .date { display: none; }
   .games.list .game, .lhead { grid-template-columns: minmax(0, 1fr) 100px; }

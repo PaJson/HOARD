@@ -487,7 +487,7 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
 
     `title` is the folder's name. Whichever of it and the catalog's title the heading does not show is named here,
     unless it is the heading in other words (the year in brackets, case and punctuation do not count). A part with
-    `url` is a link, `here` marks a link inside HOARD.
+    `url` is a link, `here` marks a link inside HOARD, `fact` one of the facts about the work (the page's first row).
     """
     system = cat.lookup.upper()
     # Searched by name (every game; a movie or show without an id): a match may be wrong, so the admin can change it.
@@ -495,16 +495,16 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
     parts: list[dict[str, Any]] = []
     if work and work["status"] == "matched":
         if work["release_year"]:
-            parts.append({"text": str(work["release_year"])})
+            parts.append({"text": str(work["release_year"]), "fact": True})
         if genres := json.loads(work["genres"] or "[]"):
-            parts.append({"text": ", ".join(genres)})
+            parts.append({"text": ", ".join(genres), "fact": True})
         developers = json.loads(work["developers"] or "[]")
         publishers = json.loads(work["publishers"] or "[]")
         if developers:
-            parts.append({"text": f"Developer: {company_names(developers)}"})
+            parts.append({"text": f"Developer: {company_names(developers)}", "fact": True})
         # The publisher is named when it is someone else (a studio that publishes its own game says it once).
         if others := [p for p in publishers if p not in developers]:
-            parts.append({"text": f"Publisher: {company_names(others)}"})
+            parts.append({"text": f"Publisher: {company_names(others)}", "fact": True})
         if heading and heading.catalog:
             # The heading is the catalog's: the folder's own name is the one to mention.
             if matching.normalize(matching.search_term(title)) != matching.normalize(heading.text):

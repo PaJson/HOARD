@@ -354,10 +354,13 @@ def test_the_game_page_and_the_list_show_the_catalog_data(site):
     web, _conn, _catalog, ids, items, _put, _covers = site
     page = web.get(f"/games/{items['Halo- Reach']}").text
     assert '<img src="/covers/co1.jpg"' in page and "About Halo: Reach" in page
-    row = page.split('<p class="meta catalog">')[1].split("</p>")[0]
-    # "Halo- Reach" is IGDB's "Halo: Reach" in folder spelling, so IGDB's title is not repeated.
-    assert row.startswith("2010 · ") and "IGDB: " not in row and '>IGDB</a>' in row
-    assert row.endswith(f' · matched by name · <a href="/review/{ids["Halo- Reach"]}">Change</a>')
+    facts = page.split('<p class="meta catalog">')[1].split("</p>")[0]
+    notes = page.split('<p class="meta catalog-notes">')[1].split("</p>")[0]
+    # Row 1 holds the facts; row 2 the catalog's title (not repeated here: "Halo- Reach" is IGDB's "Halo: Reach"
+    # in folder spelling), the link and the way to change it.
+    assert facts.startswith("2010 · ") and "IGDB" not in facts
+    assert "IGDB: " not in notes and '>IGDB</a>' in notes
+    assert notes.endswith(f' · matched by name · <a href="/review/{ids["Halo- Reach"]}">Change</a>')
     assert "not sure which game" in web.get(f"/games/{items['Prey']}").text
     listing = web.get("/games?view=grid").text
     assert listing.count('src="/covers/co1.jpg"') == 1  # one entry for both Halo folders
@@ -643,6 +646,6 @@ def test_igdbs_title_shows_when_the_folder_has_another_of_its_names(site):
     enrich.enrich_pending(conn, catalog, covers)
     item = conn.execute("SELECT id FROM items WHERE title = 'Biohazard 4'").fetchone()["id"]
     page = web.get(f"/games/{item}").text
-    assert "2005 · RPG · IGDB: “Resident Evil 4” · <a" in page
+    assert "2005 · RPG</p>" in page and "IGDB: “Resident Evil 4” · <a" in page
     # The catalog row comes before the source line.
     assert page.index('class="meta catalog"') < page.index("Library: Local")

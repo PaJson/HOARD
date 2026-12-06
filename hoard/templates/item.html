@@ -10,32 +10,40 @@
   </span>{% endif %}</p>
 
 <h1>{{ title.text }}{% if title.also %} <span class="also">({{ title.also }})</span>{% endif %}</h1>
-<div class="item-head">
-  <div class="cover large">
-    {% if work and work.cover %}<img src="/covers/{{ work.cover }}.jpg" alt="Cover of {{ work.title }}">{% else %}
-    <span class="initial">{{ title.text[:1]|upper }}</span>{% endif %}
-    {% if origins %}
-    <span class="badges">{% for b in origins %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
-    {% endif %}
-  </div>
-  <div class="info">
-    {% if catalog %}
-    <p class="meta catalog">
-      {%- for p in catalog %}{{ ' · ' if not loop.first }}
+{% macro parts_row(parts, css) %}
+    {% if parts %}
+    <p class="meta {{ css }}">
+      {%- for p in parts %}{{ ' · ' if not loop.first }}
       {%- if p.here %}<a href="{{ p.url }}">{{ p.text }}</a>
       {%- elif p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.text }}</a>
       {%- else %}{{ p.text }}{% endif %}
       {%- endfor -%}
     </p>
     {% endif %}
+{% endmacro %}
+<div class="item-head">
+  <div class="side">
+    <div class="cover large">
+      {% if work and work.cover %}<img src="/covers/{{ work.cover }}.jpg" alt="Cover of {{ work.title }}">{% else %}
+      <span class="initial">{{ title.text[:1]|upper }}</span>{% endif %}
+      {% if origins %}
+      <span class="badges">{% for b in origins %}<span class="badge" style="background: {{ badge_color(b, none) }}">{{ b }}</span>{% endfor %}</span>
+      {% endif %}
+    </div>
+    {% if added or updated %}
+    <p class="meta dates">{% if added %}Added: {{ added }}{% endif %}{% if added and updated %}<br>{% endif %}{% if updated %}Updated: {{ updated }}{% endif %}</p>
+    {% endif %}
+  </div>
+  <div class="info">
+    {# Row 1: what the catalog says about the work; row 2: the catalog's title, links and the way to change it. #}
+    {{ parts_row(catalog|selectattr('fact')|list, 'catalog') }}
+    {{ parts_row(catalog|rejectattr('fact')|list, 'catalog-notes') }}
     <p class="meta">
       {{ 'Libraries' if sources|length > 1 else 'Library' }}: {{ sources|join(", ") }}
       {% if origins %}&middot; {{ cat.origin_label }}{{ 's' if origins|length > 1 }}: {{ origins|join(", ") }}{% endif %}
       {% if fields.collection %}&middot; Collection: {{ fields.collection }}{% endif %}
       {% if fields.seasons %}&middot; {{ fields.seasons|plural('season') }}, {{ fields.episodes|plural('episode') }}{% endif %}
       {% if folders > 1 %}&middot; {{ folders }} folders{% endif %}
-      {% if added %}&middot; Added: {{ added }}{% endif %}
-      {% if updated %}&middot; Updated: {{ updated }}{% endif %}
     </p>
     {% if missing %}<p class="warn">Not seen in the latest scan (since {{ missing }}).</p>{% endif %}
     {% if description or links %}
