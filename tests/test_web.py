@@ -493,3 +493,12 @@ def test_the_search_field_is_named_after_its_list_and_keeps_a_reversed_order(web
     assert '<input type="hidden" name="dir" value="desc" data-dir>' in page
     # Inside a library tab the field says which.
     assert 'placeholder="Search Games (GOG)"' in client.get("/games?library=Games+%28GOG%29").text
+
+
+def test_the_list_swaps_in_place_and_keeps_the_search_field(web):
+    page = web[0].get("/games").text
+    # Tabs, filters, search and sort swap in only #browse (htmx); the field is kept, game links are page loads.
+    assert '<div id="browse" hx-boost="true" hx-target="#browse" hx-select="#browse" hx-swap="outerHTML">' in page
+    assert 'id="q" hx-preserve' in page and 'data-search="Search Games"' in page
+    assert 'id="games" hx-boost="false"' in page and '<div class="lhead" hx-boost="true">' in page
+    assert 'class="seg" aria-label="View" hx-boost="false"' in page

@@ -156,6 +156,8 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
   border-bottom: 1px solid var(--line); box-shadow: 0 4px 10px rgb(0 0 0 / .08);
 }
 .chrome-in { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+/* What a filter swaps in (htmx); it takes no part in the layout, so .chrome and .panel stay the body's flex items. */
+#browse { display: contents; }
 .panel {
   flex: 1; min-height: 0; display: flex; width: min(1168px, calc(100% - 32px)); margin: 16px auto;
   border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg);
