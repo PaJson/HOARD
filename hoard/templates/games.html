@@ -62,7 +62,7 @@
     </label>
     <label>Sort
       <select name="sort">
-        {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ cat.origin_label if key == 'origin' else label }}</option>{% endfor %}
+        {% for key, label in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ cat.origin_label if key == 'origin' else count_label if key == 'count' else label }}</option>{% endfor %}
       </select>
       <a class="reverse" href="{{ link(dir='asc' if order == 'desc' else 'desc') }}" title="Reverse the order">{{ '\u25b2' if order == 'asc' else '\u25bc' }}</a>
     </label>
@@ -89,7 +89,7 @@
   <div class="lhead" hx-boost="true">
     {{ th('title', 'Title') }}
     {{ th('origin', cat.origin_label, 'c-origin') }}
-    {{ th('downloads', 'Downloads', 'num c-dl') }}
+    {{ th('count', count_label, 'num c-dl') }}
     {{ th('size', 'Size', 'num c-size') }}
     {{ th('added', 'Added', 'num') }}
     {{ th('updated', 'Updated', 'num c-upd') }}
@@ -108,10 +108,10 @@
       {% endif %}
     </div>
     <div class="ptitle">{{ it.title }}{% for t in it.tags %}<span class="tag ltag">{{ t }}</span>{% endfor %}</div>
-    {# The date (or what the list is sorted by) first, then the downloads (asked 2026-12-07). #}
-    <div class="pmeta">{% if sort == 'size' and it.total_size is not none %}<span>{{ it.total_size|filesize }}</span>{% elif sort == 'updated' and it.updated_day %}<span>updated {{ it.updated_day }}</span>{% elif sort == 'year' %}<span>{{ it.year or 'year unknown' }}</span>{% elif it.day %}<span>added {{ it.day }}</span>{% endif %}<span>{% if it.seasons is not none %}{{ it.seasons|plural('season') }}, {% endif %}{{ it.downloads }} download{{ '' if it.downloads == 1 else 's' }}</span></div>
+    {# The date (or what the list is sorted by) first, then the count: releases, versions, or seasons and episodes. #}
+    <div class="pmeta">{% if sort == 'size' and it.total_size is not none %}<span>{{ it.total_size|filesize }}</span>{% elif sort == 'updated' and it.updated_day %}<span>updated {{ it.updated_day }}</span>{% elif sort == 'year' %}<span>{{ it.year or 'year unknown' }}</span>{% elif it.day %}<span>added {{ it.day }}</span>{% endif %}<span>{% if it.seasons is not none %}{{ it.seasons|plural('season') }}, {% endif %}{{ it.count|plural(cat.count_noun) }}{% if it.editions > 1 %}, {{ it.editions|plural('edition') }}{% endif %}</span></div>
     <span class="lbadges c-origin">{{ badge_list(it, 3) }}</span>
-    <span class="num c-dl">{{ it.downloads }}</span>
+    <span class="num c-dl">{{ it.count }}</span>
     <span class="num c-size">{{ it.total_size|filesize }}</span>
     <span class="num c-added">{{ it.day or '-' }}</span>
     <span class="num c-upd">{{ it.updated_day or '-' }}</span>

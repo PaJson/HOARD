@@ -455,7 +455,9 @@ def _movie(place: Any, folder: dict[str, Any], path: str, key: str, category: st
     release = _release(" / ".join(labels) or "Movie", folder, path, place.origin or place.library, role="main")
     if not release["file_count"]:
         return None
-    fields: dict[str, Any] = {"year": year_of(title)}
+    # The editions its videos are ({edition-Extended}; a video without a tag is the plain one, ""), for the lists.
+    editions = sorted({(m.group(1) if (m := EDITION_TAG.search(v)) else "") for v in _videos(folder)})
+    fields: dict[str, Any] = {"year": year_of(title), "editions": editions}
     if collection:
         fields["collection"] = collection
     return {"key": key, "category": category, "title": title, "external_ids": ids, "fields": fields,

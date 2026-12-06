@@ -309,8 +309,8 @@ def test_filesize():
 def test_cards_show_when_a_game_was_added(web):
     html = web[0].get("/games").text
     # Each piece stays whole, so "added" never parts from its date when the card is narrow.
-    # The date first, then the downloads.
-    assert re.search(r"<span>added \d{4}-\d\d-\d\d</span><span>\d+ downloads?</span>", card_meta(html, "Zeta Game"))
+    # The date first, then the releases.
+    assert re.search(r"<span>added \d{4}-\d\d-\d\d</span><span>\d+ releases?</span>", card_meta(html, "Zeta Game"))
 
 
 def card_meta(html, title):
@@ -324,7 +324,7 @@ def test_list_view_has_columns_and_is_remembered_in_a_cookie(web):
     assert 'class="games grid"' in client.get("/games").text
     listing = client.get("/games?view=list").text
     assert 'class="games list"' in listing and 'class="games grid"' not in listing
-    assert ">Downloads<" in listing and ">Size<" in listing and ">Added<" in listing
+    assert ">Releases<" in listing and ">Size<" in listing and ">Added<" in listing
     row = listing[listing.index("Alpha Quest"):]
     assert "3.00 GiB" in row[:600] and re.search(r"\d{4}-\d\d-\d\d", row[:600])
     # The cookie keeps the list on later visits, even through the filters.
