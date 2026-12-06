@@ -443,3 +443,26 @@ def test_a_library_is_renamed_with_all_its_places_at_once(env, tmp_path):
 def test_renaming_a_library_is_for_the_admin_only(env, visitor):
     r = env["client"].post("/admin/libraries/settings", data={"old": "Local", "new": "X"}, follow_redirects=False)
     assert r.status_code == 403
+
+
+def test_library_order_moves_with_arrows_and_orders_the_tabs(env):
+    from hoard import libraries as lib
+    from hoard.admin import create_source
+    from hoard.admin_web import libraries
+
+    create_source(env["conn"], "folder", "Alpha", "ALP")
+    create_source(env["conn"], "folder", "Zed", "ZED")
+    names = lambda: [x["name"] for x in libraries(env["conn"])]
+    assert names() == ["Alpha", "Local", "Zed"]
+    # Moving places every library, then swaps with the neighbour; the ends stay put.
+    assert lib.move(env["conn"], "Zed", up=True) is True
+    assert names() == ["Alpha", "Zed", "Local"]
+    assert lib.move(env["conn"], "Alpha", up=True) is False and lib.move(env["conn"], "Nope", up=False) is False
+    r = env["client"].post("/admin/libraries/move", data={"name": "Zed", "dir": "up"}, follow_redirects=False)
+    assert r.status_code == 303 and names() == ["Zed", "Alpha", "Local"]
+    # A library without a place yet comes after the placed ones; a rename keeps the position.
+    create_source(env["conn"], "folder", "Beta", "BET")
+    assert names() == ["Zed", "Alpha", "Local", "Beta"]
+    lib.rename(env["conn"], "Zed", "Yak")
+    assert names()[0] == "Yak"
+    assert 'name="dir" value="down"' in env["client"].get("/admin/libraries").text

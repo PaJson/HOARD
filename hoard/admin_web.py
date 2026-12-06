@@ -90,7 +90,8 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
             # An agent that has not checked in lately will not see the request until it does (if it ever does).
             "quiet": bool(r["rescan"]) and not r["taken"] and (not r["last_heartbeat_at"]
                                                                or now - _when(r["last_heartbeat_at"]) > QUIET)})
-    return list(found.values())
+    names = library_settings.order(conn, found)
+    return [found[n] for n in names]
 
 
 # The outside catalogs: name, whether a person reviews unsure matches, and the .env settings that switch it on.
@@ -291,6 +292,16 @@ async def preview_place(request: Request, conn: sqlite3.Connection = Depends(get
     else:
         found = await asyncio.to_thread(trees.preview, conn, source_id, place, request.app.state.rules)
     return render(request, conn, fields=fields, preview=found)
+
+
+@router.post("/admin/libraries/move", include_in_schema=False, dependencies=ADMIN)
+async def library_move(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Move a library one step up or down in the order of the Admin table and the tabs."""
+    from .review import form
+
+    fields = await form(request)
+    library_settings.move(conn, fields.get("name", ""), fields.get("dir") == "up")
+    return RedirectResponse("/admin#libraries", status_code=303)
 
 
 @router.post("/admin/libraries/settings", include_in_schema=False, dependencies=ADMIN)
