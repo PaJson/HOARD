@@ -345,7 +345,9 @@ document.addEventListener("click", (event) => {
   const before = first ? first.getBoundingClientRect().top - edge() - hidden : 0;
   const atTop = box.scrollTop === 0;
 
-  games.className = "games " + choice.dataset.view;
+  // Only the view changes: the badges switch keeps its class (no-badges), or the badges would come back.
+  games.classList.remove("grid", "list");
+  games.classList.add(choice.dataset.view);
   for (const link of document.querySelectorAll("a[data-view]")) {
     link.classList.toggle("on", link === choice);
   }
