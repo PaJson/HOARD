@@ -46,6 +46,13 @@ def site(tmp_path):
     return {"client": client, "ids": ids, "item": item, "tmp": tmp_path, "root": root}
 
 
+def fake_request():
+    """A request the download route can log (no cookie, no Range header)."""
+    from starlette.requests import Request
+
+    return Request({"type": "http", "method": "GET", "path": "/", "headers": [], "client": ("127.0.0.1", 1)})
+
+
 def test_list_top_level_folders_first(site):
     r = site["client"].get(f"/r/{site['ids']['Release']}/list")
     assert r.status_code == 200
@@ -88,7 +95,7 @@ def test_download_refuses_paths_outside_or_missing(site, bad):
     conn = db.connect(site["client"].app.state.db_path)
     try:
         with pytest.raises(HTTPException) as err:
-            files.download(site["ids"]["Release"], bad, conn)
+            files.download(fake_request(), site["ids"]["Release"], bad, conn)
     finally:
         conn.close()
     assert err.value.status_code == 404
@@ -103,7 +110,7 @@ def test_absolute_path_cannot_escape(site):
     conn = db.connect(site["client"].app.state.db_path)
     try:
         with pytest.raises(HTTPException) as err:
-            files.download(site["ids"]["Release"], outside, conn)
+            files.download(fake_request(), site["ids"]["Release"], outside, conn)
     finally:
         conn.close()
     assert err.value.status_code == 404

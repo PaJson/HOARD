@@ -16,6 +16,7 @@ from . import (
     admin_web,
     classify,
     db,
+    download_log,
     enrich,
     events,
     files,
@@ -80,6 +81,7 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
     app.include_router(review.router)
     app.include_router(events.router)
     app.include_router(admin_web.router)
+    app.include_router(download_log.router)
     app.include_router(rules_web.router)
     app.include_router(layouts_web.router)
 

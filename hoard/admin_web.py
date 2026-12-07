@@ -488,7 +488,7 @@ async def login(request: Request) -> Response:
     if found is not None and not (wants_admin and found[0] != admin_auth.ADMIN_ROLE):
         response = RedirectResponse(_next(fields.get("next", "/")), status_code=303)
         # HttpOnly: scripts cannot read it; Lax: other sites cannot post forms with it.
-        response.set_cookie(admin_auth.COOKIE, admin_auth.cookie_value(found[1], found[0]),
+        response.set_cookie(admin_auth.COOKIE, admin_auth.cookie_value(found[1], found[0], found[2]),
                             max_age=admin_auth.DAYS * 86400, httponly=True, samesite="lax")
         return response
     await asyncio.sleep(WRONG_DELAY)

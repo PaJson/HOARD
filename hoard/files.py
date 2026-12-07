@@ -13,7 +13,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 
-from . import zipstream
+from . import download_log, zipstream
 from .categories import CATEGORIES
 from .deps import get_conn
 from .grouping import copy_ids
@@ -107,17 +107,24 @@ def zip_response(roots: list[tuple[str, Path]], zip_name: str) -> StreamingRespo
 
 
 @router.get("/dl/{release_id}/{path:path}", include_in_schema=False)
-def download(release_id: int, path: str = "",
+def download(request: Request, release_id: int, path: str = "",
              conn: sqlite3.Connection = Depends(get_conn)) -> Response:
-    """A file with HTTP range support, or a folder as one streamed zip (no ranges: a drop restarts)."""
+    """A file with HTTP range support, or a folder as one streamed zip (no ranges: a drop restarts).
+
+    Each download is written to the log (the admin's Downloads page) before it is sent.
+    """
     target = resolve_inside(release_root(conn, release_id), path)
+    row = conn.execute("SELECT r.label, i.title FROM releases r JOIN items i ON i.id = r.item_id WHERE r.id = ?",
+                       (release_id,)).fetchone()
+    download_log.record(conn, request, "folder zip" if target.is_dir() else "file", row["title"] if row else "?",
+                        row["label"] if row else None, path.strip("/") or None)
     if target.is_dir():
         return zip_response([(target.name, target)], f"{target.name}.zip")
     return FileResponse(target, filename=target.name, media_type="application/octet-stream")
 
 
 @router.get("/zip/{item_id}/{role}", include_in_schema=False)
-def download_section(item_id: int, role: str,
+def download_section(request: Request, item_id: int, role: str,
                      conn: sqlite3.Connection = Depends(get_conn)) -> StreamingResponse:
     """Every downloadable release of one role of an item, from all its copies, in one zip: one top folder each."""
     item = conn.execute("SELECT title, category FROM items WHERE id = ?", (item_id,)).fetchone()
@@ -145,4 +152,5 @@ def download_section(item_id: int, role: str,
         roots.append((name, base))
     if not roots:
         raise HTTPException(404, "Nothing to put in a zip")
+    download_log.record(conn, request, "section zip", item["title"], titles[role])
     return zip_response(roots, f"{item['title']} - {titles[role]}.zip")
