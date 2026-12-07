@@ -466,3 +466,23 @@ def test_library_order_moves_with_arrows_and_orders_the_tabs(env):
     lib.rename(env["conn"], "Zed", "Yak")
     assert names()[0] == "Yak"
     assert 'name="dir" value="down"' in env["client"].get("/admin/libraries").text
+
+
+@pytest.mark.usefixtures("folders_exist")
+def test_editing_a_places_library_name_takes_the_library_settings_along(env, tmp_path):
+    client, conn = places_env(env, tmp_path), env["conn"]
+    change(client, action="add", library="Games (GOG)", path="/srv/Storage1/Games (GOG)", layout="group-folders")
+    change(client, action="add", library="Games (Scene)", path="/srv/Storage1/Games (Scene)", layout="release-folders")
+    conn.execute("INSERT INTO libraries (name, position, titles) VALUES ('Games (GOG)', 3, '[\"igdb\", \"folder\"]')")
+    conn.commit()
+    ids = {r["label"]: r["id"] for r in conn.execute("SELECT id, label FROM sources WHERE kind = 'folder'")}
+    # Its only place is renamed on the place form: the settings follow the new name.
+    change(client, action="edit", id=ids["Games (GOG)"], library="GOG", path="/srv/Storage1/Games (GOG)",
+           layout="group-folders")
+    row = conn.execute("SELECT name, position, titles FROM libraries").fetchall()
+    assert [tuple(r) for r in row] == [("GOG", 3, '["igdb", "folder"]')]
+    # A library with several places keeps its settings when only one place moves out of it.
+    change(client, action="add", library="GOG", path="/srv/Storage2/Games (GOG)", layout="group-folders")
+    second = conn.execute("SELECT MAX(id) FROM sources").fetchone()[0]
+    change(client, action="edit", id=second, library="Other", path="/srv/Storage2/Games (GOG)", layout="group-folders")
+    assert [r[0] for r in conn.execute("SELECT name FROM libraries")] == ["GOG"]

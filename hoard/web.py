@@ -191,7 +191,8 @@ SORT_KEYS = {
 # The games page shows a poster grid or a list; the choice is kept in a cookie.
 VIEWS = ("grid", "list")
 VIEW_COOKIE = "hoard_layout"
-# "off" in this cookie hides the origin badges on the posters; the page script writes it when the box is ticked off.
+# "on" in this cookie shows the origin badges on the posters (off without it, the default); the page script writes
+# "on" or "off" when the switch is pressed.
 BADGES_COOKIE = "hoard_badges"
 
 
@@ -456,7 +457,7 @@ def browse(request: Request, cat: Category, f: ListQuery, conn: sqlite3.Connecti
         "genre": genre, "genres": found["genres"], "list_query": list_query(found),
         "link": link, "sort": sort, "sorts": SORTS, "order": order, "sort_link": sort_link,
         "reversed": order != DEFAULT_ORDER[sort], "count_label": f"{cat.count_noun.capitalize()}s",
-        "view": view, "views": VIEWS, "letters": letters, "badges": request.cookies.get(BADGES_COOKIE) != "off",
+        "view": view, "views": VIEWS, "letters": letters, "badges": request.cookies.get(BADGES_COOKIE) == "on",
         "n_games": len(entries), "n_copies": sum(1 for e in entries if e["game_copies"] > 1),
     })
     if chosen:

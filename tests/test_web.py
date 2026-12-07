@@ -323,6 +323,7 @@ def card_meta(html, title):
 
 def test_list_view_has_columns_and_is_remembered_in_a_cookie(web):
     client = web[0]
+    client.cookies.set("hoard_badges", "on")
     assert 'class="games grid"' in client.get("/games").text
     listing = client.get("/games?view=list").text
     assert 'class="games list"' in listing and 'class="games grid"' not in listing
@@ -426,6 +427,7 @@ def test_game_page_has_a_back_button_to_the_list(web):
 
 def test_grid_and_list_are_the_same_markup_so_the_browser_can_switch_without_asking(web):
     client = web[0]
+    client.cookies.set("hoard_badges", "on")
     grid = client.get("/games?view=grid").text
     listing = client.get("/games?view=list").text
     assert 'class="games grid" id="games"' in grid and 'class="games list" id="games"' in listing
@@ -436,16 +438,20 @@ def test_grid_and_list_are_the_same_markup_so_the_browser_can_switch_without_ask
     assert 'data-view="grid"' in grid and 'data-view="list"' in grid
     script = client.get("/static/app.js").text
     assert 'a[data-view]' in script and "hoard_layout=" in script
+    # Switching the view must not rewrite the whole class: that dropped no-badges and brought the badges back.
+    assert 'games.className = "games "' not in script and 'games.classList.add(choice.dataset.view)' in script
 
 
-def test_badges_can_be_switched_off_and_the_choice_is_remembered(web):
+def test_badges_are_off_by_default_and_the_choice_is_remembered(web):
     client = web[0]
-    on = client.get("/games?view=grid").text
-    assert 'class="games grid" id="games"' in on and 'id="badge-toggle" class="badge-switch" aria-pressed="true"' in on
-    assert "hoard_badges=" in client.get("/static/app.js").text
-    client.cookies.set("hoard_badges", "off")
     off = client.get("/games?view=grid").text
     assert 'class="games grid no-badges" id="games"' in off and 'aria-pressed="false"' in off
+    assert "hoard_badges=" in client.get("/static/app.js").text
+    client.cookies.set("hoard_badges", "on")
+    on = client.get("/games?view=grid").text
+    assert 'class="games grid" id="games"' in on and 'id="badge-toggle" class="badge-switch" aria-pressed="true"' in on
+    client.cookies.set("hoard_badges", "off")
+    assert 'class="games grid no-badges" id="games"' in client.get("/games?view=grid").text
     assert ".games.no-badges .badges" in client.get("/static/style.css").text
 
 

@@ -9,7 +9,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import db, layouts
+from . import db, layouts, libraries
 
 NAME_MAX = 100
 
@@ -103,9 +103,9 @@ def read(conn: sqlite3.Connection, source_id: int) -> Place | None:
 def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
     """Store a place's new settings; return True when its scan settings changed (path, layout, origin, bundle).
 
-    Its items are keyed by folder name, so a new library name only renames the tab. New scan settings change what
-    each release looks like to the comparison: the caller reads the kept tree again (trees.reread) or, when it
-    cannot, asks for a baseline scan (ask_baseline), so neither reports everything as news.
+    A new library name only renames the tab (items are keyed by folder name), and moves the library's settings when
+    this was its last place. New scan settings change what each release looks like to the comparison: the caller reads
+    the kept tree again (trees.reread) or asks for a baseline scan (ask_baseline), so nothing is reported as news.
     """
     before = read(conn, source_id)
     if before is None:
@@ -115,6 +115,8 @@ def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
         conn.execute("UPDATE sources SET label = ?, root_path = ?, layout = ?, origin = ?, bundle = ? WHERE id = ?",
                      (place.library, place.path, place.layout, place.origin or None, json.dumps(place.bundle),
                       source_id))
+        # A library whose only place got a new name takes its title settings and position along.
+        libraries.follow_rename(conn, before.library, place.library)
         if before.path != place.path:
             # The last tree is of the old folder.
             conn.execute("DELETE FROM trees WHERE source_id = ?", (source_id,))
