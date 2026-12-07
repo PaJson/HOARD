@@ -43,6 +43,21 @@ def test_sizes_are_logged_and_totalled_per_day_and_overall(site):  # noqa: F811
     assert f"2 downloads &middot; {web.filesize(total)}" in page
 
 
+def test_the_log_holds_the_title_the_pages_show(site):  # noqa: F811
+    from hoard import libraries
+
+    conn = db.connect(str(site["tmp"] / "t.sqlite3"))
+    libraries.save(conn, libraries.Library("Local", ["igdb", "folder"]))
+    conn.execute("INSERT INTO works (category, group_key, folder_title, title, status) VALUES"
+                 " ('games', 'game', 'Game', 'Game: The Remaster', 'matched')")
+    conn.commit()
+    conn.close()
+    client, ids = site["client"], site["ids"]
+    client.get(f"/dl/{ids['Release']}/a.txt")
+    client.get(f"/zip/{site['item']}/main")
+    assert {r["title"] for r in rows(site)} == {"Game: The Remaster"}
+
+
 def test_a_resumed_download_is_not_logged_again(site):  # noqa: F811
     client, ids = site["client"], site["ids"]
     url = f"/dl/{ids['Release']}/a.txt"

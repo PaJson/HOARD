@@ -17,7 +17,7 @@ from . import download_log, zipstream
 from .categories import CATEGORIES
 from .deps import get_conn
 from .grouping import copy_ids
-from .web import templates
+from .web import shown_title, templates
 
 router = APIRouter()
 
@@ -114,9 +114,9 @@ def download(request: Request, release_id: int, path: str = "",
     Each download is written to the log (the admin's Downloads page) when it starts, with its full size.
     """
     target = resolve_inside(release_root(conn, release_id), path)
-    row = conn.execute("SELECT r.label, i.title FROM releases r JOIN items i ON i.id = r.item_id WHERE r.id = ?",
+    row = conn.execute("SELECT r.label, i.id AS item_id, i.title FROM releases r JOIN items i ON i.id = r.item_id WHERE r.id = ?",
                        (release_id,)).fetchone()
-    title, label = (row["title"], row["label"]) if row else ("?", None)
+    title, label = (shown_title(conn, row["item_id"]), row["label"]) if row else ("?", None)
     if target.is_dir():
         zipped = zip_response([(target.name, target)], f"{target.name}.zip")
         download_log.record(conn, request, "folder zip", title, label, path.strip("/") or None,
@@ -156,6 +156,6 @@ def download_section(request: Request, item_id: int, role: str,
     if not roots:
         raise HTTPException(404, "Nothing to put in a zip")
     zipped = zip_response(roots, f"{item['title']} - {titles[role]}.zip")
-    download_log.record(conn, request, "section zip", item["title"], titles[role], None,
+    download_log.record(conn, request, "section zip", shown_title(conn, item_id), titles[role], None,
                         int(zipped.headers["Content-Length"]))
     return zipped

@@ -26,7 +26,7 @@
     <span class="dl">{{ d.size|filesize }}</span>
     <span>{{ d.title }}</span>
     {% if d.release %}<span class="up-version">{{ d.release }}</span>{% endif %}
-    {% if d.path %}<span class="up-version">{{ d.path }}</span>{% endif %}
+    {% if d.path %}<span class="up-version dl-path">{{ d.path }}</span>{% endif %}
     <span class="meta">{{ d.kind }}</span>
   </li>
   {% endfor %}

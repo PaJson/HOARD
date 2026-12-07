@@ -268,6 +268,26 @@ def title_of(cat: Category, copies: list[tuple[str, str, str]], work: sqlite3.Ro
     return libraries.choose([libraries.Copy(lib, folder) for lib, folder, _a in ordered], found, libs, view)
 
 
+def shown_title(conn: sqlite3.Connection, item_id: int) -> str:
+    """Return the title the pages show for an item in the All view (the catalog's name where a library asks for it).
+
+    Used by the download log, so a download can be found by the name a person knows; the folder's name otherwise.
+    """
+    item = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+    cat = CATEGORIES.get(item["category"]) if item else None
+    if item is None or cat is None:
+        return item["title"] if item else "?"
+    ids = copy_ids(conn, item_id)
+    marks = ",".join("?" * len(ids))
+    copies = conn.execute(f"SELECT i.id, i.title, s.label AS library, {ADDED_SQL} AS added FROM items i"
+                          f" JOIN sources s ON s.id = i.source_id WHERE i.id IN ({marks}) ORDER BY i.id",
+                          ids).fetchall()
+    keys = title_keys(conn, cat.key)
+    work = matched_works(conn, cat, keys).get(copy_key(keys, cat.key, item["title"], item["external_ids"]))
+    return title_of(cat, [(c["library"], c["title"], c["added"] or "") for c in copies], work,
+                    libraries.load(conn), None).text
+
+
 class ListQuery:
     """The filters, search, sort order and layout of a list page, read from the address."""
 
