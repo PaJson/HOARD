@@ -121,7 +121,9 @@ def test_a_section_zip_works_for_movies(site):
 def test_the_start_page_and_the_category_menu_show_the_categories_with_something_in_them(site):
     web, *_ = site
     home = web.get("/").text
-    assert "3 movies &middot; 1 with more than one copy" in home and "1 show</span>" in home
+    # One fact per line on a card: the count, then the titles with more than one copy.
+    assert '"tile-count">3 movies</span>' in home and '"tile-count">1 with more than one copy</span>' in home
+    assert "1 show</span>" in home
     # The top bar has no menu of categories: Start, and on a category's pages the category with a drop-down.
     crumbs = home.split('<nav class="crumbs"')[1].split("</nav>")[0]
     assert ">Start<" in crumbs and "catmenu" not in crumbs
