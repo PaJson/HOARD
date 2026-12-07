@@ -103,10 +103,9 @@ def read(conn: sqlite3.Connection, source_id: int) -> Place | None:
 def update(conn: sqlite3.Connection, source_id: int, place: Place) -> bool:
     """Store a place's new settings; return True when its scan settings changed (path, layout, origin, bundle).
 
-    Its items are keyed by folder name, so a new library name only renames the tab (and moves the library's settings
-    when this was its last place). New scan settings change what
-    each release looks like to the comparison: the caller reads the kept tree again (trees.reread) or, when it
-    cannot, asks for a baseline scan (ask_baseline), so neither reports everything as news.
+    A new library name only renames the tab (items are keyed by folder name), and moves the library's settings when
+    this was its last place. New scan settings change what each release looks like to the comparison: the caller reads
+    the kept tree again (trees.reread) or asks for a baseline scan (ask_baseline), so nothing is reported as news.
     """
     before = read(conn, source_id)
     if before is None:

@@ -438,14 +438,16 @@ def test_grid_and_list_are_the_same_markup_so_the_browser_can_switch_without_ask
     assert 'a[data-view]' in script and "hoard_layout=" in script
 
 
-def test_badges_can_be_switched_off_and_the_choice_is_remembered(web):
+def test_badges_are_off_by_default_and_the_choice_is_remembered(web):
     client = web[0]
-    on = client.get("/games?view=grid").text
-    assert 'class="games grid" id="games"' in on and 'id="badge-toggle" class="badge-switch" aria-pressed="true"' in on
-    assert "hoard_badges=" in client.get("/static/app.js").text
-    client.cookies.set("hoard_badges", "off")
     off = client.get("/games?view=grid").text
     assert 'class="games grid no-badges" id="games"' in off and 'aria-pressed="false"' in off
+    assert "hoard_badges=" in client.get("/static/app.js").text
+    client.cookies.set("hoard_badges", "on")
+    on = client.get("/games?view=grid").text
+    assert 'class="games grid" id="games"' in on and 'id="badge-toggle" class="badge-switch" aria-pressed="true"' in on
+    client.cookies.set("hoard_badges", "off")
+    assert 'class="games grid no-badges" id="games"' in client.get("/games?view=grid").text
     assert ".games.no-badges .badges" in client.get("/static/style.css").text
 
 
