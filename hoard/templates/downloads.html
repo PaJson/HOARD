@@ -1,22 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Downloads &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
-<h1>Downloads</h1>
+<div class="up-head">
+  <h1>Downloads</h1>
+  {% if total %}
+  <form method="post" action="/admin/downloads/clear"
+        onsubmit="return confirm('Delete the whole download log now? This cannot be undone.')">
+    <button type="submit">Delete all</button>
+  </form>
+  {% endif %}
+</div>
 <p class="meta">Every download that started: when (UTC), which password, from which address, and what.
   {{ total|plural('download') }} kept{% if keep > 0 %}; rows older than {{ keep|plural('day') }} are deleted{% endif %}.
-  A resumed download is not counted again.</p>
+  A resumed download is not counted again. Sizes are the full size of the file or zip when it started, not what
+  was actually received. Total: <strong>{{ grand|filesize }}</strong>.</p>
 {% for name, rows in days.items() %}
 <details class="fold up-day"{% if loop.first and first_page %} open{% endif %}>
-<summary><h2>{{ name }}</h2><span class="sum">{{ rows|length|plural('download') }}</span></summary>
+<summary><h2>{{ name }}</h2><span class="sum">{{ rows|length|plural('download') }} &middot; {{ day_sizes[name]|filesize }}</span></summary>
 <ul class="up-list">
   {% for d in rows %}
   <li>
     <span class="dl">{{ d.time }}</span>
     <span class="up-tag">{{ d.who }}</span>
     <span class="dl">{{ d.ip }}</span>
+    <span class="dl">{{ d.size|filesize }}</span>
     <span>{{ d.title }}</span>
     {% if d.release %}<span class="up-version">{{ d.release }}</span>{% endif %}
-    {% if d.path %}<span class="up-version">{{ d.path }}</span>{% endif %}
+    {% if d.path %}<span class="up-version dl-path">{{ d.path }}</span>{% endif %}
     <span class="meta">{{ d.kind }}</span>
   </li>
   {% endfor %}

@@ -160,7 +160,9 @@ CREATE TABLE IF NOT EXISTS downloads (
     kind       TEXT NOT NULL,
     title      TEXT NOT NULL,
     release    TEXT,
-    path       TEXT
+    path       TEXT,
+    -- bytes sent when it ran to its end: the file size, or the zip's exact length
+    size_bytes INTEGER
 );
 CREATE INDEX IF NOT EXISTS downloads_created ON downloads (created_at);
 

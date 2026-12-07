@@ -206,6 +206,22 @@ def test_only_the_admin_can_mark_updates_as_read(env, monkeypatch):
     assert events.unread_count(env["conn"]) == 1
 
 
+def test_the_admin_can_delete_every_update_now(env, monkeypatch):
+    from hoard import admin_auth
+
+    make_events(env, 2)
+    assert "Delete all" in env["client"].get("/updates").text
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.USER_ROLE)
+    assert "Delete all" not in env["client"].get("/updates").text
+    assert env["client"].post("/updates/clear", follow_redirects=False).status_code == 403
+    assert env["conn"].execute("SELECT COUNT(*) FROM events").fetchone()[0] == 2
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.ADMIN_ROLE)
+    r = env["client"].post("/updates/clear", follow_redirects=False)
+    assert r.status_code == 303
+    assert env["conn"].execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+    assert events.unread_count(env["conn"]) == 0
+
+
 def test_old_read_events_are_purged_but_unread_ones_stay(env, monkeypatch):
     conn = env["conn"]
     make_events(env, 3)

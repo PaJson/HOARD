@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from test_files import site  # noqa: F401  (the fixture: a release folder, a single file, a store entry)
 
-from hoard import admin_auth, db, download_log
+from hoard import admin_auth, db, download_log, web
 
 
 def rows(site):  # noqa: F811
@@ -29,6 +29,33 @@ def test_every_download_is_logged_with_who_and_where_from(site):  # noqa: F811
     # The nearest proxy's entry is the visitor's address (nginx replaces the header); the test is signed in as admin.
     assert {r["ip"] for r in log} == {"192.168.0.23"} and {r["who"] for r in log} == {"admin"}
     assert log[0]["created_at"].endswith("Z")
+
+
+def test_sizes_are_logged_and_totalled_per_day_and_overall(site):  # noqa: F811
+    client, ids = site["client"], site["ids"]
+    client.get(f"/dl/{ids['Release']}/a.txt")
+    client.get(f"/dl/{ids['Release']}/sub")
+    sizes = [r["size_bytes"] for r in rows(site)]
+    assert all(isinstance(n, int) and n > 0 for n in sizes)
+    total = sum(sizes)
+    page = client.get("/admin/downloads").text
+    assert f"Total: <strong>{web.filesize(total)}</strong>" in page
+    assert f"2 downloads &middot; {web.filesize(total)}" in page
+
+
+def test_the_log_holds_the_title_the_pages_show(site):  # noqa: F811
+    from hoard import libraries
+
+    conn = db.connect(str(site["tmp"] / "t.sqlite3"))
+    libraries.save(conn, libraries.Library("Local", ["igdb", "folder"]))
+    conn.execute("INSERT INTO works (category, group_key, folder_title, title, status) VALUES"
+                 " ('games', 'game', 'Game', 'Game: The Remaster', 'matched')")
+    conn.commit()
+    conn.close()
+    client, ids = site["client"], site["ids"]
+    client.get(f"/dl/{ids['Release']}/a.txt")
+    client.get(f"/zip/{site['item']}/main")
+    assert {r["title"] for r in rows(site)} == {"Game: The Remaster"}
 
 
 def test_a_resumed_download_is_not_logged_again(site):  # noqa: F811
@@ -77,6 +104,19 @@ def test_the_downloads_page_is_for_the_admin_with_days_that_fold(site, monkeypat
     r = client.get("/admin/downloads", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith("&admin=1")
     assert "Downloads</a>" not in client.get("/games").text
+
+
+def test_the_admin_can_delete_the_whole_log_now(site, monkeypatch):  # noqa: F811
+    client, ids = site["client"], site["ids"]
+    client.get(f"/dl/{ids['Release']}/a.txt")
+    assert "Delete all" in client.get("/admin/downloads").text
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.USER_ROLE)
+    assert client.post("/admin/downloads/clear", follow_redirects=False).status_code == 403
+    assert len(rows(site)) == 1
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.ADMIN_ROLE)
+    assert client.post("/admin/downloads/clear", follow_redirects=False).status_code == 303
+    assert rows(site) == []
+    assert "Delete all" not in client.get("/admin/downloads").text
 
 
 @pytest.mark.parametrize("raw, names", [
