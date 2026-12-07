@@ -26,4 +26,6 @@ left it.
 </details>
 </details>
 {% endfor %}
+{# The candidates' covers and names come from the catalogs. #}
+<footer>{% for g in groups %}{% if g.cat.lookup in ('igdb', 'tmdb') and g.cat.lookup not in groups[:loop.index0]|map(attribute='cat.lookup') %}{% include '_' ~ g.cat.lookup ~ '.html' %}{% endif %}{% endfor %}</footer>
 {% endblock %}

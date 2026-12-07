@@ -118,12 +118,58 @@ def test_a_section_zip_works_for_movies(site):
     assert web.get(f"/zip/{items['8 Mile (2002)']}/patch").status_code == 404
 
 
-def test_the_start_page_and_the_top_bar_show_the_categories_with_something_in_them(site):
+def test_the_start_page_and_the_category_menu_show_the_categories_with_something_in_them(site):
     web, *_ = site
     home = web.get("/").text
-    assert "3 movies &middot; 1 with more than one copy" in home and "1 show</span>" in home
-    nav = home.split("<nav>")[1].split("</nav>")[0]
-    assert nav.index(">Games<") < nav.index(">Movies<") < nav.index(">TV Shows<")
+    # One fact per line on a card: the count, then the titles with more than one copy.
+    assert '"tile-count">3 movies</span>' in home and '"tile-count">1 with more than one copy</span>' in home
+    assert "1 show</span>" in home
+    # The top bar has no menu of categories: Start, and on a category's pages the category with a drop-down.
+    crumbs = home.split('<nav class="crumbs"')[1].split("</nav>")[0]
+    assert ">Start<" in crumbs and "catmenu" not in crumbs
+    assert ">Movies<" not in home.split("<nav>")[1].split("</nav>")[0]
+    crumbs = web.get("/movies").text.split('<nav class="crumbs"')[1].split("</nav>")[0]
+    assert "<summary" in crumbs and ">Movies</summary>" in crumbs
+    menu = crumbs.split('class="menu"')[1]
+    assert menu.index(">Games<") < menu.index(">Movies<") < menu.index(">TV Shows<")
+    assert 'href="/movies" class="active"' in menu
+
+
+def test_game_pages_credit_igdb_and_movie_pages_tmdb(site):
+    web, _conn, items, *_ = site
+    # The list ends with the credit (it has no footer), the item page has it in its footer.
+    lists = web.get("/games").text.split('class="list-credit"')[1]
+    item = web.get(f"/games/{items['Some Game']}").text.split("<footer>")[1]
+    for credit in (lists, item):
+        assert 'class="catalog-credit igdb"' in credit and 'aria-label="IGDB"' in credit
+        assert 'href="https://www.igdb.com/"' in credit and 'class="tmdb"' not in credit
+    for page in (web.get("/movies").text.split('class="list-credit"')[1],
+                 web.get(f"/movies/{items['Dune (2021)']}").text.split("<footer>")[1]):
+        assert 'class="tmdb"' in page and "igdb" not in page
+    # The start page's cards show no catalog data: no credit.
+    assert "<footer>" not in web.get("/").text
+
+
+def test_the_start_page_searches_every_category(site):
+    web, _conn, items, *_ = site
+    page = web.get("/?q=dune").text
+    assert "tile-name" not in page
+    hits = page.split('id="found"')[1]
+    assert "<h2><a href=\"/movies?q=dune\">Movies</a></h2>" in hits and "2 movies" in hits
+    assert ">Games</a></h2>" not in hits
+    # The hit links carry the search, so the movie page's Previous / Next walk the hits.
+    assert f'href="/movies/{items["Dune (1984)"]}?q=dune"' in hits
+    # TMDB's posters are on the page: its attribution is inside the hits, which typing swaps in without the footer.
+    assert 'class="hits-credits"' in hits and 'class="tmdb"' in hits and "data-clear-start" in page
+    # Games come from IGDB: its credit, and TMDB's only where movies or shows are among the hits.
+    games = web.get("/?q=some game").text.split('id="found"')[1]
+    assert 'class="catalog-credit igdb"' in games and 'class="tmdb"' not in games
+    both = web.get("/?q=e").text.split('id="found"')[1]
+    assert both.index("catalog-credit igdb") < both.index('class="tmdb"')
+    both = web.get("/?q=e").text.split('id="found"')[1]
+    assert both.index(">Games</a>") < both.index(">Movies</a>") and ">TV Shows</a>" not in both
+    assert ">TV Shows</a></h2>" in web.get("/?q=alf").text
+    assert "Nothing found for &ldquo;zzz&rdquo;" in web.get("/?q=zzz").text
 
 
 def test_a_new_movie_and_a_new_episode_are_events(site):

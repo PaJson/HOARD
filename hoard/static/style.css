@@ -37,7 +37,25 @@ html { scroll-padding-top: 72px; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
 .brand-tag { font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--muted); white-space: nowrap; }
 .brand img { display: block; }
-.top nav { display: flex; gap: 18px; }
+.top nav { display: flex; align-items: center; gap: 18px; }
+/* The right-hand group (bell, admin panel, sign out) sits at the far end; the crumbs follow the name. */
+.top nav:last-child { margin-left: auto; }
+.top nav.crumbs { gap: 8px; }
+.top nav.crumbs .sep { color: var(--muted); }
+/* The category in the crumbs is a drop-down to the other categories (a <details>; app.js closes it on a click
+   elsewhere or Escape). */
+.catmenu { position: relative; }
+.catmenu > summary { list-style: none; cursor: pointer; color: var(--text); font-weight: 600; white-space: nowrap; }
+.catmenu > summary::-webkit-details-marker { display: none; }
+.catmenu > summary::after { content: ""; display: inline-block; margin-left: 6px; vertical-align: 3px;
+  border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; }
+.catmenu > summary:hover { color: var(--accent); }
+.catmenu .menu { position: absolute; top: calc(100% + 6px); left: -10px; z-index: 30; min-width: 160px;
+  display: flex; flex-direction: column; padding: 6px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .15); }
+.catmenu .menu a { padding: 6px 10px; border-radius: 6px; color: var(--text); }
+.catmenu .menu a:hover { background: var(--bg); text-decoration: none; }
+.catmenu .menu a.active { font-weight: 600; color: var(--accent); }
 .top nav a { color: var(--muted); white-space: nowrap; }
 .top nav .count {
   display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px;
@@ -167,6 +185,10 @@ h3 { font-size: 15px; margin: 16px 0 8px; }
 h4 { font-size: 14px; margin: 12px 0 6px; }
 footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
 /* TMDB's logo stays smaller than the HOARD name in the top bar, as their terms ask. */
+/* IGDB's credit, drawn like TMDB's; the logo in solid black or white, as IGDB's own variants. */
+.catalog-credit { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.catalog-credit svg { display: block; color: #000; }
+@media (prefers-color-scheme: dark) { .catalog-credit svg { color: #fff; } }
 .tmdb { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .tmdb img { display: block; height: 12px; width: auto; }
 
@@ -256,6 +278,24 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .tile:hover { text-decoration: none; border-color: var(--accent); }
 .tile-name { font-size: 22px; font-weight: 700; }
 .tile-count { color: var(--muted); font-size: 13px; }
+
+/* The start page's search over every category, and its hits: a row of posters per category. */
+.start-search { margin: 0 0 20px; max-width: 640px; }
+.start-search .search { position: relative; display: flex; }
+.start-search input { width: 100%; padding: 10px 40px 10px 14px; font: inherit; font-size: 17px; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.start-search input::-webkit-search-cancel-button { display: none; }
+.start-search .search-clear { right: 8px; width: 28px; height: 28px; font-size: 22px; }
+/* TMDB's attribution, inside the hits (they are swapped in without the page's footer). */
+.list-credit { margin-top: 32px; padding-bottom: 8px; }
+.hits-credits { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
+.start-search input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.hits { margin-bottom: 28px; }
+.hits-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.hits-head h2 { margin: 0; font-size: 20px; }
+.hits-head h2 a { color: var(--text); }
+.hits-head .sum { color: var(--muted); font-size: 13px; }
+.hits-head .all { margin-left: auto; font-size: 14px; }
 
 /* The games: one set of elements shown as posters (.grid) or as rows (.list); the browser switches the class. */
 .games.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
@@ -470,7 +510,9 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
   .item-head { flex-direction: column; }
   .item-head .desc { flex: none; overflow: visible; }
   .top { gap: 14px; }
-  .top nav { gap: 12px; overflow-x: auto; scrollbar-width: none; }
+  .top nav { gap: 12px; }
+  /* Not the crumbs: a scrolling box would cut off the category drop-down. */
+  .top nav:last-child { overflow-x: auto; scrollbar-width: none; }
   .cands { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .cover.large { width: 120px; }
   .item-head .side { width: 120px; }

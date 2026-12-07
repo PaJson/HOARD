@@ -135,6 +135,18 @@ document.addEventListener("click", (event) => {
   input.form.requestSubmit();
 });
 
+// The start page's search: the × empties the field and brings the category cards back (the field's htmx listens
+// for the "search" event).
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".start-search [data-clear-start]")) {
+    return;
+  }
+  const input = document.querySelector(".start-search input[name=q]");
+  input.value = "";
+  input.focus();
+  input.dispatchEvent(new Event("search"));
+});
+
 // Games page: the list scrolls inside .scroller with the A-Z bar beside it. This keeps the bar's
 // letter in step with the list, scrolls to a letter without piling up history entries, and
 // remembers the list's position so the browser's back button returns to the same spot.
@@ -361,6 +373,23 @@ document.addEventListener("click", (event) => {
   }
   // Let the letter column catch up with the new position.
   scroller.dispatchEvent(new Event("scroll"));
+});
+
+// The category drop-down in the top bar (a <details>): a click anywhere else or Escape closes it.
+document.addEventListener("click", (event) => {
+  for (const menu of document.querySelectorAll("details.catmenu[open]")) {
+    if (!menu.contains(event.target)) {
+      menu.open = false;
+    }
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    for (const menu of document.querySelectorAll("details.catmenu[open]")) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
+  }
 });
 
 // The folder picker on the Admin page: "Use" puts the folder in the place form's path field and closes the picker.

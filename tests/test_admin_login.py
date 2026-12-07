@@ -83,7 +83,7 @@ def test_a_user_password_opens_browsing_but_not_the_admin_things(site, monkeypat
     page = web.get(f"/games/{item}").text
     assert folder not in page and "matched by name" not in page
     bar = nav(page)
-    assert "Games" in bar and "Sign out" in bar and ">Admin<" not in bar and ">Review" not in bar
+    assert ">Games</summary>" in page and "Sign out" in bar and ">Admin<" not in bar and ">Review" not in bar
     # A user who opens an admin page is asked for the admin password; entering it upgrades the session.
     r = web.get("/admin", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login?next=/admin&admin=1"

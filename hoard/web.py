@@ -124,14 +124,21 @@ templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_
                              is_admin=is_admin, is_member=is_member)
 
 
-@router.get("/", response_class=HTMLResponse, include_in_schema=False)
-def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the start page: one tile per category that has a page, with how much it holds.
+# How many hits per category the start page's search shows; a link opens that category's list with the rest.
+SEARCH_SHOWN = 12
 
-    Someone who is not signed in gets the top bar with the sign-in link and nothing else.
+
+@router.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home(request: Request, q: str = "", conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
+    """Render the start page: one tile per category that has a page, with how much it holds, and a search of them all.
+
+    With ?q= the tiles give way to the hits of every category. Someone who is not signed in gets the top bar with the
+    sign-in link and nothing else.
     """
     if not admin_auth.is_member(request):
-        return templates.TemplateResponse(request, "home.html", {"categories": []})
+        return templates.TemplateResponse(request, "home.html", {"categories": [], "q": "", "results": None})
+    if q.strip():
+        return templates.TemplateResponse(request, "home.html", search_all(conn, q))
     # Copies per title: folders that hold the game itself (not only its extras), in any library or on any disk.
     copies: dict[str, dict[GameKey, int]] = {}
     keys = {c: title_keys(conn, c) for c in CATEGORIES}
@@ -144,7 +151,25 @@ def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTML
     categories = [{"cat": c, "entries": len(copies.get(c.key, {})),
                    "copies": sum(1 for n in copies.get(c.key, {}).values() if n > 1)}
                   for c in shown_categories(conn)]
-    return templates.TemplateResponse(request, "home.html", {"categories": categories})
+    return templates.TemplateResponse(request, "home.html", {"categories": categories, "q": "", "results": None})
+
+
+def search_all(conn: sqlite3.Connection, q: str) -> dict[str, Any]:
+    """Search every category's list as its own search field would (folder names and catalog titles), for the start page.
+
+    Each category with hits gives its first SEARCH_SHOWN entries in title order, its count, and the address of its
+    list with the same search; an entry's link carries the search too, so Previous / Next walk the hits.
+    """
+    results = []
+    for cat in shown_categories(conn):
+        found = listing(conn, cat, ListQuery(q=q, order=""))
+        if found["entries"]:
+            query = list_query(found)
+            results.append({"cat": cat, "entries": found["entries"][:SEARCH_SHOWN], "n": len(found["entries"]),
+                            "query": query, "more": cat.url + query})
+    return {"categories": [], "q": q, "results": results,
+            # The catalogs whose covers and titles the hits show are credited under them (IGDB, then TMDB).
+            "credits": list(dict.fromkeys(r["cat"].lookup for r in results if r["cat"].lookup in ("igdb", "tmdb")))}
 
 
 # The "Has" filter's own choices, worked out on the merged entries: titles whose game itself is in more than one
