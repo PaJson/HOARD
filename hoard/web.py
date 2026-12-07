@@ -94,6 +94,11 @@ def is_admin(request: Request) -> bool:
     return admin_auth.is_admin(request)
 
 
+def is_member(request: Request) -> bool:
+    """Tell whether this request is signed in (admin or user password)."""
+    return admin_auth.is_member(request)
+
+
 def review_count(request: Request) -> int:
     """Return how many lookups wait for a person (shown next to Review in the top bar)."""
     with closing(db.connect(request.app.state.db_path)) as conn:
@@ -116,12 +121,17 @@ templates.env.filters["filesize"] = filesize
 templates.env.filters["plural"] = plural
 templates.env.globals.update(badge_color=badge_color, app_info=app_info, static_url=static_url,
                              review_count=review_count, nav_categories=nav_categories, tmdb_notice=TMDB_NOTICE,
-                             is_admin=is_admin)
+                             is_admin=is_admin, is_member=is_member)
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
-    """Render the start page: one tile per category that has a page, with how much it holds."""
+    """Render the start page: one tile per category that has a page, with how much it holds.
+
+    Someone who is not signed in gets the top bar with the sign-in link and nothing else.
+    """
+    if not admin_auth.is_member(request):
+        return templates.TemplateResponse(request, "home.html", {"categories": []})
     # Copies per title: folders that hold the game itself (not only its extras), in any library or on any disk.
     copies: dict[str, dict[GameKey, int]] = {}
     keys = {c: title_keys(conn, c) for c in CATEGORIES}

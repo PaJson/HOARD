@@ -3,7 +3,7 @@
 {% block content %}
 <div class="up-head">
   <h1>Updates</h1>
-  {% if newest and unread %}
+  {% if newest and unread and is_admin(request) %}
   <form method="post" action="/updates/read">
     <input type="hidden" name="up_to" value="{{ newest }}">
     <button type="submit">Mark all as read</button>

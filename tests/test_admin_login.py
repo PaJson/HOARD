@@ -40,7 +40,7 @@ def nav(page):
 
 
 def test_a_visitor_cannot_reach_the_admin_pages_or_change_anything(site):
-    web, _item, work, _folder = site
+    web, item, work, _folder = site
     for page in ("/review", f"/review/{work}", "/admin"):
         r = web.get(page, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == f"/login?next={page}"
@@ -49,22 +49,84 @@ def test_a_visitor_cannot_reach_the_admin_pages_or_change_anything(site):
         assert web.post(action, data={"igdb_id": "1"}, follow_redirects=False).status_code == 403
     # A part of a page that refreshes itself (htmx) is refused instead of redirected, so no login page lands in it.
     assert web.get("/admin/libraries", headers={"HX-Request": "true"}, follow_redirects=False).status_code == 403
-    # Browsing and the Updates page stay open.
-    assert web.get("/games").status_code == 200 and web.get("/updates").status_code == 200
+    # Browsing is closed too: everything but the start page and the sign-in form needs a password.
+    for page in ("/games", "/updates", f"/games/{item}", "/covers/x.jpg", "/dl/1/x", "/r/1/list", "/docs", "/openapi.json"):
+        r = web.get(page, follow_redirects=False)
+        assert r.status_code in (303, 404) and (r.status_code == 404 or r.headers["location"].startswith("/login")), page
+    assert web.get("/games", follow_redirects=False).headers["location"] == "/login?next=/games"
+    assert web.get("/games?q=a b", follow_redirects=False).headers["location"] == "/login?next=/games%3Fq%3Da%20b"
+    assert web.post("/updates/read", follow_redirects=False).status_code == 403
+    assert web.get("/health").status_code == 200 and web.get("/login").status_code == 200
+    assert web.get("/api/v1/events", follow_redirects=False).status_code == 401
 
 
-def test_a_visitor_sees_a_clean_game_page_and_top_bar(site):
+def test_the_start_page_shows_a_visitor_only_the_logo_and_the_sign_in_link(site):
+    web, *_ = site
+    page = web.get("/").text
+    bar = nav(page)
+    assert "Sign in" in bar and "Games" not in bar and "/updates" not in bar and "Sign out" not in bar
+    assert "What are you looking for" not in page and "tile" not in page.split("</header>")[1]
+    assert "HOARD" in page
+
+
+def test_a_user_password_opens_browsing_but_not_the_admin_things(site, monkeypatch):
     web, item, _work, folder = site
+    monkeypatch.setenv("HOARD_ADMIN_PASSWORD", "boss")
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", '["laptop", "desktop"]')
+    assert admin_auth.user_passwords() == ["laptop", "desktop"]
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", "a, b")
+    assert admin_auth.user_passwords() == ["a", "b"]
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", '["laptop", "desktop"]')
+    r = web.post("/login", data={"password": "laptop", "next": "/games"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/games"
+    assert web.get("/games").status_code == 200 and web.get("/updates").status_code == 200
+    page = web.get(f"/games/{item}").text
+    assert folder not in page and "matched by name" not in page
+    bar = nav(page)
+    assert "Games" in bar and "Sign out" in bar and ">Admin<" not in bar and ">Review" not in bar
+    # A user who opens an admin page is asked for the admin password; entering it upgrades the session.
+    r = web.get("/admin", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login?next=/admin&admin=1"
+    assert "Sign in as admin" in web.get("/login?next=/admin&admin=1").text
+    wrong = web.post("/login", data={"password": "desktop", "next": "/admin", "admin": "1"}, follow_redirects=False)
+    assert wrong.status_code == 401 and web.get("/admin", follow_redirects=False).status_code == 303
+    assert web.post("/updates/read", data={"up_to": "1"}, follow_redirects=False).status_code == 403
+    assert "Mark all as read" not in web.get("/updates").text
+    assert web.post("/admin/rescan", follow_redirects=False).status_code == 403
+    assert "What are you looking for" in web.get("/").text
+
+    # Taking a password out of the list signs that computer out; the others stay in.
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", "desktop")
+    assert web.get("/games", follow_redirects=False).status_code == 303
+    web.post("/login", data={"password": "desktop"}, follow_redirects=False)
+    assert web.get("/games").status_code == 200
+
+    # The admin password still gives admin, and a user cookie cannot be turned into an admin one.
+    web.post("/login", data={"password": "boss", "next": "/admin", "admin": "1"}, follow_redirects=False)
+    assert web.get("/admin").status_code == 200
+    web.cookies.clear()
+    forged = admin_auth.cookie_value("desktop", "admin")
+    web.cookies.set(admin_auth.COOKIE, forged)
+    assert web.get("/admin", follow_redirects=False).status_code == 303
+
+
+def test_a_visitor_sees_a_clean_game_page_and_top_bar(site, monkeypatch):
+    web, item, _work, folder = site
+    monkeypatch.setenv("HOARD_ADMIN_PASSWORD", "pw")
+    web.post("/login", data={"password": "pw"}, follow_redirects=False)
+    web.cookies.clear()
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", "lan")
+    web.post("/login", data={"password": "lan"}, follow_redirects=False)
     page = web.get(f"/games/{item}").text
     assert folder not in page and "matched by name" not in page and "/review/" not in page
     assert '>IGDB</a>' in page
     bar = nav(page)
-    assert "Sign in" in bar and ">Review" not in bar and ">Admin<" not in bar
+    assert "Sign out" in bar and ">Review" not in bar and ">Admin<" not in bar
 
 
 def test_without_a_password_nobody_is_admin(site):
     web, *_ = site
-    assert "Admin is off: set HOARD_ADMIN_PASSWORD" in web.get("/login").text
+    assert "Sign-in is off: set HOARD_ADMIN_PASSWORD" in web.get("/login").text
     assert web.post("/login", data={"password": ""}, follow_redirects=False).status_code == 401
 
 
@@ -97,9 +159,9 @@ def test_forged_or_expired_cookies_do_not_count(site, monkeypatch):
     web, *_ = site
     monkeypatch.setenv("HOARD_ADMIN_PASSWORD", "open sesame")
     valid = admin_auth.cookie_value("open sesame")
-    expires, _, signature = valid.partition(".")
-    for value in (f"{int(expires) + 1}.{signature}", f"{expires}.{'0' * 64}", "nonsense", "",
-                  admin_auth.cookie_value("open sesame", now=0)):
+    kind, expires, signature = valid.split(".")
+    for value in (f"{kind}.{int(expires) + 1}.{signature}", f"{kind}.{expires}.{'0' * 64}", "nonsense", "",
+                  f"user.{expires}.{signature}", admin_auth.cookie_value("open sesame", now=0)):
         web.cookies.set(admin_auth.COOKIE, value)
         assert web.get("/admin", follow_redirects=False).status_code == 303, value
     web.cookies.set(admin_auth.COOKIE, valid)
