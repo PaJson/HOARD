@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import admin_auth, db
 from .admin_auth import ADMIN
@@ -49,7 +49,7 @@ def starts_at_the_beginning(request: Request) -> bool:
 
 
 def record(conn: sqlite3.Connection, request: Request, kind: str, title: str, release: str | None = None,
-           path: str | None = None, now: datetime | None = None) -> None:
+           path: str | None = None, size: int | None = None, now: datetime | None = None) -> None:
     """Write one download to the log and delete the rows past the keep time.
 
     A failure to write never stops the download itself.
@@ -59,13 +59,23 @@ def record(conn: sqlite3.Connection, request: Request, kind: str, title: str, re
     now = now or datetime.now(UTC)
     try:
         with conn:
-            conn.execute("INSERT INTO downloads (created_at, ip, who, kind, title, release, path) VALUES (?,?,?,?,?,?,?)",
-                         (db.utcnow_iso(now), client_ip(request), admin_auth.who(request), kind, title, release, path))
+            conn.execute("INSERT INTO downloads (created_at, ip, who, kind, title, release, path, size_bytes)"
+                         " VALUES (?,?,?,?,?,?,?,?)",
+                         (db.utcnow_iso(now), client_ip(request), admin_auth.who(request), kind, title, release, path,
+                          size))
             if keep_days() > 0:
                 conn.execute("DELETE FROM downloads WHERE created_at < ?",
                              (db.utcnow_iso(now - timedelta(days=keep_days())),))
     except sqlite3.Error:
         return
+
+
+@router.post("/admin/downloads/clear", include_in_schema=False, dependencies=ADMIN)
+def clear(request: Request) -> RedirectResponse:
+    """Delete the whole download log now instead of waiting for the keep time."""
+    with closing(db.connect(request.app.state.db_path)) as conn, conn:
+        conn.execute("DELETE FROM downloads")
+    return RedirectResponse("/admin/downloads", status_code=303)
 
 
 @router.get("/admin/downloads", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
@@ -78,9 +88,18 @@ def downloads(request: Request, before: int | None = None,
     for r in rows[:PAGE]:
         days.setdefault(day(r["created_at"]), []).append({
             "time": r["created_at"][11:19], "who": r["who"] or "?", "ip": r["ip"], "kind": r["kind"],
-            "title": r["title"], "release": r["release"], "path": r["path"]})
-    with closing(conn.execute("SELECT COUNT(*) FROM downloads")) as total:
-        count = total.fetchone()[0]
+            "title": r["title"], "release": r["release"], "path": r["path"], "size": r["size_bytes"]})
+    # A day's size covers the whole day, also the part of it on another page (UTC days, as the rows are stored).
+    day_sizes: dict[str, int] = {}
+    for r in rows[:PAGE]:
+        name = day(r["created_at"])
+        if name not in day_sizes:
+            with closing(conn.execute("SELECT COALESCE(SUM(size_bytes), 0) FROM downloads WHERE substr(created_at, 1, 10) = ?",
+                                      (r["created_at"][:10],))) as one:
+                day_sizes[name] = one.fetchone()[0]
+    with closing(conn.execute("SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM downloads")) as total:
+        count, grand = total.fetchone()
     return templates.TemplateResponse(request, "downloads.html", {
-        "days": days, "first_page": before is None, "total": count, "keep": keep_days(),
+        "days": days, "day_sizes": day_sizes, "grand": grand,
+        "first_page": before is None, "total": count, "keep": keep_days(),
         "older": rows[PAGE - 1]["id"] if len(rows) > PAGE else None})

@@ -216,3 +216,14 @@ async def updates_read(request: Request) -> RedirectResponse:
         with closing(db.connect(request.app.state.db_path)) as conn:
             mark_read(conn, up_to=int(fields["up_to"]))
     return RedirectResponse("/updates", status_code=303)
+
+
+@router.post("/updates/clear", include_in_schema=False, dependencies=ADMIN)
+def updates_clear(request: Request) -> RedirectResponse:
+    """Delete every event now, read or not, instead of waiting for the keep time.
+
+    Admin only. Clients of the events API simply find no older events; ids keep growing, so none is repeated.
+    """
+    with closing(db.connect(request.app.state.db_path)) as conn, conn:
+        conn.execute("DELETE FROM events")
+    return RedirectResponse("/updates", status_code=303)

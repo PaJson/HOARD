@@ -3,11 +3,21 @@
 {% block content %}
 <div class="up-head">
   <h1>Updates</h1>
-  {% if newest and unread and is_admin(request) %}
-  <form method="post" action="/updates/read">
-    <input type="hidden" name="up_to" value="{{ newest }}">
-    <button type="submit">Mark all as read</button>
-  </form>
+  {% if is_admin(request) %}
+  <div>
+    {% if newest and unread %}
+    <form method="post" action="/updates/read" style="display:inline">
+      <input type="hidden" name="up_to" value="{{ newest }}">
+      <button type="submit">Mark all as read</button>
+    </form>
+    {% endif %}
+    {% if days %}
+    <form method="post" action="/updates/clear" style="display:inline"
+          onsubmit="return confirm('Delete every update now, read or not? This cannot be undone.')">
+      <button type="submit">Delete all</button>
+    </form>
+    {% endif %}
+  </div>
   {% endif %}
 </div>
 <p class="meta">New games, movies and shows, and new releases since the last scan of each source.

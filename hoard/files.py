@@ -111,15 +111,18 @@ def download(request: Request, release_id: int, path: str = "",
              conn: sqlite3.Connection = Depends(get_conn)) -> Response:
     """A file with HTTP range support, or a folder as one streamed zip (no ranges: a drop restarts).
 
-    Each download is written to the log (the admin's Downloads page) before it is sent.
+    Each download is written to the log (the admin's Downloads page) when it starts, with its full size.
     """
     target = resolve_inside(release_root(conn, release_id), path)
     row = conn.execute("SELECT r.label, i.title FROM releases r JOIN items i ON i.id = r.item_id WHERE r.id = ?",
                        (release_id,)).fetchone()
-    download_log.record(conn, request, "folder zip" if target.is_dir() else "file", row["title"] if row else "?",
-                        row["label"] if row else None, path.strip("/") or None)
+    title, label = (row["title"], row["label"]) if row else ("?", None)
     if target.is_dir():
-        return zip_response([(target.name, target)], f"{target.name}.zip")
+        zipped = zip_response([(target.name, target)], f"{target.name}.zip")
+        download_log.record(conn, request, "folder zip", title, label, path.strip("/") or None,
+                            int(zipped.headers["Content-Length"]))
+        return zipped
+    download_log.record(conn, request, "file", title, label, path.strip("/") or None, target.stat().st_size)
     return FileResponse(target, filename=target.name, media_type="application/octet-stream")
 
 
@@ -152,5 +155,7 @@ def download_section(request: Request, item_id: int, role: str,
         roots.append((name, base))
     if not roots:
         raise HTTPException(404, "Nothing to put in a zip")
-    download_log.record(conn, request, "section zip", item["title"], titles[role])
-    return zip_response(roots, f"{item['title']} - {titles[role]}.zip")
+    zipped = zip_response(roots, f"{item['title']} - {titles[role]}.zip")
+    download_log.record(conn, request, "section zip", item["title"], titles[role], None,
+                        int(zipped.headers["Content-Length"]))
+    return zipped
