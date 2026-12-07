@@ -150,6 +150,20 @@ CREATE TABLE IF NOT EXISTS events (
     sent       INTEGER NOT NULL DEFAULT 0
 );
 
+-- Every download that started, for the admin's Downloads page: when, which password, which address, what.
+CREATE TABLE IF NOT EXISTS downloads (
+    id         INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    ip         TEXT NOT NULL,
+    who        TEXT NOT NULL,
+    -- file, folder zip or section zip
+    kind       TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    release    TEXT,
+    path       TEXT
+);
+CREATE INDEX IF NOT EXISTS downloads_created ON downloads (created_at);
+
 -- Programs that follow the events (a desktop client): their tokens read events and mark them read, nothing else.
 CREATE TABLE IF NOT EXISTS clients (
     id         INTEGER PRIMARY KEY,

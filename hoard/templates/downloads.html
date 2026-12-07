@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Downloads &middot; {{ app_info.APP_NAME }}{% endblock %}
+{% block content %}
+<h1>Downloads</h1>
+<p class="meta">Every download that started: when (UTC), which password, from which address, and what.
+  {{ total|plural('download') }} kept{% if keep > 0 %}; rows older than {{ keep|plural('day') }} are deleted{% endif %}.
+  A resumed download is not counted again.</p>
+{% for name, rows in days.items() %}
+<details class="fold up-day"{% if loop.first and first_page %} open{% endif %}>
+<summary><h2>{{ name }}</h2><span class="sum">{{ rows|length|plural('download') }}</span></summary>
+<ul class="up-list">
+  {% for d in rows %}
+  <li>
+    <span class="dl">{{ d.time }}</span>
+    <span class="up-tag">{{ d.who }}</span>
+    <span class="dl">{{ d.ip }}</span>
+    <span>{{ d.title }}</span>
+    {% if d.release %}<span class="up-version">{{ d.release }}</span>{% endif %}
+    {% if d.path %}<span class="up-version">{{ d.path }}</span>{% endif %}
+    <span class="meta">{{ d.kind }}</span>
+  </li>
+  {% endfor %}
+</ul>
+</details>
+{% else %}
+<p class="empty">No downloads yet.</p>
+{% endfor %}
+{% if older %}<p><a href="/admin/downloads?before={{ older }}">Older downloads</a></p>{% endif %}
+{% endblock %}

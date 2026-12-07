@@ -159,9 +159,9 @@ def test_forged_or_expired_cookies_do_not_count(site, monkeypatch):
     web, *_ = site
     monkeypatch.setenv("HOARD_ADMIN_PASSWORD", "open sesame")
     valid = admin_auth.cookie_value("open sesame")
-    kind, expires, signature = valid.split(".")
-    for value in (f"{kind}.{int(expires) + 1}.{signature}", f"{kind}.{expires}.{'0' * 64}", "nonsense", "",
-                  f"user.{expires}.{signature}", admin_auth.cookie_value("open sesame", now=0)):
+    kind, expires, label, signature = valid.split(".")
+    for value in (f"{kind}.{int(expires) + 1}.{label}.{signature}", f"{kind}.{expires}.{label}.{'0' * 64}", "nonsense",
+                  "", f"user.{expires}.{label}.{signature}", admin_auth.cookie_value("open sesame", now=0)):
         web.cookies.set(admin_auth.COOKIE, value)
         assert web.get("/admin", follow_redirects=False).status_code == 303, value
     web.cookies.set(admin_auth.COOKIE, valid)
@@ -175,3 +175,28 @@ def test_after_signing_in_only_addresses_on_this_site(site, monkeypatch):
         r = web.post("/login", data={"password": "pw", "next": target}, follow_redirects=False)
         assert r.headers["location"] == "/"
     assert re.search(r'name="next" value="/"', web.get("/login?next=//evil.example").text)
+
+
+def test_named_passwords_sign_in_under_their_name_and_each_can_be_removed(site, monkeypatch):
+    web, _item, _work, _folder = site
+    monkeypatch.setenv("HOARD_ADMIN_PASSWORD", "boss")
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", '{"laptop": "abc", "desktop": "def"}')
+    web.post("/login", data={"password": "abc"}, follow_redirects=False)
+    assert web.get("/games").status_code == 200
+    # The name is in the cookie, so the log can say which computer it was; a name cannot be swapped for another's.
+    kind, expires, label, signature = web.cookies[admin_auth.COOKIE].split(".")
+    assert admin_auth._unpack(label) == "laptop"
+    web.cookies.clear()
+    web.cookies.set(admin_auth.COOKIE, ".".join((kind, expires, admin_auth._pack("desktop"), signature)))
+    assert web.get("/games", follow_redirects=False).status_code == 303
+    # Removing one password signs only that computer out.
+    web.post("/login", data={"password": "def"}, follow_redirects=False)
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", '{"desktop": "def"}')
+    assert web.get("/games").status_code == 200
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", '{"laptop": "abc"}')
+    assert web.get("/games", follow_redirects=False).status_code == 303
+    # The admin panel only shows for the admin.
+    web.post("/login", data={"password": "boss"}, follow_redirects=False)
+    assert 'class="admin-panel"' in web.get("/games").text
+    web.post("/login", data={"password": "abc"}, follow_redirects=False)
+    assert "admin-panel" not in web.get("/games").text.split("</header>")[0]

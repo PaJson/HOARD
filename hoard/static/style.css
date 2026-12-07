@@ -48,6 +48,10 @@ html { scroll-padding-top: 72px; }
 .top nav .bell svg { display: block; }
 /* Signing out is a form (a POST), drawn like the other links in the bar. */
 .top nav .signout { display: inline; margin: 0; }
+/* The admin's links in one tinted panel, so they read as a different kind of menu than Games, Movies and the bell. */
+.top nav .admin-panel { display: inline-flex; align-items: center; gap: 14px; padding: 4px 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.top nav .admin-panel a.admin-home { font-weight: 700; }
 .top nav button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
 .top nav button.link:hover { color: var(--accent); text-decoration: underline; }
 .login { display: flex; gap: 8px; max-width: 420px; margin-top: 12px; }
@@ -69,6 +73,8 @@ body:not(.browse) main { padding-bottom: 40px; }
 .up-list li.unread { font-weight: 600; }
 .up-list li.unread::before { background: var(--accent); }
 .up-list li .meta { font-weight: 400; margin-left: auto; }
+/* The Downloads page's time and address: muted, in line with the rest instead of pushed right. */
+.up-list li .dl { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .up-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px;
   border-radius: 4px; background: var(--line); color: var(--text); }
 .up-tag.up-new_item { background: var(--accent); color: #fff; }
