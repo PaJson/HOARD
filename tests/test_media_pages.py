@@ -142,8 +142,9 @@ def test_the_start_page_searches_every_category(site):
     assert ">Games</a></h2>" not in hits
     # The hit links carry the search, so the movie page's Previous / Next walk the hits.
     assert f'href="/movies/{items["Dune (1984)"]}?q=dune"' in hits
-    # TMDB's posters are on the page: its attribution is in the footer.
-    assert "<footer>" in page
+    # TMDB's posters are on the page: its attribution is inside the hits, which typing swaps in without the footer.
+    assert 'class="hits-tmdb"' in hits and "data-clear-start" in page
+    assert "hits-tmdb" not in web.get("/?q=some game").text
     both = web.get("/?q=e").text.split('id="found"')[1]
     assert both.index(">Games</a>") < both.index(">Movies</a>") and ">TV Shows</a>" not in both
     assert ">TV Shows</a></h2>" in web.get("/?q=alf").text

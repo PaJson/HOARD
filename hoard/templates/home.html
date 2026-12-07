@@ -6,10 +6,13 @@
 {# One search over every category. It applies as you type (htmx, half a second after the last key) and swaps in only
    #found, with the address following; Enter or no scripts load the page. #}
 <form class="start-search" method="get" action="/" role="search">
-  <input type="search" name="q" value="{{ q }}" placeholder="Search everything" aria-label="Search everything"
-         autocomplete="off" {{ 'autofocus' if not q }}
-         hx-get="/" hx-trigger="input changed delay:500ms, search" hx-target="#found" hx-select="#found"
-         hx-swap="outerHTML" hx-push-url="true">
+  <span class="search">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search everything" aria-label="Search everything"
+           autocomplete="off" {{ 'autofocus' if not q }}
+           hx-get="/" hx-trigger="input changed delay:500ms, search" hx-target="#found" hx-select="#found"
+           hx-swap="outerHTML" hx-push-url="true">
+    <button type="button" class="search-clear" data-clear-start title="Clear the search" aria-label="Clear the search">&times;</button>
+  </span>
 </form>
 <div id="found">
 {% if results is none %}
@@ -46,6 +49,8 @@
   </div>
 </section>
 {% endfor %}
+{# Here and not in the page's footer: a search typed into the field swaps in only #found. #}
+{% if tmdb_shown %}<div class="hits-tmdb">{% include '_tmdb.html' %}</div>{% endif %}
 {% endif %}
 </div>
 {% endif %}

@@ -64,7 +64,7 @@
     {% block content %}{% endblock %}
   </main>
   {# The name, version and tagline are in the top bar; the footer only carries TMDB's attribution. #}
-  {% if (cat is defined and cat.lookup == 'tmdb') or (tmdb_shown is defined and tmdb_shown) %}
+  {% if cat is defined and cat.lookup == 'tmdb' %}
   <footer>
     {% include '_tmdb.html' %}
   </footer>
