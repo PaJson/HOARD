@@ -363,6 +363,23 @@ document.addEventListener("click", (event) => {
   scroller.dispatchEvent(new Event("scroll"));
 });
 
+// The category drop-down in the top bar (a <details>): a click anywhere else or Escape closes it.
+document.addEventListener("click", (event) => {
+  for (const menu of document.querySelectorAll("details.catmenu[open]")) {
+    if (!menu.contains(event.target)) {
+      menu.open = false;
+    }
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    for (const menu of document.querySelectorAll("details.catmenu[open]")) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
+  }
+});
+
 // The folder picker on the Admin page: "Use" puts the folder in the place form's path field and closes the picker.
 document.addEventListener("click", (event) => {
   const use = event.target.closest("[data-pick]");

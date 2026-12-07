@@ -15,13 +15,26 @@
   <header class="topbar">
     <div class="top">
       <a class="brand" href="/"><img src="{{ static_url('logo.png') }}" alt="" width="32" height="32"><span class="brand-text"><span class="brand-name">{{ app_info.APP_NAME }}</span><span class="brand-tag">v{{ app_info.__version__ }} &middot; {{ app_info.APP_TAGLINE }}</span></span></a>
-      <nav>
-        {% set member = is_member(request) %}
-        {% if member %}
-        {% for c in nav_categories(request) %}
-        <a href="{{ c.url }}" class="{{ 'active' if request.url.path == c.url or request.url.path.startswith(c.url ~ '/') }}">{{ c.name }}</a>
-        {% endfor %}
+      {% set member = is_member(request) %}
+      {# No menu of categories (it would grow with each one): the start page's cards lead to them. The bar says where
+         you are, Start › Games, and the category is a drop-down to the others. #}
+      {% if member %}
+      <nav class="crumbs" aria-label="Where you are">
+        <a href="/" class="{{ 'active' if request.url.path == '/' }}">Start</a>
+        {% if cat is defined %}
+        <span class="sep" aria-hidden="true">&rsaquo;</span>
+        <details class="catmenu">
+          <summary title="Go to another category">{{ cat.name }}</summary>
+          <div class="menu">
+            {% for c in nav_categories(request) %}
+            <a href="{{ c.url }}" class="{{ 'active' if c.key == cat.key }}">{{ c.name }}</a>
+            {% endfor %}
+          </div>
+        </details>
         {% endif %}
+      </nav>
+      {% endif %}
+      <nav>
         {% set admin = is_admin(request) %}
         {% if member %}
         {% set unread = bell_count(request) %}
@@ -51,7 +64,7 @@
     {% block content %}{% endblock %}
   </main>
   {# The name, version and tagline are in the top bar; the footer only carries TMDB's attribution. #}
-  {% if cat is defined and cat.lookup == 'tmdb' %}
+  {% if (cat is defined and cat.lookup == 'tmdb') or (tmdb_shown is defined and tmdb_shown) %}
   <footer>
     {% include '_tmdb.html' %}
   </footer>

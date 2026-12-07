@@ -1,8 +1,18 @@
 {% extends "base.html" %}
-{% block title %}{{ app_info.APP_NAME }}{% endblock %}
+{% block title %}{% if q %}{{ q }} &middot; {% endif %}{{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
 {% if is_member(request) %}
 <h1>What are you looking for?</h1>
+{# One search over every category. It applies as you type (htmx, half a second after the last key) and swaps in only
+   #found, with the address following; Enter or no scripts load the page. #}
+<form class="start-search" method="get" action="/" role="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search everything" aria-label="Search everything"
+         autocomplete="off" {{ 'autofocus' if not q }}
+         hx-get="/" hx-trigger="input changed delay:500ms, search" hx-target="#found" hx-select="#found"
+         hx-swap="outerHTML" hx-push-url="true">
+</form>
+<div id="found">
+{% if results is none %}
 <div class="tiles">
   {% for c in categories %}
   <a class="tile" href="{{ c.cat.url }}">
@@ -10,6 +20,33 @@
     <span class="tile-count">{{ c.entries|plural(c.cat.noun) }}{% if c.copies %} &middot; {{ c.copies }} with more than one copy{% endif %}</span>
   </a>
   {% endfor %}
+</div>
+{% elif not results %}
+<p class="empty">Nothing found for &ldquo;{{ q }}&rdquo;.</p>
+{% else %}
+{% for r in results %}
+<section class="hits">
+  <div class="hits-head">
+    <h2><a href="{{ r.more }}">{{ r.cat.name }}</a></h2>
+    <span class="sum">{{ r.n|plural(r.cat.noun) }}</span>
+    {% if r.n > r.entries|length %}<a class="all" href="{{ r.more }}">Show all {{ r.n }} in {{ r.cat.name }} &rarr;</a>{% endif %}
+  </div>
+  <div class="games grid no-badges">
+    {% for it in r.entries %}
+    <a class="game" href="{{ r.cat.url }}/{{ it.id }}{{ r.query }}">
+      <div class="cover{{ ' no-game' if it.no_game }}">
+        {% if it.cover %}<img src="/covers/{{ it.cover }}.jpg" alt="" loading="lazy" decoding="async">{% else %}
+        <span class="initial">{{ it.title[:1]|upper }}</span>{% endif %}
+        {% if it.tags %}<span class="tags">{% for t in it.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>{% endif %}
+      </div>
+      <div class="ptitle">{{ it.title }}{% if it.also %} <span class="also">({{ it.also }})</span>{% endif %}</div>
+      <div class="pmeta">{% if it.year %}<span>{{ it.year }}</span>{% endif %}<span>{{ it.badges|join(', ') }}</span></div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endif %}
 </div>
 {% endif %}
 {% endblock %}

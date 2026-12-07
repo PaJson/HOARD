@@ -118,12 +118,36 @@ def test_a_section_zip_works_for_movies(site):
     assert web.get(f"/zip/{items['8 Mile (2002)']}/patch").status_code == 404
 
 
-def test_the_start_page_and_the_top_bar_show_the_categories_with_something_in_them(site):
+def test_the_start_page_and_the_category_menu_show_the_categories_with_something_in_them(site):
     web, *_ = site
     home = web.get("/").text
     assert "3 movies &middot; 1 with more than one copy" in home and "1 show</span>" in home
-    nav = home.split("<nav>")[1].split("</nav>")[0]
-    assert nav.index(">Games<") < nav.index(">Movies<") < nav.index(">TV Shows<")
+    # The top bar has no menu of categories: Start, and on a category's pages the category with a drop-down.
+    crumbs = home.split('<nav class="crumbs"')[1].split("</nav>")[0]
+    assert ">Start<" in crumbs and "catmenu" not in crumbs
+    assert ">Movies<" not in home.split("<nav>")[1].split("</nav>")[0]
+    crumbs = web.get("/movies").text.split('<nav class="crumbs"')[1].split("</nav>")[0]
+    assert "<summary" in crumbs and ">Movies</summary>" in crumbs
+    menu = crumbs.split('class="menu"')[1]
+    assert menu.index(">Games<") < menu.index(">Movies<") < menu.index(">TV Shows<")
+    assert 'href="/movies" class="active"' in menu
+
+
+def test_the_start_page_searches_every_category(site):
+    web, _conn, items, *_ = site
+    page = web.get("/?q=dune").text
+    assert "tile-name" not in page
+    hits = page.split('id="found"')[1]
+    assert "<h2><a href=\"/movies?q=dune\">Movies</a></h2>" in hits and "2 movies" in hits
+    assert ">Games</a></h2>" not in hits
+    # The hit links carry the search, so the movie page's Previous / Next walk the hits.
+    assert f'href="/movies/{items["Dune (1984)"]}?q=dune"' in hits
+    # TMDB's posters are on the page: its attribution is in the footer.
+    assert "<footer>" in page
+    both = web.get("/?q=e").text.split('id="found"')[1]
+    assert both.index(">Games</a>") < both.index(">Movies</a>") and ">TV Shows</a>" not in both
+    assert ">TV Shows</a></h2>" in web.get("/?q=alf").text
+    assert "Nothing found for &ldquo;zzz&rdquo;" in web.get("/?q=zzz").text
 
 
 def test_a_new_movie_and_a_new_episode_are_events(site):
