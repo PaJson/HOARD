@@ -114,12 +114,22 @@ def rename(conn: sqlite3.Connection, old: str, new: str) -> bool:
     joined = new != old and conn.execute("SELECT 1 FROM sources WHERE label = ?", (new,)).fetchone() is not None
     with conn:
         conn.execute("UPDATE sources SET label = ? WHERE label = ?", (new, old))
-        if new != old:
-            if conn.execute("SELECT 1 FROM libraries WHERE name = ?", (new,)).fetchone():
-                conn.execute("DELETE FROM libraries WHERE name = ?", (old,))
-            else:
-                conn.execute("UPDATE libraries SET name = ? WHERE name = ?", (new, old))
+        follow_rename(conn, old, new)
     return joined
+
+
+def follow_rename(conn: sqlite3.Connection, old: str, new: str) -> None:
+    """Move a library's settings to its new name once no source holds the old name any more.
+
+    Joining a library that has settings keeps those and drops the old ones. Used by the rename and by a place whose
+    library name is edited; the caller commits.
+    """
+    if old == new or conn.execute("SELECT 1 FROM sources WHERE label = ?", (old,)).fetchone():
+        return
+    if conn.execute("SELECT 1 FROM libraries WHERE name = ?", (new,)).fetchone():
+        conn.execute("DELETE FROM libraries WHERE name = ?", (old,))
+    else:
+        conn.execute("UPDATE libraries SET name = ? WHERE name = ?", (new, old))
 
 
 # A catalog's titles for one work: its own (TMDB: the international one) and the original-language one, if known.
