@@ -36,6 +36,8 @@ services:
       # any password nobody can sign in.
       HOARD_ADMIN_PASSWORD: ${HOARD_ADMIN_PASSWORD:-}
       HOARD_USER_PASSWORDS: ${HOARD_USER_PASSWORDS:-}
+      # Days read events are kept before a scan deletes them (default 365, 0 = forever).
+      HOARD_EVENTS_KEEP_DAYS: ${HOARD_EVENTS_KEEP_DAYS:-}
       HOARD_PICK_ROOTS: ${HOARD_PICK_ROOTS:-/srv}
     ports:
       # Only this machine by default: put nginx in front. Use HOARD_BIND=0.0.0.0 only on a trusted LAN.

@@ -204,3 +204,40 @@ def test_only_the_admin_can_mark_updates_as_read(env, monkeypatch):
     assert "G0" in page and "Mark all as read" not in page
     assert env["client"].post("/updates/read", data={"up_to": "99"}, follow_redirects=False).status_code == 403
     assert events.unread_count(env["conn"]) == 1
+
+
+def test_old_read_events_are_purged_but_unread_ones_stay(env, monkeypatch):
+    conn = env["conn"]
+    make_events(env, 3)
+    old = "2020-01-01T00:00:00Z"
+    ids = [r[0] for r in conn.execute("SELECT id FROM events ORDER BY id")]
+    conn.execute("UPDATE events SET created_at = ?", (old,))
+    conn.execute("UPDATE events SET read = 1 WHERE id = ?", (ids[0],))
+    conn.execute("INSERT INTO events (type, source_id, category, title, created_at) VALUES ('missing', ?, 'games', 'M', ?)",
+                 (env["sid"], old))
+    conn.commit()
+    monkeypatch.setenv("HOARD_EVENTS_KEEP_DAYS", "0")
+    assert events.purge_old(conn) == 0
+    monkeypatch.delenv("HOARD_EVENTS_KEEP_DAYS")
+    assert events.keep_days() == 365
+    # Only the read one and the never-shown missing one go; the two unread news events stay.
+    assert events.purge_old(conn) == 2
+    assert [r[0] for r in conn.execute("SELECT id FROM events ORDER BY id")] == ids[1:]
+    # A recent read event stays too.
+    conn.execute("UPDATE events SET read = 1, created_at = ?", (events.db.utcnow_iso(),))
+    assert events.purge_old(conn) == 0
+
+
+def test_updates_days_fold_and_only_the_newest_starts_open(env):
+    conn = env["conn"]
+    make_events(env, 2)
+    first = conn.execute("SELECT MIN(id) FROM events").fetchone()[0]
+    conn.execute("UPDATE events SET created_at = '2026-12-01T10:00:00Z' WHERE id = ?", (first,))
+    conn.commit()
+    page = env["client"].get("/updates").text
+    days = page.split('<details class="fold up-day"')[1:]
+    assert len(days) == 2
+    assert days[0].startswith(" open>") and not days[1].startswith(" open>")
+    assert "1 event" in days[1] and "1 unread" in days[1]
+    # An older page shows no open day.
+    assert " open>" not in env["client"].get(f"/updates?before={first + 1}").text.split("</summary>")[0]

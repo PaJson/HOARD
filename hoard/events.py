@@ -4,9 +4,10 @@ A client (a desktop program) has its own token, asks for every event after the l
 read, so the page's bell and every client agree. Missing items are events too, but only for clients and a later
 admin view: the bell counts new games and new releases.
 """
+import os
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple, Self
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -76,6 +77,31 @@ def mark_read(conn: sqlite3.Connection, ids: list[int] | None = None, up_to: int
             return conn.execute("UPDATE events SET read = 1 WHERE read = 0 AND id <= ?", (up_to,)).rowcount
         return sum(conn.execute("UPDATE events SET read = 1 WHERE read = 0 AND id = ?", (i,)).rowcount
                    for i in ids or [])
+
+
+KEEP_DAYS = 365
+
+
+def keep_days() -> int:
+    """Return how many days read events are kept (HOARD_EVENTS_KEEP_DAYS, default 365); 0 or less means forever."""
+    try:
+        return int(os.environ.get("HOARD_EVENTS_KEEP_DAYS", "").strip() or KEEP_DAYS)
+    except ValueError:
+        return KEEP_DAYS
+
+
+def purge_old(conn: sqlite3.Connection, now: datetime | None = None) -> int:
+    """Delete events older than the keep time that are read (or never shown: missing items); return how many.
+
+    An unread news event stays however old it is, so nothing unseen disappears; the caller commits.
+    """
+    days = keep_days()
+    if days <= 0:
+        return 0
+    marks = ",".join("?" * len(NOTIFY_TYPES))
+    cutoff = db.utcnow_iso((now or datetime.now(UTC)) - timedelta(days=days))
+    return conn.execute(f"DELETE FROM events WHERE created_at < ? AND (read = 1 OR type NOT IN ({marks}))",
+                        (cutoff, *NOTIFY_TYPES)).rowcount
 
 
 def event_dict(row: sqlite3.Row) -> dict[str, Any]:

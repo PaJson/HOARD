@@ -150,6 +150,9 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
             (source_id, cutoff),
         ).rowcount
 
+        # Read events past the keep time go with it (HOARD_EVENTS_KEEP_DAYS, default 365).
+        events.purge_old(conn, now)
+
         conn.execute("DELETE FROM notes WHERE source_id = ?", (source_id,))
         conn.executemany("INSERT INTO notes (source_id, path, kind, message) VALUES (?,?,?,?)",
                          [(source_id, n.path, n.kind, n.message) for n in snap.notes])

@@ -527,6 +527,7 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 - Two roles in one cookie `hoard_session` (`<role>.<expiry>.<HMAC of role and expiry keyed by the password>`, 30 days): `admin` (`HOARD_ADMIN_PASSWORD`, everything) and `user` (`HOARD_USER_PASSWORDS`, a JSON list or comma-separated, one per computer, no user names): users browse, download and read `/updates`, but get no Review or Admin link, no folder paths, and cannot mark updates as read (the read flag is shared with the bell and the events API). Removing a user password signs that computer out; a new admin password signs the admin out.
 - A signed-in user who opens an admin page is sent to `/login?next=...&admin=1`, a form that takes the admin password only; signing in with it replaces the user's session.
 - Not built: labels per user password (nothing says which computer is signed in).
+- Updates page (branch `updates-days`, 2026-12-07, asked by the maintainer): each day is a folded section (`details.fold.up-day`, "N events · M unread"); only the newest day of the first page starts open. Events no longer grow forever: `events.purge_old`, run by each snapshot, deletes events older than `HOARD_EVENTS_KEEP_DAYS` (default 365, 0 = forever) that are read or of type `missing` (never shown); unread news stays. `main` has bottom padding so a page never ends flush against the window.
 
 ### Open decisions and ideas
 
