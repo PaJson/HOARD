@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from modules import app_info
 
 from . import (
+    admin_auth,
     admin_web,
     classify,
     db,
@@ -62,8 +63,11 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
             if thread is not None:
                 thread.stop()
 
-    app = FastAPI(title=app_info.APP_NAME, version=app_info.__version__,
-                  description=app_info.APP_TAGLINE, lifespan=lifespan)
+    # Every route needs a signed-in visitor (admin_auth.require_member); the interactive API docs are switched off,
+    # as they would be a page anyone could open.
+    app = FastAPI(title=app_info.APP_NAME, version=app_info.__version__, description=app_info.APP_TAGLINE,
+                  lifespan=lifespan, dependencies=[Depends(admin_auth.require_member)],
+                  docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_path = db_path
     app.state.rules = rules
     # Covers live next to the database (data/covers in the container's /data volume).

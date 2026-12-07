@@ -4,7 +4,6 @@ It edits the folder agent's places, shows, tests and asks for rescans; tokens ar
 (python -m hoard.admin), where they are shown once.
 """
 import asyncio
-import hmac
 import json
 import os
 import sqlite3
@@ -465,11 +464,16 @@ def _next(target: str) -> str:
     return target if ok else "/"
 
 
+def _passwords_set() -> bool:
+    """Tell whether any password is set, so signing in is possible at all."""
+    return admin_auth.password() is not None or bool(admin_auth.user_passwords())
+
+
 @router.get("/login", response_class=HTMLResponse, include_in_schema=False)
-def login_page(request: Request, next: str = "/") -> HTMLResponse:
+def login_page(request: Request, next: str = "/", admin: int = 0) -> HTMLResponse:
     """Render the sign-in form."""
     return templates.TemplateResponse(request, "login.html", {
-        "next": _next(next), "on": admin_auth.password() is not None, "wrong": False})
+        "next": _next(next), "on": _passwords_set(), "wrong": False, "need_admin": bool(admin)})
 
 
 @router.post("/login", include_in_schema=False)
@@ -478,22 +482,24 @@ async def login(request: Request) -> Response:
     from .review import form
 
     fields = await form(request)
-    secret = admin_auth.password()
-    given = fields.get("password", "")
-    if secret is not None and hmac.compare_digest(given.encode("utf-8"), secret.encode("utf-8")):
+    found = admin_auth.sign_in(fields.get("password", ""))
+    wants_admin = fields.get("admin") == "1"
+    # The admin form only takes the admin password; a user password there changes nothing.
+    if found is not None and not (wants_admin and found[0] != admin_auth.ADMIN_ROLE):
         response = RedirectResponse(_next(fields.get("next", "/")), status_code=303)
         # HttpOnly: scripts cannot read it; Lax: other sites cannot post forms with it.
-        response.set_cookie(admin_auth.COOKIE, admin_auth.cookie_value(secret), max_age=admin_auth.DAYS * 86400,
-                            httponly=True, samesite="lax")
+        response.set_cookie(admin_auth.COOKIE, admin_auth.cookie_value(found[1], found[0]),
+                            max_age=admin_auth.DAYS * 86400, httponly=True, samesite="lax")
         return response
     await asyncio.sleep(WRONG_DELAY)
     return templates.TemplateResponse(request, "login.html", {
-        "next": _next(fields.get("next", "/")), "on": secret is not None, "wrong": True}, status_code=401)
+        "next": _next(fields.get("next", "/")), "on": _passwords_set(), "wrong": True,
+        "need_admin": wants_admin}, status_code=401)
 
 
 @router.post("/logout", include_in_schema=False)
 def logout() -> RedirectResponse:
-    """Forget the admin cookie and go to the start page."""
+    """Forget the sign-in cookie and go to the start page."""
     response = RedirectResponse("/", status_code=303)
     response.delete_cookie(admin_auth.COOKIE)
     return response

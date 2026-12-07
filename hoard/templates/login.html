@@ -1,16 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Sign in &middot; {{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
-<h1>Sign in as admin</h1>
+<h1>{{ "Sign in as admin" if need_admin else "Sign in" }}</h1>
+{% if need_admin %}<p class="meta">This page needs the admin password. Signing in with it replaces your current session.</p>{% endif %}
 {% if on %}
-<p class="meta">The admin can review catalog matches and see the Admin page and the folder paths.</p>
 <form method="post" action="/login" class="login">
   <input type="hidden" name="next" value="{{ next }}">
-  <input type="password" name="password" placeholder="Admin password" autocomplete="current-password" autofocus required>
+  {% if need_admin %}<input type="hidden" name="admin" value="1">{% endif %}
+  <input type="password" name="password" placeholder="Password" autocomplete="current-password" autofocus required>
   <button type="submit">Sign in</button>
 </form>
 {% if wrong %}<p class="warn">Wrong password.</p>{% endif %}
 {% else %}
-<p class="meta">Admin is off: set HOARD_ADMIN_PASSWORD in the server's .env and restart it (docker compose up -d).</p>
+<p class="meta">Sign-in is off: set HOARD_ADMIN_PASSWORD (and HOARD_USER_PASSWORDS) in the server's .env and restart it (docker compose up -d).</p>
 {% endif %}
 {% endblock %}

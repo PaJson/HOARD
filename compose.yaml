@@ -32,8 +32,10 @@ services:
       HOARD_NTFY_SKIP: ${HOARD_NTFY_SKIP:-}
       # HOARD's own address as the phone reaches it, so a tap on a notification opens the Updates page.
       HOARD_URL: ${HOARD_URL:-}
-      # The admin password (Review and Admin pages, catalog changes); nobody is admin without it.
+      # The admin password (everything) and the user passwords (comma-separated, no admin things); without
+      # any password nobody can sign in.
       HOARD_ADMIN_PASSWORD: ${HOARD_ADMIN_PASSWORD:-}
+      HOARD_USER_PASSWORDS: ${HOARD_USER_PASSWORDS:-}
       HOARD_PICK_ROOTS: ${HOARD_PICK_ROOTS:-/srv}
     ports:
       # Only this machine by default: put nginx in front. Use HOARD_BIND=0.0.0.0 only on a trusted LAN.

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ app_info.APP_NAME }}{% endblock %}
 {% block content %}
+{% if is_member(request) %}
 <h1>What are you looking for?</h1>
 <div class="tiles">
   {% for c in categories %}
@@ -10,4 +11,5 @@
   </a>
   {% endfor %}
 </div>
+{% endif %}
 {% endblock %}
