@@ -13,7 +13,10 @@
 <p class="meta">New games, movies and shows, and new releases since the last scan of each source.
   {% if unread %}{{ unread }} unread.{% endif %}</p>
 {% for name, events in days.items() %}
-<h2>{{ name }}</h2>
+{% set fresh = events|rejectattr('read')|list|length %}
+{# The newest day of the first page starts open; older days (and older pages) start closed. #}
+<details class="fold up-day"{% if loop.first and newest %} open{% endif %}>
+<summary><h2>{{ name }}</h2><span class="sum">{{ events|length|plural('event') }}{% if fresh %} &middot; <strong>{{ fresh }} unread</strong>{% endif %}</span></summary>
 <ul class="up-list">
   {% for e in events %}
   <li class="{{ 'unread' if not e.read }}">
@@ -24,6 +27,7 @@
   </li>
   {% endfor %}
 </ul>
+</details>
 {% else %}
 <p class="empty">Nothing new yet. The first scan of a source only sets what it has; later scans report what changed.</p>
 {% endfor %}
