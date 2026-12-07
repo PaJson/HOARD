@@ -130,6 +130,8 @@
 {% else %}
 <p class="empty">No {{ cat.noun }}s found.</p>
 {% endif %}
+{# This page has no footer (the list fills the window): the catalog's credit ends the list instead. #}
+{% if cat.lookup in ('igdb', 'tmdb') %}<div class="list-credit">{% include '_' ~ cat.lookup ~ '.html' %}</div>{% endif %}
 </div>
 </div>
 </div>

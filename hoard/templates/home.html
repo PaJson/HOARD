@@ -52,7 +52,7 @@
 </section>
 {% endfor %}
 {# Here and not in the page's footer: a search typed into the field swaps in only #found. #}
-{% if tmdb_shown %}<div class="hits-tmdb">{% include '_tmdb.html' %}</div>{% endif %}
+{% if credits %}<div class="hits-credits">{% for c in credits %}{% include '_' ~ c ~ '.html' %}{% endfor %}</div>{% endif %}
 {% endif %}
 </div>
 {% endif %}

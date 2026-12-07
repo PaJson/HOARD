@@ -168,8 +168,8 @@ def search_all(conn: sqlite3.Connection, q: str) -> dict[str, Any]:
             results.append({"cat": cat, "entries": found["entries"][:SEARCH_SHOWN], "n": len(found["entries"]),
                             "query": query, "more": cat.url + query})
     return {"categories": [], "q": q, "results": results,
-            # TMDB's posters and titles on the page need its attribution in the footer.
-            "tmdb_shown": any(r["cat"].lookup == "tmdb" for r in results)}
+            # The catalogs whose covers and titles the hits show are credited under them (IGDB, then TMDB).
+            "credits": list(dict.fromkeys(r["cat"].lookup for r in results if r["cat"].lookup in ("igdb", "tmdb")))}
 
 
 # The "Has" filter's own choices, worked out on the merged entries: titles whose game itself is in more than one

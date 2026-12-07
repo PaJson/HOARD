@@ -63,10 +63,10 @@
   <main>
     {% block content %}{% endblock %}
   </main>
-  {# The name, version and tagline are in the top bar; the footer only carries TMDB's attribution. #}
-  {% if cat is defined and cat.lookup == 'tmdb' %}
+  {# The name, version and tagline are in the top bar; the footer only credits the catalog the pages show data of. #}
+  {% if cat is defined and cat.lookup in ('tmdb', 'igdb') %}
   <footer>
-    {% include '_tmdb.html' %}
+    {% include '_' ~ cat.lookup ~ '.html' %}
   </footer>
   {% endif %}
   {% endblock %}

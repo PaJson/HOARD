@@ -135,6 +135,21 @@ def test_the_start_page_and_the_category_menu_show_the_categories_with_something
     assert 'href="/movies" class="active"' in menu
 
 
+def test_game_pages_credit_igdb_and_movie_pages_tmdb(site):
+    web, _conn, items, *_ = site
+    # The list ends with the credit (it has no footer), the item page has it in its footer.
+    lists = web.get("/games").text.split('class="list-credit"')[1]
+    item = web.get(f"/games/{items['Some Game']}").text.split("<footer>")[1]
+    for credit in (lists, item):
+        assert 'class="catalog-credit igdb"' in credit and 'aria-label="IGDB"' in credit
+        assert 'href="https://www.igdb.com/"' in credit and 'class="tmdb"' not in credit
+    for page in (web.get("/movies").text.split('class="list-credit"')[1],
+                 web.get(f"/movies/{items['Dune (2021)']}").text.split("<footer>")[1]):
+        assert 'class="tmdb"' in page and "igdb" not in page
+    # The start page's cards show no catalog data: no credit.
+    assert "<footer>" not in web.get("/").text
+
+
 def test_the_start_page_searches_every_category(site):
     web, _conn, items, *_ = site
     page = web.get("/?q=dune").text
@@ -145,8 +160,12 @@ def test_the_start_page_searches_every_category(site):
     # The hit links carry the search, so the movie page's Previous / Next walk the hits.
     assert f'href="/movies/{items["Dune (1984)"]}?q=dune"' in hits
     # TMDB's posters are on the page: its attribution is inside the hits, which typing swaps in without the footer.
-    assert 'class="hits-tmdb"' in hits and "data-clear-start" in page
-    assert "hits-tmdb" not in web.get("/?q=some game").text
+    assert 'class="hits-credits"' in hits and 'class="tmdb"' in hits and "data-clear-start" in page
+    # Games come from IGDB: its credit, and TMDB's only where movies or shows are among the hits.
+    games = web.get("/?q=some game").text.split('id="found"')[1]
+    assert 'class="catalog-credit igdb"' in games and 'class="tmdb"' not in games
+    both = web.get("/?q=e").text.split('id="found"')[1]
+    assert both.index("catalog-credit igdb") < both.index('class="tmdb"')
     both = web.get("/?q=e").text.split('id="found"')[1]
     assert both.index(">Games</a>") < both.index(">Movies</a>") and ">TV Shows</a>" not in both
     assert ">TV Shows</a></h2>" in web.get("/?q=alf").text

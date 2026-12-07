@@ -185,6 +185,10 @@ h3 { font-size: 15px; margin: 16px 0 8px; }
 h4 { font-size: 14px; margin: 12px 0 6px; }
 footer { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
 /* TMDB's logo stays smaller than the HOARD name in the top bar, as their terms ask. */
+/* IGDB's credit, drawn like TMDB's; the logo in solid black or white, as IGDB's own variants. */
+.catalog-credit { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.catalog-credit svg { display: block; color: #000; }
+@media (prefers-color-scheme: dark) { .catalog-credit svg { color: #fff; } }
 .tmdb { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .tmdb img { display: block; height: 12px; width: auto; }
 
@@ -283,7 +287,8 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .start-search input::-webkit-search-cancel-button { display: none; }
 .start-search .search-clear { right: 8px; width: 28px; height: 28px; font-size: 22px; }
 /* TMDB's attribution, inside the hits (they are swapped in without the page's footer). */
-.hits-tmdb { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
+.list-credit { margin-top: 32px; padding-bottom: 8px; }
+.hits-credits { margin-top: 48px; padding-bottom: 24px; color: var(--muted); font-size: 12px; }
 .start-search input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
 .hits { margin-bottom: 28px; }
 .hits-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
