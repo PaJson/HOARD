@@ -191,3 +191,16 @@ def test_updates_page_without_events_and_older_pages(env, monkeypatch):
     before = page.split("/updates?before=")[1].split('"')[0]
     older = env["client"].get(f"/updates?before={before}").text
     assert "G0" in older and "Mark all as read" not in older
+
+
+def test_only_the_admin_can_mark_updates_as_read(env, monkeypatch):
+    from hoard import admin_auth
+
+    make_events(env, 1)
+    assert "Mark all as read" in env["client"].get("/updates").text
+    # A user sees the list but has no button, and the action is refused.
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.USER_ROLE)
+    page = env["client"].get("/updates").text
+    assert "G0" in page and "Mark all as read" not in page
+    assert env["client"].post("/updates/read", data={"up_to": "99"}, follow_redirects=False).status_code == 403
+    assert events.unread_count(env["conn"]) == 1

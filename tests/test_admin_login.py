@@ -90,6 +90,8 @@ def test_a_user_password_opens_browsing_but_not_the_admin_things(site, monkeypat
     assert "Sign in as admin" in web.get("/login?next=/admin&admin=1").text
     wrong = web.post("/login", data={"password": "desktop", "next": "/admin", "admin": "1"}, follow_redirects=False)
     assert wrong.status_code == 401 and web.get("/admin", follow_redirects=False).status_code == 303
+    assert web.post("/updates/read", data={"up_to": "1"}, follow_redirects=False).status_code == 403
+    assert "Mark all as read" not in web.get("/updates").text
     assert web.post("/admin/rescan", follow_redirects=False).status_code == 403
     assert "What are you looking for" in web.get("/").text
 

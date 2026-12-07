@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field, model_validator
 
 from . import db
+from .admin_auth import ADMIN
 from .auth import hash_token
 from .categories import CATEGORIES, item_url
 from .deps import get_conn
@@ -178,9 +179,12 @@ def updates(request: Request, before: int | None = None,
         "older": rows[PAGE - 1]["id"] if len(rows) > PAGE else None})
 
 
-@router.post("/updates/read", include_in_schema=False)
+@router.post("/updates/read", include_in_schema=False, dependencies=ADMIN)
 async def updates_read(request: Request) -> RedirectResponse:
-    """Mark every event up to the newest one shown as read (newer ones that arrived meanwhile stay unread)."""
+    """Mark every event up to the newest one shown as read (newer ones that arrived meanwhile stay unread).
+
+    Admin only: the flag is shared by the bell, every user and the events API's clients.
+    """
     fields = await form(request)
     if fields.get("up_to", "").isdigit():
         with closing(db.connect(request.app.state.db_path)) as conn:
