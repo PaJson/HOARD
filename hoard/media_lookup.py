@@ -105,7 +105,8 @@ def lookup_pending(conn: sqlite3.Connection, client: Details, covers: Path | Non
                          (*MEDIA, limit)).fetchall()
     for work in works:
         system, _, value = work["group_key"].partition(":")
-        if system + ":" == TITLE:
+        # A person's own search term (a not-found id searched by name) is a name search too.
+        if system + ":" == TITLE or work["search_title"]:
             found = look_up_name(conn, client, work)
         else:
             answer = client.details(conn, work["category"], system, value)

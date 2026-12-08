@@ -7,6 +7,7 @@
     {% if w.url %}<a href="{{ w.url }}">{{ w.folder_title }}</a>{% else %}<b>{{ w.folder_title }}</b>{% endif %}
     <span class="meta">searched for &ldquo;{{ w.term }}&rdquo;</span>
   </div>
+  {% if w.ident and w.status == 'not_found' and not w.confirmed %}<p class="rv-why">The folder says {{ w.ident.name }} id {{ w.ident.value }}, but the catalog has no such entry{% if w.ident.url %} (<a href="{{ w.ident.url }}" rel="noopener">check it there</a>){% endif %}. The id may be wrong: search by name below.</p>{% endif %}
   {% if w.reason and not w.confirmed %}<p class="rv-why">{{ w.reason }}</p>{% endif %}
   {% if w.contents %}<p class="rv-has" title="{{ w.contents|join('\n') }}">Folder: {% for c in w.contents[:3] %}{{ ' · ' if not loop.first }}{{ c|truncate(60, true, '…', 0) }}{% endfor %}{% if w.contents|length > 3 %} · +{{ w.contents|length - 3 }} more{% endif %}</p>{% endif %}
   {% if w.candidates %}

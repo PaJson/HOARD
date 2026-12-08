@@ -323,7 +323,7 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
   position: absolute; bottom: 8px; right: 8px;
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
 }
-.games.no-badges .badges { display: none; }
+.games.no-badges .badges, .games.no-badges .tags { display: none; }
 .badge {
   padding: 1px 8px; border-radius: 4px;
   color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em;
