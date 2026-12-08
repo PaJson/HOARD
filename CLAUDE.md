@@ -569,6 +569,13 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 - A library holds one category (decided with the maintainer): a place whose layout is of another category than the library's other places is refused on the place form (`places.category_clash`), and so is a rename that joins two libraries of different categories. `places.library_categories` says each library's category (its first place's layout's).
 - No schema change, no wipe: the setting row appears with the first move.
 
+### Label fix, ids option, game name hints, badges everywhere (branch `label-fix`, 2026-12-08, asked by the maintainer)
+
+- Layouts page: movies and shows are written `{title} ({year}) {catalog-ID}` and `{show} {catalog-ID}/Season NN`, with a line saying the id is optional and which three are read (`{tmdb-N}`, `{tvdb-N}`, `{imdb-N}`; `layouts.CATALOG_IDS`). The shown pattern is derived (`layouts.media_patterns`), never read from the table.
+- New per-layout setting `layouts.ids` (default on; a checkbox "Read ids in folder names" on the movies and shows layouts): off leaves braces in the folder name as part of the title, reads no ids, and the Folder check stops listing folders without an id. Applied to the kept trees at once like a video-type change. Schema change, no wipe: `ALTER TABLE layouts ADD COLUMN ids INTEGER NOT NULL DEFAULT 1` (deployed 2026-12-08, backup `data/hoard.sqlite3.bak-2026-12-08-ids`).
+- Folder check: the `catalog-differs` hint also covers games an IGDB entry matched (`rules_web.name_hints`); edition words and notes in brackets do not count, since editions live inside the plain game's folder. A game IGDB did not find is still a Review item, not a hint.
+- The badges switch is a class on `<body>` (`no-badges`, from the `hoard_badges` cookie), so game, movie and show pages follow it as well as the lists; the switch itself stays in the games toolbar.
+
 ### Open decisions and ideas
 
 - ntfy: decided 2026-12-04, HOARD uses ntfy.sh, not its own server. HOARD has a separate long random topic (different urgency, muted separately, a leaked name exposes one stream only). The bundled `ntfy` compose profile stays in the repo for others but is not run on the test server. The comparison is in `deploy/ntfy/README.md`.
