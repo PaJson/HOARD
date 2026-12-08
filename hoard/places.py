@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from . import db, layouts, libraries
+from .categories import CATEGORIES
 
 NAME_MAX = 100
 # Minutes between a place's scans when it has no interval of its own and HOARD_SCAN_EVERY_MINUTES is not set.
@@ -63,6 +64,35 @@ def from_form(fields: dict[str, str], known: dict[str, layouts.Layout]) -> tuple
     elif place.bundle and known[place.layout].kind != "games":
         errors.append("Only game libraries have group folders to read whole.")
     return place, errors
+
+
+def library_categories(conn: sqlite3.Connection) -> dict[str, str]:
+    """Return each library's category (its first place's layout's); a library whose layout is gone is left out."""
+    known = layouts.load(conn)
+    found: dict[str, str] = {}
+    for r in conn.execute("SELECT label, layout FROM sources WHERE kind = 'folder' ORDER BY id"):
+        layout = known.get(r["layout"] or "")
+        if layout is not None:
+            found.setdefault(r["label"], layout.category)
+    return found
+
+
+def category_clash(conn: sqlite3.Connection, library: str, layout: str, known: dict[str, layouts.Layout],
+                   source_id: int | None = None) -> str | None:
+    """Say what is wrong when a place's layout holds another category than the library's other places, else None.
+
+    A library is one tab on one category's page, so it holds games, movies or TV shows, not a mix.
+    """
+    mine = known.get(layout)
+    if mine is None:
+        return None
+    for r in conn.execute("SELECT layout FROM sources WHERE kind = 'folder' AND label = ? AND id IS NOT ?",
+                          (library, source_id)):
+        other = known.get(r["layout"] or "")
+        if other is not None and other.category != mine.category:
+            return (f"{library} already holds {CATEGORIES[other.category].name}, and a library holds one category: "
+                    f"give this place ({CATEGORIES[mine.category].name}) another library name.")
+    return None
 
 
 def folder_agents(conn: sqlite3.Connection) -> list[sqlite3.Row]:

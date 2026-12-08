@@ -451,7 +451,7 @@ def test_a_library_is_renamed_with_all_its_places_at_once(env, tmp_path):
     client, conn = places_env(env, tmp_path), env["conn"]
     for disk in ("Storage1", "Storage2"):
         change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="group-folders")
-    change(client, action="add", library="Movies", path="/srv/Media/Movies", layout="movies")
+    change(client, action="add", library="Scene", path="/srv/Storage1/Scene", layout="release-folders")
     page = client.get("/admin").text
     assert 'href="/admin?library=Games%20%28GOG%29#library-form"' in page
     form = client.get("/admin", params={"library": "Games (GOG)"}).text
@@ -464,12 +464,12 @@ def test_a_library_is_renamed_with_all_its_places_at_once(env, tmp_path):
                     follow_redirects=False)
     assert r.headers["location"] == "/admin?done=renamed#libraries"
     labels = [row[0] for row in conn.execute("SELECT label FROM sources WHERE kind = 'folder' ORDER BY id")]
-    assert labels[-3:] == ["GOG games", "GOG games", "Movies"]
+    assert labels[-3:] == ["GOG games", "GOG games", "Scene"]
     # Nothing is scanned again: a name only names the tab.
     assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 3  # the first scans of the new places
 
     # The name of another library joins the two; an empty name is refused and changes nothing.
-    r = client.post("/admin/libraries/settings", data={"old": "Movies", "new": "GOG games"}, follow_redirects=False)
+    r = client.post("/admin/libraries/settings", data={"old": "Scene", "new": "GOG games"}, follow_redirects=False)
     assert r.headers["location"] == "/admin?done=joined#libraries"
     r = client.post("/admin/libraries/settings", data={"old": "GOG games", "new": "  "})
     assert r.status_code == 400 and "Give the library a name." in r.text
@@ -524,3 +524,98 @@ def test_editing_a_places_library_name_takes_the_library_settings_along(env, tmp
     second = conn.execute("SELECT MAX(id) FROM sources").fetchone()[0]
     change(client, action="edit", id=second, library="Other", path="/srv/Storage2/Games (GOG)", layout="group-folders")
     assert [r[0] for r in conn.execute("SELECT name FROM libraries")] == ["GOG"]
+
+
+@pytest.fixture
+def three_categories(env, tmp_path):
+    """Places for two game libraries, a movie one and a TV one, made through the Admin page (a layout names each)."""
+    client = places_env(env, tmp_path)
+    for library, path, layout in (("Games (GOG)", "/srv/S/GOG", "group-folders"),
+                                  ("Games (Scene)", "/srv/S/Scene", "release-folders"),
+                                  ("Movies", "/srv/M/Movies", "movies"),
+                                  ("TV Shows", "/srv/M/TV", "shows")):
+        assert change(client, action="add", library=library, path=path, layout=layout).status_code == 303
+    return client
+
+
+def group_names(env):
+    from hoard.admin_web import groups, libraries
+
+    return [(g["name"], [lib["name"] for lib in g["libraries"]]) for g in groups(env["conn"], libraries(env["conn"]))]
+
+
+@pytest.mark.usefixtures("folders_exist")
+def test_the_libraries_table_groups_libraries_by_category_and_a_group_moves_as_one(env, three_categories):
+    client, conn = three_categories, env["conn"]
+    from hoard import categories
+    from hoard.web import shown_categories
+
+    # Without a stored order the groups come in code order: Games, Movies, TV Shows; the Local test source has no layout.
+    assert group_names(env) == [("Games", ["Games (GOG)", "Games (Scene)"]), ("Movies", ["Movies"]),
+                                ("TV Shows", ["TV Shows"]), ("Other", ["Local"])]
+    page = client.get("/admin").text
+    table = page.split(">Libraries <span")[1].split("</table>")[0]
+    heads = [h.split("<span")[0].strip() for h in table.split('<tr class="cat-head"><th colspan="8">')[1:]]
+    assert heads == ["Games", "Movies", "TV Shows", "Other"]
+    assert table.count('action="/admin/categories/move"') == 3  # the group "Other" has no arrows
+    # Move TV Shows up: the whole group passes Movies; an end stays put.
+    r = client.post("/admin/categories/move", data={"key": "tv", "dir": "up"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin#libraries"
+    assert [g[0] for g in group_names(env)] == ["Games", "TV Shows", "Movies", "Other"]
+    assert categories.move(conn, "games", up=True, among={"games", "movies", "tv"}) is False
+    assert categories.move(conn, "nope", up=True, among={"games"}) is False
+    # The start page's cards and the breadcrumb menu follow (their categories are the ones with items).
+    for key in ("games", "movies", "tv"):
+        conn.execute("INSERT INTO items (source_id, key, category, title, first_seen, last_seen) VALUES"
+                     " (1, ?, ?, ?, '2026-12-08T10:00:00Z', '2026-12-08T10:00:00Z')", (f"k-{key}", key, key))
+    conn.commit()
+    assert [c.key for c in shown_categories(conn)] == ["games", "tv", "movies"]
+    home = client.get("/").text
+    assert home.index('href="/games"') < home.index('href="/tv-shows"') < home.index('href="/movies"')
+
+
+@pytest.mark.usefixtures("folders_exist")
+def test_a_library_moves_only_among_the_libraries_of_its_category(env, three_categories):
+    client = three_categories
+    # Scene is the second of the two game libraries: up passes GOG, and the movie library below stays where it is.
+    client.post("/admin/libraries/move", data={"name": "Games (Scene)", "dir": "up"})
+    assert group_names(env)[0] == ("Games", ["Games (Scene)", "Games (GOG)"])
+    # Down from the last game library would pass Movies, but a library never leaves its group: no change.
+    client.post("/admin/libraries/move", data={"name": "Games (GOG)", "dir": "down"})
+    assert group_names(env)[:2] == [("Games", ["Games (Scene)", "Games (GOG)"]), ("Movies", ["Movies"])]
+    # Moving the whole group does not reorder the libraries inside it.
+    client.post("/admin/categories/move", data={"key": "games", "dir": "down"})
+    assert group_names(env)[1] == ("Games", ["Games (Scene)", "Games (GOG)"])
+
+
+@pytest.mark.usefixtures("folders_exist")
+def test_a_library_holds_one_category(env, three_categories):
+    client, conn = three_categories, env["conn"]
+    # A place of another category cannot join a library; the form says why and saves nothing.
+    r = change(client, action="add", library="Movies", path="/srv/M/Games", layout="group-folders")
+    assert r.status_code == 400 and "Movies already holds Movies" in r.text
+    assert "a library holds one category" in r.text
+    assert conn.execute("SELECT COUNT(*) FROM sources WHERE root_path = '/srv/M/Games'").fetchone()[0] == 0
+    # Editing a place of a library with two places so its layout changes category is refused as well.
+    change(client, action="add", library="Movies", path="/srv/M/Movies2", layout="movies")
+    second = conn.execute("SELECT id FROM sources WHERE root_path = '/srv/M/Movies2'").fetchone()[0]
+    r = change(client, action="edit", id=second, library="Movies", path="/srv/M/Movies2", layout="shows")
+    assert r.status_code == 400 and "a library holds one category" in r.text
+    # A lone place may change its layout to another category (it is the only one in its library).
+    r = change(client, action="edit", id=conn.execute("SELECT id FROM sources WHERE label = 'TV Shows'").fetchone()[0],
+               library="TV Shows", path="/srv/M/TV", layout="movies")
+    assert r.status_code == 303
+    # A rename that joins a library of another category is refused, with the library settings form shown again.
+    r = client.post("/admin/libraries/settings", data={"old": "Games (GOG)", "new": "Movies"})
+    assert r.status_code == 400 and "a library holds one category, so they cannot join" in r.text
+    assert conn.execute("SELECT COUNT(*) FROM sources WHERE label = 'Games (GOG)'").fetchone()[0] == 1
+    # Joining a library of the same category still works.
+    r = client.post("/admin/libraries/settings", data={"old": "Games (GOG)", "new": "Games (Scene)"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin?done=joined#libraries"
+
+
+@pytest.mark.usefixtures("folders_exist")
+def test_the_category_order_is_for_the_admin_only(env, three_categories, visitor):
+    r = env["client"].post("/admin/categories/move", data={"key": "tv", "dir": "up"}, follow_redirects=False)
+    assert r.status_code == 403

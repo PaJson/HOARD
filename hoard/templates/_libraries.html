@@ -1,7 +1,11 @@
-{# The Libraries table's body on the Admin page: it fetches itself again every minute (scheduled scans), and every
-   5 s while a rescan is asked or running. #}
+{# The Libraries table's body on the Admin page, a heading row per category with its libraries below: it fetches
+   itself again every minute (scheduled scans), and every 5 s while a rescan is asked or running. #}
 <tbody id="libraries-body" hx-get="/admin/libraries" hx-trigger="every {{ '5s' if polling else '60s' }}" hx-swap="outerHTML">
-  {% for lib in libraries %}
+  {% for g in groups %}
+  <tr class="cat-head"><th colspan="8">{{ g.name }} <span class="sum">{{ g.libraries|length }}</span>
+    {% if g.key %}<form method="post" action="/admin/categories/move" class="rule-btn lib-move"><input type="hidden" name="key" value="{{ g.key }}">
+      <button type="submit" name="dir" value="up" title="Move {{ g.name }} and its libraries up: the start page and the menu follow">&uarr;</button><button type="submit" name="dir" value="down" title="Move {{ g.name }} and its libraries down: the start page and the menu follow">&darr;</button></form>{% endif %}</th></tr>
+  {% for lib in g.libraries %}
   {% for p in lib.places %}
   <tr{% if not loop.first %} class="more"{% endif %}>
     <td>{% if loop.first %}<span class="adm-badge" style="background: {{ lib.color }}">{{ lib.name }}</span>
@@ -24,6 +28,7 @@
     <td class="rule-acts"><form method="post" action="/admin/rescan" class="rule-btn"><input type="hidden" name="source" value="{{ p.id }}">
       <button type="submit" {{ 'disabled' if p.rescan }}>Rescan</button></form>{% if p.kind == 'folder' %}<a class="rule-link" href="/admin?edit={{ p.id }}#place">Edit</a><a class="rule-link" href="/admin?delete={{ p.id }}#libraries">Delete</a>{% endif %}</td>
   </tr>
+  {% endfor %}
   {% endfor %}
   {% else %}
   <tr><td colspan="8" class="empty">No libraries yet: add a place below.</td></tr>

@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from modules import app_info
 
 from . import admin_auth, db, enrich, events, libraries, matching, media_lookup
-from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category
+from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category, ordered
 from .deps import get_conn
 from .grouping import GameKey, copy_ids, copy_key, title_keys
 from .tmdb import ATTRIBUTION as TMDB_NOTICE
@@ -106,9 +106,9 @@ def review_count(request: Request) -> int:
 
 
 def shown_categories(conn: sqlite3.Connection) -> list[Category]:
-    """Return the categories with pages that hold something; Games always, it is the first one built."""
+    """Return the categories with pages that hold something, in the admin's order; Games always, it came first."""
     present = {r[0] for r in conn.execute("SELECT DISTINCT category FROM items WHERE missing_since IS NULL")}
-    return [c for c in CATEGORIES.values() if c.key == "games" or c.key in present]
+    return [c for c in ordered(conn) if c.key == "games" or c.key in present]
 
 
 def nav_categories(request: Request) -> list[Category]:
