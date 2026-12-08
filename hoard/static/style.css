@@ -83,7 +83,7 @@ html { scroll-padding-top: 72px; }
 /* Room under the last row, so a page never ends flush against the window's edge. */
 body:not(.browse) main { padding-bottom: 40px; }
 .phone { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; }
-.phone p { margin: 0; }
+.phone p { margin: 0; max-width: 34em; }
 .qr svg { display: block; border: 1px solid var(--line); border-radius: 4px; }
 .up-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); }

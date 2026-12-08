@@ -211,7 +211,7 @@ def updates(request: Request, before: int | None = None,
     if found:
         link = notify.subscribe_link(found.ntfy)
         # Black on white with a quiet zone, whatever the page's theme; the text beside it says the same.
-        qr = segno.make(link, error="m").svg_inline(scale=4, border=2, dark="#000", light="#fff",
+        qr = segno.make(link, error="l").svg_inline(scale=3, border=2, dark="#000", light="#fff",
                                                     title="QR code: subscribe in the ntfy app")
         phone = {"server": found.ntfy.url, "topic": found.ntfy.topic, "link": link, "qr": Markup(qr)}
     return templates.TemplateResponse(request, "updates.html", {
