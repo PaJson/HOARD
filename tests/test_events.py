@@ -191,7 +191,7 @@ def test_updates_page_tells_where_to_subscribe(env, monkeypatch):
     monkeypatch.setenv("HOARD_NTFY_TOKEN", "tk_secret")
     page = env["client"].get("/updates").text
     assert "hoard-abc123" in page and "https://ntfy.sh" in page and "choose this one" not in page
-    assert "tk_secret" not in page
+    assert "tk_secret" not in page and "<svg" in page and 'class="qr"' in page
     # A signed-in user (not the admin) sees it too; a private server gets a hint to pick it in the app.
     from hoard import admin_auth
 
@@ -199,6 +199,13 @@ def test_updates_page_tells_where_to_subscribe(env, monkeypatch):
     monkeypatch.setenv("HOARD_NTFY_URL", "http://nas.lan:7780")
     page = env["client"].get("/updates").text
     assert "hoard-abc123" in page and "http://nas.lan:7780" in page and "choose this one" in page
+
+
+def test_subscribe_link_opens_the_android_app():
+    from hoard.notify import Ntfy, subscribe_link
+
+    assert subscribe_link(Ntfy("https://ntfy.sh/", "a b")) == "ntfy://ntfy.sh/a%20b"
+    assert subscribe_link(Ntfy("http://nas.lan:7780", "t")) == "ntfy://nas.lan:7780/t?secure=false"
 
 
 def test_updates_page_without_events_and_older_pages(env, monkeypatch):

@@ -12,7 +12,7 @@ from collections import Counter
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple, Protocol
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -101,6 +101,17 @@ def settings() -> Settings | None:
     page = os.environ.get("HOARD_URL", "").strip().rstrip("/")
     return Settings(Ntfy(url, topic, os.environ.get("HOARD_NTFY_TOKEN", "").strip() or None), minimal, page or None,
                     skip_list(os.environ.get("HOARD_NTFY_SKIP")))
+
+
+def subscribe_link(ntfy: Ntfy) -> str:
+    """Return the ntfy:// link that opens the Android app and subscribes to the topic (docs.ntfy.sh/subscribe/phone).
+
+    The link says https unless it is told otherwise, so a plain http server gets ?secure=false. Only the Android app is
+    documented to open these links; for iOS nothing is documented, so the page also gives the topic as text.
+    """
+    parts = urlsplit(ntfy.url)
+    link = f"ntfy://{parts.netloc}{parts.path.rstrip('/')}/{quote(ntfy.topic, safe='')}"
+    return link + "?secure=false" if parts.scheme == "http" else link
 
 
 def counted(labels: Counter[str]) -> str:

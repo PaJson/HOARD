@@ -23,9 +23,13 @@
 <p class="meta">New games, movies and shows, and new releases since the last scan of each source.
   {% if unread %}{{ unread }} unread.{% endif %}</p>
 {% if phone %}
-<p class="meta">To get these on your phone, install the ntfy app and subscribe to the topic
-  <code>{{ phone.topic }}</code> on the server <code>{{ phone.server }}</code>.
-  {% if 'ntfy.sh' not in phone.server %}The app's default server is ntfy.sh, so choose this one when subscribing.{% endif %}</p>
+<div class="phone">
+  <div class="qr">{{ phone.qr }}</div>
+  <p class="meta">To get these on your phone, install the ntfy app and subscribe to the topic
+    <code>{{ phone.topic }}</code> on the server <code>{{ phone.server }}</code>.
+    {% if 'ntfy.sh' not in phone.server %}The app's default server is ntfy.sh, so choose this one when subscribing.{% endif %}
+    On Android the code opens the app and subscribes; it is not known to work on an iPhone, so type the topic there.</p>
+</div>
 {% endif %}
 {% for name, events in days.items() %}
 {% set fresh = events|rejectattr('read')|list|length %}

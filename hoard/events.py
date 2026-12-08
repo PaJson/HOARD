@@ -10,8 +10,10 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple, Self
 
+import segno
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from markupsafe import Markup
 from pydantic import BaseModel, Field, model_validator
 
 from . import db
@@ -205,7 +207,13 @@ def updates(request: Request, before: int | None = None,
     from . import notify
 
     found = notify.settings()
-    phone = {"server": found.ntfy.url, "topic": found.ntfy.topic} if found else None
+    phone = None
+    if found:
+        link = notify.subscribe_link(found.ntfy)
+        # Black on white with a quiet zone, whatever the page's theme; the text beside it says the same.
+        qr = segno.make(link, error="m").svg_inline(scale=4, border=2, dark="#000", light="#fff",
+                                                    title="QR code: subscribe in the ntfy app")
+        phone = {"server": found.ntfy.url, "topic": found.ntfy.topic, "link": link, "qr": Markup(qr)}
     return templates.TemplateResponse(request, "updates.html", {
         "days": days, "unread": unread_count(conn), "newest": rows[0]["id"] if rows and before is None else None,
         "older": rows[PAGE - 1]["id"] if len(rows) > PAGE else None, "phone": phone})
