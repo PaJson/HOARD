@@ -326,7 +326,8 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
   position: absolute; bottom: 8px; right: 8px;
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
 }
-.games.no-badges .badges, .games.no-badges .tags { display: none; }
+/* The switch is the page body's class, so it covers every page: lists, game, movie and show pages. */
+.no-badges .badges, .no-badges .tags { display: none; }
 .badge {
   padding: 1px 8px; border-radius: 4px;
   color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em;
@@ -536,3 +537,7 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
 @media (max-width: 800px) {
   .brand-tag { display: none; }
 }
+
+/* Layouts page: the long notes in the Patterns column must not squeeze the layout names into a thin column. */
+.lay-name { min-width: 16em; }
+.lay-ids { white-space: normal; }

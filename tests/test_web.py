@@ -400,7 +400,7 @@ def test_extras_are_one_section_sorted_and_labelled_by_their_tag(web):
 
 def test_games_page_is_a_fixed_header_over_a_scrolling_panel_with_the_letter_bar_inside(web):
     html = web[0].get("/games").text
-    assert '<body class="browse">' in html
+    assert '<body class="browse no-badges">' in html
     # Header and toolbar first, then one panel holding the letter bar and the scroller. The bar comes first in the
     # page (CSS shows it on the right), so a long list arriving in parts never gets narrower when the bar arrives.
     chrome, panel = html.index('class="chrome"'), html.index('class="panel"')
@@ -408,7 +408,7 @@ def test_games_page_is_a_fixed_header_over_a_scrolling_panel_with_the_letter_bar
     assert chrome < panel < alpha < scroller
     # Other pages keep the ordinary scrolling page. The version and tagline are in the top bar of every page.
     start = web[0].get("/").text
-    assert '<body class="">' in start and 'class="panel"' not in start
+    assert '<body class=" no-badges">' in start and 'class="panel"' not in start
     assert "stay online" in html and "stay online" in start and "<footer>" not in start and "<footer>" not in html
 
 
@@ -452,7 +452,9 @@ def test_badges_are_off_by_default_and_the_choice_is_remembered(web):
     assert 'class="games grid" id="games"' in on and 'id="badge-toggle" class="badge-switch" aria-pressed="true"' in on
     client.cookies.set("hoard_badges", "off")
     assert 'class="games grid no-badges" id="games"' in client.get("/games?view=grid").text
-    assert ".games.no-badges .badges" in client.get("/static/style.css").text
+    assert ".no-badges .badges" in client.get("/static/style.css").text
+    # The setting is the body's class, so a game page follows it as well.
+    assert "no-badges" in off.split("<body", 1)[1].split(">", 1)[0]
 
 
 def test_view_cookie_can_be_written_by_the_page_script(web):

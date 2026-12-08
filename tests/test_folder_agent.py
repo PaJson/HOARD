@@ -707,4 +707,4 @@ def test_the_layout_form_refuses_bad_patterns_and_names(server):
                                               "pattern_0": "{game}/{file}"})
     films = layouts.get(server["conn"], "films")
     assert films is not None
-    assert (films.kind, films.patterns, films.about) == ("movies", (("{title} ({year}) {tmdb-N}", "expected", ""),), "mine")
+    assert (films.kind, films.patterns, films.about) == ("movies", (("{title} ({year}) {catalog-ID}", "expected", ""),), "mine")

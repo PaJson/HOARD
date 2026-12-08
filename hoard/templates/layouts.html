@@ -5,8 +5,8 @@
 <h1>Layouts</h1>
 <p class="meta">A layout says how a library's folders are laid out, so HOARD knows which folder is a game, a movie
 or a show and which are its releases. Each place on the <a href="/admin">Admin page</a> picks one. Only game layouts
-can be written: movies and TV shows are read by built-in code, and only the file types they count as videos can be
-changed (a video gives a movie its label and editions, a season its episodes). A game layout is a list of patterns;
+can be written: movies and TV shows are read by built-in code, and only the file types they count as videos (a video
+gives a movie its label and editions, a season its episodes) and whether ids in folder names are read can be changed. A game layout is a list of patterns;
 the first pattern that takes a folder or file in a game folder decides. Each pattern is <em>Expected</em> (how the
 library should look), <em>Misplaced</em> (still read, so nothing disappears, but the
 <a href="/admin/folders">Folder check</a> reports it) or <em>Ignore</em> (skipped without a word); <em>Anything
@@ -22,14 +22,14 @@ shows what it would do first.</p>
 {% endif %}
 
 <table class="adm">
-  <thead><tr><th>Layout</th><th>Holds</th><th>Patterns</th><th>Used by</th><th></th></tr></thead>
+  <thead><tr><th class="lay-name">Layout</th><th>Holds</th><th>Patterns</th><th>Used by</th><th></th></tr></thead>
   <tbody>
   {% for name, lay in layouts.items() %}
   {% set used = users.get(name, []) %}
   <tr>
-    <td><strong>{{ name }}</strong>{% if lay.about %}<br><span class="meta">{{ lay.about }}</span>{% endif %}</td>
+    <td class="lay-name"><strong>{{ name }}</strong>{% if lay.about %}<br><span class="meta">{{ lay.about }}</span>{% endif %}</td>
     <td class="holds">{{ category_names.get(lay.category, lay.category) }}</td>
-    <td>{% for text, mode, advice in lay.patterns %}<span class="nowrap"><code>{{ text }}</code>{% if lay.kind != 'games' %} <span class="meta">built in</span>{% elif mode == 'misplaced' %} <span class="meta">read, reported as misplaced</span>{% elif mode == 'ignore' %} <span class="meta">ignored</span>{% endif %}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}
+    <td>{% for text, mode, advice in lay.patterns %}<span class="nowrap"><code>{{ text }}</code>{% if lay.kind != 'games' %} <span class="meta">built in</span>{% if lay.ids %}<br><span class="meta lay-ids">{catalog-ID} is {{ catalog_ids }}; it is optional, a folder without one is searched by name</span>{% endif %}{% elif mode == 'misplaced' %} <span class="meta">read, reported as misplaced</span>{% elif mode == 'ignore' %} <span class="meta">ignored</span>{% endif %}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}
       {% if lay.kind == 'games' %}<br><span class="meta">anything else: {{ 'read, reported as misplaced' if lay.rest == 'misplaced' else 'ignored' }}</span>{% endif %}
       {% if lay.videos %}<br><span class="meta">videos: {{ lay.videos|join(' ') }}</span>{% endif %}</td>
     <td>{% for u in used %}<span class="nowrap">{{ u.library }} <span class="meta">{{ u.path }}</span></span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="meta">no place</span>{% endfor %}</td>
@@ -55,6 +55,8 @@ shows what it would do first.</p>
   {% set h_built %}{% for text, mode, advice in old.patterns %}<code>{{ text }}</code> {% endfor %}is read by built-in code (ids in braces, quality labels, seasons and episodes): only the name, the note and the video file types can change.{% endset %}
   {% set h_video %}Separated by spaces or commas, the dot may be left out, any case. Only these files count as videos: {{ 'a movie folder is labelled and its editions are found by them' if old.kind == 'movies' else 'a season counts them as its episodes, and one straight in a show folder is a release of its own' }}. Other files (subtitles, posters, <code>.nfo</code>) are still part of the download.{% endset %}
   {% call row(h_built) %}<span class="meta">Built-in pattern</span>{% endcall %}
+  {% set h_ids %}Folder names may end in a catalog id (<code>{{ catalog_ids }}</code>, as media servers write them): it is read as the entry's id, so the catalog looks it up without guessing and copies in several libraries are one title. Without one, a folder is searched by its name and year. Switch this off if your folders do not use such ids: a name with braces is then taken as it stands.{% endset %}
+  {% call row(h_ids) %}<label><input type="checkbox" name="ids"{{ ' checked' if form.ids }}> Read ids in folder names</label>{% endcall %}
   {% call row(h_video) %}<label>Video file types <input name="videos" maxlength="400" size="40" placeholder=".mkv .mp4 .avi" value="{{ form.videos }}"></label>{% endcall %}
   {% else %}
   {% set h_patterns %}A pattern is the path below the place, one level per <code>/</code>:
