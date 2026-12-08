@@ -182,6 +182,25 @@ def test_updates_page_lists_news_by_day(env):
     assert 'class="unread"' not in env["client"].get("/updates").text
 
 
+def test_updates_page_tells_where_to_subscribe(env, monkeypatch):
+    for name in ("HOARD_NTFY_URL", "HOARD_NTFY_TOPIC", "HOARD_NTFY_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    assert "ntfy app" not in env["client"].get("/updates").text
+    monkeypatch.setenv("HOARD_NTFY_URL", "https://ntfy.sh")
+    monkeypatch.setenv("HOARD_NTFY_TOPIC", "hoard-abc123")
+    monkeypatch.setenv("HOARD_NTFY_TOKEN", "tk_secret")
+    page = env["client"].get("/updates").text
+    assert "hoard-abc123" in page and "https://ntfy.sh" in page and "choose this one" not in page
+    assert "tk_secret" not in page
+    # A signed-in user (not the admin) sees it too; a private server gets a hint to pick it in the app.
+    from hoard import admin_auth
+
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.USER_ROLE)
+    monkeypatch.setenv("HOARD_NTFY_URL", "http://nas.lan:7780")
+    page = env["client"].get("/updates").text
+    assert "hoard-abc123" in page and "http://nas.lan:7780" in page and "choose this one" in page
+
+
 def test_updates_page_without_events_and_older_pages(env, monkeypatch):
     assert "Nothing new yet" in env["client"].get("/updates").text
     monkeypatch.setattr(events, "PAGE", 2)
