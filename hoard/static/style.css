@@ -82,6 +82,12 @@ html { scroll-padding-top: 72px; }
 .up-day > summary .sum strong { color: var(--text); }
 /* Room under the last row, so a page never ends flush against the window's edge. */
 body:not(.browse) main { padding-bottom: 40px; }
+.phone { display: flex; align-items: flex-start; gap: 24px; margin: 8px 0 16px; }
+/* The text takes all the room left of the QR code, which sits at the right edge under the Delete all button, beside both paragraphs. */
+.phone-text { flex: 1; }
+.phone-text p { margin: 0 0 8px; }
+.qr { flex: none; }
+.qr svg { display: block; border: 1px solid var(--line); border-radius: 4px; }
 .up-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); }
 .up-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 12px;

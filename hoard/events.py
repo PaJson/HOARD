@@ -10,8 +10,10 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple, Self
 
+import segno
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from markupsafe import Markup
 from pydantic import BaseModel, Field, model_validator
 
 from . import db
@@ -200,9 +202,21 @@ def updates(request: Request, before: int | None = None,
             "id": r["id"], "label": label(r), "type": r["type"], "role": r["role"], "title": r["title"],
             "release": r["release"], "source": r["label"], "read": bool(r["read"]),
             "url": item_url(r["category"], r["item_id"]) if r["live"] else None})
+    # Imported here: notify imports this module. The topic is shown to every signed-in visitor on purpose (decided
+    # 2026-12-08: they are the maintainer's own and family computers); the access token never is.
+    from . import notify
+
+    found = notify.settings()
+    phone = None
+    if found:
+        link = notify.subscribe_link(found.ntfy)
+        # Black on white with a quiet zone, whatever the page's theme; the text beside it says the same.
+        qr = segno.make(link, error="l").svg_inline(scale=3, border=2, dark="#000", light="#fff",
+                                                    title="QR code: subscribe in the ntfy app")
+        phone = {"server": found.ntfy.url, "topic": found.ntfy.topic, "link": link, "qr": Markup(qr)}
     return templates.TemplateResponse(request, "updates.html", {
         "days": days, "unread": unread_count(conn), "newest": rows[0]["id"] if rows and before is None else None,
-        "older": rows[PAGE - 1]["id"] if len(rows) > PAGE else None})
+        "older": rows[PAGE - 1]["id"] if len(rows) > PAGE else None, "phone": phone})
 
 
 @router.post("/updates/read", include_in_schema=False, dependencies=ADMIN)
