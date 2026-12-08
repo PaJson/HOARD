@@ -18,7 +18,7 @@ from modules.titles import group_key
 
 from . import db, enrich, media_lookup
 from .admin_auth import ADMIN
-from .categories import CATEGORIES
+from .categories import CATEGORIES, ID_NAMES, ID_PAGES
 from .deps import get_conn
 from .grouping import copy_key
 from .igdb import IMAGE_ID, credentials
@@ -91,12 +91,18 @@ def card(work: sqlite3.Row, items: dict[tuple[str, str], int],
     else:
         reason = media_lookup.decide(work["folder_title"], candidates).reason
     item_id = items.get((cat.key, work["group_key"]))
+    # A movie or show found by the id in its folder name: the id, and its page at the catalog to check it.
+    system, _, value = work["group_key"].partition(":")
+    ident = None
+    if cat.key != "games" and system != "title":
+        page = ID_PAGES.get((cat.key, system))
+        ident = {"name": ID_NAMES.get(system, system), "value": value, "url": page.format(value) if page else None}
     return {"id": work["id"], "folder_title": work["folder_title"], "item_id": item_id,
             "url": f"{cat.url}/{item_id}" if item_id else None, "noun": cat.noun,
             "catalog": REVIEWED.get(cat.key, cat.lookup.upper()),
             "term": search_term(work["search_title"] or work["folder_title"]), "status": work["status"],
             "confirmed": bool(work["confirmed"]), "title": work["title"], "year": work["release_year"],
-            "candidates": candidates[:SHOWN], "reason": reason,
+            "candidates": candidates[:SHOWN], "reason": reason, "ident": ident,
             "contents": (contents or {}).get(work["group_key"], [])}
 
 

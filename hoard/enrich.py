@@ -26,10 +26,9 @@ CATEGORIES = ("games",)
 BATCH = 25
 # IGDB takes a list of ids in one query; this many games' companies are asked for at a time.
 COMPANY_BATCH = 100
-# The works the review page lists: unsure or not found, not settled by a person; movies and shows only when they
-# were searched by name (a folder without an id).
-WAITING = ("status IN ('review', 'not_found') AND confirmed = 0"
-           " AND (category = 'games' OR (category IN ('movies', 'tv') AND group_key LIKE 'title:%'))")
+# The works the review page lists: unsure or not found, not settled by a person. A movie or show whose folder id
+# the catalog does not know is listed too, to be searched by name instead.
+WAITING = "status IN ('review', 'not_found') AND confirmed = 0"
 # How long the thread rests when there is nothing to do, or after IGDB could not be reached.
 IDLE_SECONDS = 3600
 RETRY_SECONDS = 600

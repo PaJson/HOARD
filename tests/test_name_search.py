@@ -107,6 +107,7 @@ def site(tmp_path, monkeypatch):
     for name in ("IGDB_CLIENT_ID", "IGDB_CLIENT_SECRET", "TMDB_TOKEN", "HOARD_NTFY_URL", "HOARD_NTFY_TOPIC"):
         monkeypatch.delenv(name, raising=False)
     make(tmp_path, "Movies/Alien (1979) {tmdb-348}/Alien.mkv")
+    make(tmp_path, "Movies/Aliens (1986) {tmdb-999}/Aliens.mkv")  # an id TMDB does not know: not found
     make(tmp_path, "Unsorted/Alien (1979)/Alien.mkv")  # the same film without an id: joined once matched
     make(tmp_path, "Unsorted/Aliens (1990)/Aliens.mkv")  # a wrong year: to review
     make(tmp_path, "Unsorted/Nope (2001)/Nope.mkv")  # not found
@@ -145,7 +146,7 @@ def test_the_review_page_lists_movies_found_by_name_and_a_pick_settles_them(site
     assert '<h2 id="movies">Movies' in page and "Which movie is it?" in page
     assert "This name, but not from 1990." in page and 'name="tmdb_id" value="679"' in page
     assert "Not on TMDB" in page and "Nope (2001)" in page
-    # A movie with an id is never asked about.
+    # A movie with an id TMDB knows is never asked about.
     assert page.count("Alien (1979)") == 0
     aliens = works["Aliens (1990)"]["id"]
     assert web.post(f"/review/{aliens}/pick", data={"tmdb_id": "1"}).status_code == 400
@@ -157,7 +158,7 @@ def test_the_review_page_lists_movies_found_by_name_and_a_pick_settles_them(site
     nope = works["Nope (2001)"]["id"]
     web.post(f"/review/{nope}/none")
     assert conn.execute("SELECT confirmed FROM works WHERE id = ?", (nope,)).fetchone()[0] == 1
-    assert "Movies" not in web.get("/review").text.split("<h1>Review</h1>")[1].split("</p>", 1)[1]
+    assert "Nope (2001)" not in web.get("/review").text
 
 
 def test_a_new_search_for_a_movie_goes_to_review(site):
@@ -167,3 +168,18 @@ def test_a_new_search_for_a_movie_goes_to_review(site):
     media_lookup.lookup_pending(conn, fake, None)
     row = conn.execute("SELECT status, candidates FROM works WHERE id = ?", (nope,)).fetchone()
     assert row["status"] == "review" and '"tmdb_id": 679' in row["candidates"]
+
+
+def test_an_id_tmdb_does_not_know_is_listed_and_can_be_searched_by_name(site):
+    web, conn, works, fake = site
+    lost = works["Aliens (1986)"]
+    assert lost["group_key"] == "tmdb:999" and lost["status"] == "not_found"
+    page = web.get("/review").text
+    assert "TMDB id 999" in page and "https://www.themoviedb.org/movie/999" in page
+    # Searching by name replaces the id lookup; the person then picks.
+    web.post(f"/review/{lost['id']}/search", data={"q": "Aliens"})
+    media_lookup.lookup_pending(conn, fake, None)
+    row = conn.execute("SELECT status, candidates FROM works WHERE id = ?", (lost["id"],)).fetchone()
+    assert row["status"] == "review" and '"tmdb_id": 679' in row["candidates"]
+    assert web.post(f"/review/{lost['id']}/pick", data={"tmdb_id": "679"}, follow_redirects=False).status_code == 303
+    assert conn.execute("SELECT status FROM works WHERE id = ?", (lost["id"],)).fetchone()[0] == "matched"

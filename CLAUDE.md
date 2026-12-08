@@ -547,6 +547,10 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 - `/updates` (every signed-in visitor, decided 2026-12-08: they are the maintainer's own and family computers) says which ntfy server and topic to subscribe to, when `HOARD_NTFY_URL` and `HOARD_NTFY_TOPIC` are set; never the token. On ntfy.sh the topic works like a password, so this is a choice to revisit if a visitor is not trusted.
 - A QR code (`segno`, inline SVG, black on white, lowest error correction, 99 px) of `notify.subscribe_link`: `ntfy://<host>/<topic>`, with `?secure=false` for http. ntfy's docs say the Android app opens such links and subscribes; nothing is documented for iOS, so the page says to type the topic there. Not scanned with a real phone yet. The QR sits right of the intro line and the phone text (`.phone`, `.phone-text`, `.qr`); a version two text rows high is unreadable by a phone, so it stays at 99 px.
 
+### Review lists unknown ids (branch `review-not-found`, 2026-12-08, asked by the maintainer)
+
+- A movie or show whose folder id the catalog does not know (`not_found`, work key `tmdb:N`) is listed in the Review page's "Not found" section (`enrich.WAITING` no longer limits movies and shows to `title:` works), with the id and a link to its catalog page. "Search again" on it searches TMDB by name (`media_lookup.lookup_pending` takes a work with a `search_title` as a name search) and a person picks. The rule form's hints write their examples with the layout's own marker (`m`), not a fixed `@`. No schema change.
+
 ### Open decisions and ideas
 
 - ntfy: decided 2026-12-04, HOARD uses ntfy.sh, not its own server. HOARD has a separate long random topic (different urgency, muted separately, a leaked name exposes one stream only). The bundled `ntfy` compose profile stays in the repo for others but is not run on the test server. The comparison is in `deploy/ntfy/README.md`.
