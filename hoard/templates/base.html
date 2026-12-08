@@ -37,7 +37,8 @@
       <nav>
         {% set admin = is_admin(request) %}
         {% if member %}
-        {% set unread = bell_count(request) %}
+        {# The unread flag is the admin's to keep, so only the admin sees a count on the bell. #}
+        {% set unread = bell_count(request) if admin else 0 %}
         <a href="/updates" class="bell {{ 'active' if request.url.path.startswith('/updates') }}"
            title="Updates: new games, movies and shows, and new releases{% if unread %} ({{ unread }} unread){% endif %}" aria-label="Updates">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>{% if unread %}<span class="count">{{ unread }}</span>{% endif %}</a>
