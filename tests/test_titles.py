@@ -238,3 +238,17 @@ def test_a_media_layout_can_stop_reading_ids_in_folder_names():
     assert layouts.ids_of("Alien (1979) {tmdb-348}", read=False) == ("Alien (1979) {tmdb-348}", {})
     on, off = layouts.media_patterns("shows", True), layouts.media_patterns("shows", False)
     assert on[0][0] == "{show} {catalog-ID}/Season NN" and off[0][0] == "{show}/Season NN"
+
+
+def test_the_layouts_form_has_the_ids_checkbox_and_saves_it(site):
+    client, conn, _ids = site
+    form = client.get("/admin/layouts", params={"edit": "movies"}).text
+    assert 'name="ids" checked' in form and "Read ids in folder names" in form
+    # An unticked box is absent from the post; the form's other media field (videos) says it was shown.
+    client.post("/admin/layouts/apply", data={"old": "movies", "name": "movies", "videos": ".mkv"})
+    saved = layouts.get(conn, "movies")
+    assert saved is not None and not saved.ids and saved.patterns[0][0] == "{title} ({year})"
+    assert 'name="ids" checked' not in client.get("/admin/layouts", params={"edit": "movies"}).text
+    client.post("/admin/layouts/apply", data={"old": "movies", "name": "movies", "videos": ".mkv", "ids": "on"})
+    again = layouts.get(conn, "movies")
+    assert again is not None and again.ids
