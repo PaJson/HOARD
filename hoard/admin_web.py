@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import admin_auth, enrich, events, folder_pick, layouts, notify, places, tmdb, trees
+from . import admin_auth, db, enrich, events, folder_pick, layouts, notify, places, tmdb, trees
 from . import libraries as library_settings
 from .admin import delete_source
 from .admin_auth import ADMIN
@@ -36,19 +36,16 @@ def utc(stamp: str) -> str:
 templates.env.filters["utc"] = utc
 
 
-# A place whose last scan is this far behind the newest scan of its kind missed a round (a share that was down).
-BEHIND = timedelta(hours=1)
-
-
 # An agent asks about rescans every half minute (the folder agent's POLL_SECONDS); one silent this long is not asking.
+# A place due this long ago and not taken is overdue for the same reason.
 QUIET = timedelta(minutes=2)
-# A rescan taken this long ago with no snapshot since has most likely failed (the folder agent gives up on a share
-# that does not answer for 2 minutes and tries again after 5).
+# A scan taken this long ago with no snapshot since has most likely failed (the folder agent gives up on a share
+# that does not answer for 2 minutes; the place is tried again when its interval is up).
 SLOW_SCAN = timedelta(minutes=10)
 
 
 def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict[str, Any]]:
-    """Describe every library with its places (one source each): where, counts, last scan, lag, a rescan asked or running.
+    """Describe every library with its places (one source each): where, counts, last scan, schedule, a scan asked or running.
 
     A library is the sources with one name: a folder library spread over two disks is two places under one name.
     """
@@ -59,10 +56,6 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
         " (SELECT taken_at FROM rescans WHERE source_id = s.id) AS taken"
         " FROM sources s LEFT JOIN items i ON i.source_id = s.id"
         " GROUP BY s.id ORDER BY s.label COLLATE NOCASE, s.id").fetchall()
-    newest: dict[str, str] = {}
-    for r in rows:
-        if r["last_snapshot_at"]:
-            newest[r["kind"]] = max(newest.get(r["kind"], ""), r["last_snapshot_at"])
     found: dict[str, dict[str, Any]] = {}
     now = datetime.now(UTC) if now is None else now
     settings = library_settings.load(conn)
@@ -78,17 +71,24 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
         if (layout := known.get(r["layout"] or "")) is not None:
             lib["categories"].add(layout.category)
         last = r["last_snapshot_at"]
+        # Only folder places have a schedule here; a store agent keeps its own.
+        folder = r["kind"] == "folder"
+        every = places.every_of(r["scan_every"]) if folder else None
+        due = places.due_at(last, r["taken"], every) if every is not None else None
         lib["places"].append({
             "id": r["id"], "kind": r["kind"], "where": r["root_path"] or r["kind"], "current": r["current"] or 0,
             "layout": r["layout"], "origin": r["origin"], "bundle": json.loads(r["bundle"]),
             "missing": r["missing"] or 0, "snapshot": last,
-            "behind": bool(last) and _when(newest[r["kind"]]) - _when(last) > BEHIND,
+            "every": every, "own_every": r["scan_every"] is not None,
+            "next": db.utcnow_iso(due) if due is not None and due > places.NEVER else None,
+            # Due a while ago and not taken: the agent is not asking (a taken one shows as scanning instead).
+            "overdue": due is not None and not r["taken"] and not r["rescan"] and now - due > QUIET,
             "rescan": r["rescan"] if not r["taken"] else None, "heartbeat": r["last_heartbeat_at"],
             # Taken by the agent: being scanned until the snapshot comes; a long silence after that means it failed.
-            "scanning": r["taken"], "slow": bool(r["taken"]) and now - _when(r["taken"]) > SLOW_SCAN,
+            "scanning": r["taken"], "slow": bool(r["taken"]) and now - db.parse_utc(r["taken"]) > SLOW_SCAN,
             # An agent that has not checked in lately will not see the request until it does (if it ever does).
             "quiet": bool(r["rescan"]) and not r["taken"] and (not r["last_heartbeat_at"]
-                                                               or now - _when(r["last_heartbeat_at"]) > QUIET)})
+                                                               or now - db.parse_utc(r["last_heartbeat_at"]) > QUIET)})
     names = library_settings.order(conn, found)
     return [found[n] for n in names]
 
@@ -110,11 +110,6 @@ def catalogs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         if served:
             found.append({"name": name, "on": on[key], "review": review, "off": off, "categories": served})
     return found
-
-
-def _when(stamp: str) -> datetime:
-    """Read a stored UTC time (2026-12-03T21:21:25Z)."""
-    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
 def notifications() -> dict[str, Any]:
@@ -160,7 +155,8 @@ def _place_form(conn: sqlite3.Connection, edit: int | None, fields: dict[str, st
     if place is None:
         return {"layout": layouts.DEFAULT}
     return {"id": str(edit), "library": place.library, "path": place.path, "layout": place.layout,
-            "origin": place.origin, "bundle": ", ".join(place.bundle)}
+            "origin": place.origin, "bundle": ", ".join(place.bundle),
+            "every": "" if place.every is None else str(place.every)}
 
 
 def library_form(lib: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -216,6 +212,7 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
         "polling": polling(found),
         "gone": missing(conn, gone),
         "names": sorted({r[0] for r in conn.execute("SELECT label FROM sources")}, key=str.casefold),
+        "default_every": places.default_every(),
         "agents": places.folder_agents(conn),
         "layouts": layouts.load(conn),
         "form": _place_form(conn, edit, fields),

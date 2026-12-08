@@ -13,16 +13,19 @@
     <td>{% if p.layout %}{{ p.layout }}{% if p.origin or p.bundle %}<br><span class="meta">{% if p.origin %}origin {{ p.origin }}{% endif %}{% if p.origin and p.bundle %} &middot; {% endif %}{% if p.bundle %}whole: {% for b in p.bundle %}@{{ b }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</span>{% endif %}{% endif %}</td>
     <td class="num">{{ p.current }}</td>
     <td class="num">{% if p.missing %}<a href="/admin?missing={{ p.id }}#libraries" title="Which items, and forget them now">{{ p.missing }}</a>{% endif %}</td>
-    <td>{{ p.snapshot|utc if p.snapshot else 'never' }}{% if p.behind %} <span class="warn-text">behind the others: missed a scan?</span>{% endif %}
+    <td>{{ p.snapshot|utc if p.snapshot else 'never' }}
       {% if p.rescan %}<br><span class="meta">rescan asked {{ p.rescan|utc }}, waiting for the agent</span>
       {% if p.quiet %}<span class="warn-text">it has not checked in {{ 'since ' ~ p.heartbeat|utc if p.heartbeat else 'yet' }}: is it running?</span>{% endif %}{% endif %}
       {% if p.scanning %}<br><span class="meta">scanning since {{ p.scanning|utc }}</span>
       {% if p.slow %}<span class="warn-text">no result yet: the scan has most likely failed, and the agent's log says why</span>{% endif %}{% endif %}</td>
+    <td>{% if p.every is none %}<span class="meta">its agent decides</span>{% elif p.every == 0 %}only on Rescan{% else %}every {{ p.every }} min{% if not p.own_every %} <span class="meta">(default)</span>{% endif %}
+      {% if not p.scanning and not p.rescan %}<br><span class="meta">{{ 'next ' ~ p.next|utc if p.next else 'due now' }}</span>{% endif %}
+      {% if p.overdue %}<span class="warn-text">overdue: is the agent running?</span>{% endif %}{% endif %}</td>
     <td class="rule-acts"><form method="post" action="/admin/rescan" class="rule-btn"><input type="hidden" name="source" value="{{ p.id }}">
       <button type="submit" {{ 'disabled' if p.rescan }}>Rescan</button></form>{% if p.kind == 'folder' %}<a class="rule-link" href="/admin?edit={{ p.id }}#place">Edit</a><a class="rule-link" href="/admin?delete={{ p.id }}#libraries">Delete</a>{% endif %}</td>
   </tr>
   {% endfor %}
   {% else %}
-  <tr><td colspan="7" class="empty">No libraries yet: add a place below.</td></tr>
+  <tr><td colspan="8" class="empty">No libraries yet: add a place below.</td></tr>
   {% endfor %}
 </tbody>

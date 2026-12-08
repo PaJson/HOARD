@@ -52,12 +52,12 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
 {% endif %}
 <table class="adm">
   <thead><tr><th>Library</th><th>Where</th><th>Layout</th><th class="num">Items</th><th class="num">Missing</th>
-    <th>Last scan</th><th></th></tr></thead>
+    <th>Last scan</th><th>Next scan</th><th></th></tr></thead>
   {% include '_libraries.html' %}
 </table>
 <form method="post" action="/admin/rescan" class="settings">
   <input type="hidden" name="source" value="all">
-  {% call row('The folder agent scans every place on its own schedule (every 6 hours as compose starts it) and checks every half minute for a Rescan asked here, which starts at once. The table keeps itself up to date.') %}<button type="submit" {{ 'disabled' if not libraries }}>Rescan all</button>{% endcall %}
+  {% call row('Each place is scanned when its interval is up (set on its form; without one every ' ~ default_every ~ ' minutes, HOARD_SCAN_EVERY_MINUTES). A scan that fails is tried again when the interval is up once more. The folder agent checks every half minute, so a Rescan asked here starts within half a minute. The table keeps itself up to date.') %}<button type="submit" {{ 'disabled' if not libraries }}>Rescan all</button>{% endcall %}
 </form>
 
 <h3 id="place">{% if form.id %}Change the place {{ form.path }}{% else %}Add a place{% endif %}</h3>
@@ -86,7 +86,8 @@ text says what reads a place (<em>folder</em>: the folder agent) and its source 
   (Sorted, Unsorted); empty: the library's name.</span>{% endset %}
   {% call row(origin_hint) %}<label>Origin <input name="origin" maxlength="100" size="12" value="{{ form.origin }}"></label>{% endcall %}
   {% call row("Group folder names without their marker, comma-separated, whose whole content is one release (an installer and its .bin parts) instead of one release per file or folder in it.", kind='games', shown=cur.kind == 'games') %}<label>Read whole <input name="bundle" maxlength="200" size="12" placeholder="Installers" value="{{ form.bundle }}"{{ ' disabled' if cur.kind != 'games' }}></label>{% endcall %}
-  {% call row("A new folder, layout, origin or read-whole list makes the next scan a baseline, so it reports no news.") %}<button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <button type="submit" formaction="/admin/places/preview#place" title="What these settings would make of the place's last scan, before saving">Preview</button> <a href="/admin#libraries">Cancel</a>{% endif %}{% endcall %}
+  {% call row("Minutes between scans; empty: the default, every " ~ default_every ~ " minutes (HOARD_SCAN_EVERY_MINUTES). 0: only when Rescan is pressed. A scan wakes the disk or the PC a share lives on, and keeps a share mounted while it reads: a local disk can take a short interval, a share on a PC that sleeps a long one. A failed scan is tried again when the interval is up.") %}<label>Scan every <input name="every" inputmode="numeric" pattern="[0-9]*" maxlength="5" size="5" placeholder="{{ default_every }}" value="{{ form.every }}"> min</label>{% endcall %}
+  {% call row("A new folder, layout, origin or read-whole list makes the next scan a baseline, so it reports no news. A new interval applies from the place's last scan.") %}<button type="submit">{{ 'Save' if form.id else 'Add' }}</button>{% if form.id %} <button type="submit" formaction="/admin/places/preview#place" title="What these settings would make of the place's last scan, before saving">Preview</button> <a href="/admin#libraries">Cancel</a>{% endif %}{% endcall %}
 </form>
 <div id="pick"></div>
 <datalist id="library-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>

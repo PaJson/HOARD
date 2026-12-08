@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS agents (
 
 -- One place a library is read from (label = the library's name, a tab). A folder place has its path, its layout
 -- (a name in table layouts), the origin of its releases and the @ folders read whole (bundle, a JSON
--- list); the Admin page edits them and the agent asks for them (GET /api/v1/agents/me/places).
+-- list); the Admin page edits them and the agent asks for them (GET /api/v1/agents/me/places). scan_every: minutes
+-- between a folder place's scans (NULL: HOARD_SCAN_EVERY_MINUTES, 0: only when the admin asks).
 CREATE TABLE IF NOT EXISTS sources (
     id                INTEGER PRIMARY KEY,
     agent_id          INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS sources (
     layout            TEXT,
     origin            TEXT,
     bundle            TEXT NOT NULL DEFAULT '[]',
+    scan_every        INTEGER,
     last_snapshot_at  TEXT,
     last_heartbeat_at TEXT
 );
@@ -281,6 +283,11 @@ CREATE INDEX IF NOT EXISTS idx_releases_item ON releases(item_id);
 def utcnow_iso(now: datetime | None = None) -> str:
     """Format a time (default: now) as UTC text like 2026-10-25T18:00:00Z."""
     return (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_utc(stamp: str) -> datetime:
+    """Read a time stored by utcnow_iso (2026-10-25T18:00:00Z) back as an aware UTC datetime."""
+    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
 def connect(path: str) -> sqlite3.Connection:

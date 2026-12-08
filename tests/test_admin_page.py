@@ -95,18 +95,37 @@ def test_test_button_reports_the_outcome(env, monkeypatch):
     assert "answered HTTP 403" in page and "tk_x" not in page
 
 
-def test_admin_page_groups_the_places_of_a_library_and_flags_one_behind(env):
+def test_admin_page_groups_the_places_of_a_library_and_shows_their_schedule(env, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from hoard.admin_web import libraries
+
+    monkeypatch.setenv("HOARD_SCAN_EVERY_MINUTES", "120")
     conn = env["conn"]
-    for root, stamp in (("/srv/Storage1/GOG", "2026-12-05T10:00:00Z"), ("/srv/Storage2/GOG", "2026-12-04T22:00:00Z")):
+    for root, stamp, every in (("/srv/Storage1/GOG", "2026-12-05T10:00:00Z", 30),
+                               ("/srv/Storage2/GOG", "2026-12-04T22:00:00Z", None)):
         sid, _ = create_source(conn, "folder", "Games (GOG)", root_path=root)
-        conn.execute("UPDATE sources SET last_snapshot_at = ? WHERE id = ?", (stamp, sid))
+        conn.execute("UPDATE sources SET last_snapshot_at = ?, scan_every = ? WHERE id = ?", (stamp, every, sid))
+    conn.execute("UPDATE sources SET scan_every = 0 WHERE id = ?", (env["sid"],))
     conn.commit()
     page = env["client"].get("/admin").text
     table = page.split(">Libraries <span")[1].split("</table>")[0]
     assert table.count(">Games (GOG)</span>") == 1 and 'class="more"' in table
-    first, second = table.index("/srv/Storage1/GOG"), table.index("/srv/Storage2/GOG")
-    assert first < second and "behind the others" in table[second:]
-    assert "behind the others" not in table[first:second]
+    rows = {row.split("</td>")[1]: row for row in table.split("<tr")[1:] if "</td>" in row}
+    one, two, local = (next(row for where, row in rows.items() if name in where)
+                       for name in ("/srv/Storage1/GOG", "/srv/Storage2/GOG", "<td>folder<br>"))
+    assert table.index("/srv/Storage1/GOG") < table.index("/srv/Storage2/GOG") and "<th>Next scan</th>" in page
+    # Its own interval, then the default (HOARD_SCAN_EVERY_MINUTES), each with the next scan; Local only on Rescan.
+    assert "every 30 min\n" in one and "next 2026-12-05 10:30 UTC" in one and "(default)" not in one
+    assert "every 120 min <span" in two and "(default)" in two and "next 2026-12-05 00:00 UTC" in two
+    assert "only on Rescan" in local and "next" not in local.split("</td>")[-3]
+    # Due a while ago and not taken: the agent is not asking; a place scanned only on Rescan is never overdue.
+    places = {p["where"]: p for lib in libraries(conn, now=datetime(2026, 12, 5, 10, 31, tzinfo=UTC))
+              for p in lib["places"]}
+    assert not places["/srv/Storage1/GOG"]["overdue"] and places["/srv/Storage2/GOG"]["overdue"]
+    assert not places["folder"]["overdue"]
+    late = datetime(2026, 12, 5, 10, 30, tzinfo=UTC) + timedelta(minutes=3)
+    assert libraries(conn, now=late)[0]["places"][0]["overdue"]
 
 
 def beat(env):
@@ -267,6 +286,21 @@ def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
     assert tuple(row) == ("Good Old Games", None)
     assert conn.execute("SELECT 1 FROM rescans WHERE source_id = ?", (sid,)).fetchone()
 
+    # The interval is no scan setting: it is saved without a rescan, shown in the form, and empty again is the default.
+    conn.execute("UPDATE sources SET last_snapshot_at = '2026-12-05T10:00:00Z' WHERE id = ?", (sid,))
+    conn.execute("DELETE FROM rescans")
+    conn.commit()
+    fields["origin"] = "Good Old Games"
+    assert change(client, **{**fields, "every": " 45 "}).headers["location"] == "/admin?done=saved#libraries"
+    assert conn.execute("SELECT scan_every FROM sources WHERE id = ?", (sid,)).fetchone()[0] == 45
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    assert 'name="every" inputmode="numeric" pattern="[0-9]*" maxlength="5" size="5" placeholder="360" value="45"' in (
+        client.get(f"/admin?edit={sid}").text)
+    change(client, **{**fields, "every": "0"})
+    assert conn.execute("SELECT scan_every FROM sources WHERE id = ?", (sid,)).fetchone()[0] == 0
+    change(client, **{**fields, "every": ""})
+    assert conn.execute("SELECT scan_every FROM sources WHERE id = ?", (sid,)).fetchone()[0] is None
+
     # Deleting asks first, then takes the place with its items.
     page = client.get(f"/admin?delete={sid}").text
     assert "Delete the place /srv/Storage1/Games (GOG) of GOG with its 0 items" in page
@@ -280,6 +314,8 @@ def test_a_place_is_added_edited_and_deleted_on_the_admin_page(env, tmp_path):
     ({"library": "Games", "path": "/srv/x", "layout": "nope"}, "Unknown layout"),
     ({"library": "Movies", "path": "/srv/m", "layout": "movies", "bundle": "GOG"}, "Only game libraries"),
     ({"library": "Games", "path": "/srv/Taken", "layout": "group-folders"}, "/srv/Taken is already a place."),
+    ({"library": "Games", "path": "/srv/x", "layout": "group-folders", "every": "1h"}, "Scan every takes whole minutes"),
+    ({"library": "Games", "path": "/srv/x", "layout": "group-folders", "every": "43201"}, "to 43200 (30 days)"),
 ])
 @pytest.mark.usefixtures("folders_exist")
 def test_a_bad_place_is_refused_with_a_reason(env, tmp_path, fields, reason):
@@ -295,7 +331,7 @@ def test_a_library_may_have_two_places_and_the_agent_lists_them(env, tmp_path):
     client = places_env(env, tmp_path)
     for disk in ("Storage1", "Storage2"):
         change(client, action="add", library="Games (GOG)", path=f"/srv/{disk}/Games (GOG)", layout="group-folders")
-    change(client, action="add", library="TV Shows", path="/srv/Media/TV", layout="shows", origin="Sorted")
+    change(client, action="add", library="TV Shows", path="/srv/Media/TV", layout="shows", origin="Sorted", every="15")
     token = (tmp_path / "folder-agent.json").read_text()
     import json
 
@@ -303,6 +339,8 @@ def test_a_library_may_have_two_places_and_the_agent_lists_them(env, tmp_path):
     assert [(p["library"], p["path"], p["category"]) for p in r.json()["places"]] == [
         ("Games (GOG)", "/srv/Storage1/Games (GOG)", "games"), ("Games (GOG)", "/srv/Storage2/Games (GOG)", "games"),
         ("TV Shows", "/srv/Media/TV", "tv")]
+    # Each place's minutes between scans: its own, else the default.
+    assert [p["every"] for p in r.json()["places"]] == [360, 360, 15]
 
 
 def test_places_are_changed_by_the_admin_only(env, tmp_path, visitor):

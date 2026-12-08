@@ -24,7 +24,7 @@ install -d -o 10001 -g 10001 data                      # database and the agent'
 docker compose up -d --build
 ```
 
-The server listens on `127.0.0.1:7777`; put nginx in front (`deploy/nginx.example.conf`). On start the server makes the folder agent and keeps its token in `data/folder-agent.json`. Sign in as admin and add your libraries on the Admin page (`/admin`, see below); the agent asks the server for them before every scan, scans a new one within half a minute and then every 6 hours (`HOARD_SCAN_EVERY_MINUTES`). If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
+The server listens on `127.0.0.1:7777`; put nginx in front (`deploy/nginx.example.conf`). On start the server makes the folder agent and keeps its token in `data/folder-agent.json`. Sign in as admin and add your libraries on the Admin page (`/admin`, see below); the agent asks the server for them before every scan, scans a new one within half a minute and then every 6 hours (`HOARD_SCAN_EVERY_MINUTES`), or at the interval set for that place on the Admin page. If the containers cannot read the shares, set `HOARD_UID` and `HOARD_GID` to their owner.
 
 For an uptime monitor (Uptime Kuma or similar), ask `/health` (GET or HEAD): it needs no sign-in and answers `200 {"status": "ok", "version": "..."}` while the server runs and can read its database, `503` when it cannot. The container's own health check asks the same address.
 
