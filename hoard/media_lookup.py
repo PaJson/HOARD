@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from . import db, enrich, matching
 from .grouping import GameKey, copy_key
 from .matching import Decision
-from .tmdb import Tmdb, TmdbError, token, work_fields
+from .tmdb import Tmdb, TmdbError, candidate, token, work_fields
 
 log = logging.getLogger("hoard.tmdb")
 
@@ -162,7 +162,14 @@ def store(conn: sqlite3.Connection, work_id: int, found: dict[str, Any] | None,
 def look_up_name(conn: sqlite3.Connection, client: Details, work: sqlite3.Row) -> dict[str, Any] | None:
     """Search TMDB for a work known by its folder name; store a sure match, or the candidates for review."""
     name, _year = name_and_year(work["search_title"] or work["folder_title"])
-    decision = decide(work["folder_title"], client.search(conn, work["category"], name), work["search_title"])
+    found_by_name = client.search(conn, work["category"], name)
+    if name.isdigit():
+        # A number may be a TMDB id (a person looked the entry up on themoviedb.org): that entry comes first.
+        answer = client.details(conn, work["category"], "tmdb", name)
+        if answer:
+            by_id = candidate(work["category"], answer)
+            found_by_name = [by_id, *(c for c in found_by_name if c["tmdb_id"] != by_id["tmdb_id"])]
+    decision = decide(work["folder_title"], found_by_name, work["search_title"])
     if decision.chosen:
         answer = client.details(conn, work["category"], "tmdb", str(decision.chosen["tmdb_id"]))
         if answer:
