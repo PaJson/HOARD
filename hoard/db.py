@@ -238,7 +238,8 @@ CREATE TABLE IF NOT EXISTS rescans (
 -- Layouts page; a folder place names one (sources.layout). kind: games, movies or shows. patterns: a JSON list of
 -- [pattern, mode, advice] (mode: expected, misplaced or ignore; a game layout's are read; movies and shows show theirs,
 -- their code is built in). rest: what a game layout does with a folder no pattern takes (misplaced or ignore). videos:
--- the file types a movies or shows layout counts as video, space-separated (.mkv .mp4); empty for games.
+-- the file types a movies or shows layout counts as video, space-separated (.mkv .mp4); empty for games. ids: 1 when
+-- a movies or shows layout reads `{tmdb-N}`, `{tvdb-N}` and `{imdb-N}` in folder names as catalog ids.
 CREATE TABLE IF NOT EXISTS layouts (
     id       INTEGER PRIMARY KEY,
     name     TEXT NOT NULL UNIQUE,
@@ -246,7 +247,8 @@ CREATE TABLE IF NOT EXISTS layouts (
     patterns TEXT NOT NULL,
     about    TEXT NOT NULL DEFAULT '',
     videos   TEXT NOT NULL DEFAULT '',
-    rest     TEXT NOT NULL DEFAULT 'misplaced'
+    rest     TEXT NOT NULL DEFAULT 'misplaced',
+    ids      INTEGER NOT NULL DEFAULT 1
 );
 
 -- A library's own settings (a library is the name its sources share, sources.label; one without a row has the

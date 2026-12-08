@@ -36,7 +36,7 @@
     <span class="sum">{{ r.n|plural(r.cat.noun) }}</span>
     {% if r.n > r.entries|length %}<a class="all" href="{{ r.more }}">Show all {{ r.n }} in {{ r.cat.name }} &rarr;</a>{% endif %}
   </div>
-  <div class="games grid no-badges">
+  <div class="games grid">
     {% for it in r.entries %}
     <a class="game" href="{{ r.cat.url }}/{{ it.id }}{{ r.query }}">
       <div class="cover{{ ' no-game' if it.no_game }}">

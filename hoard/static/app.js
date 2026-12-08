@@ -316,7 +316,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// Badges on or off on the posters: a class on #games, no request; remembered in a cookie the server also reads.
+// Badges on or off on every page's posters: a class on the body and #games, no request; remembered in a cookie the server also reads.
 document.addEventListener("click", (event) => {
   const button = event.target.closest("#badge-toggle");
   if (!button) {
@@ -325,6 +325,7 @@ document.addEventListener("click", (event) => {
   const on = button.getAttribute("aria-pressed") !== "true";
   button.setAttribute("aria-pressed", String(on));
   document.getElementById("games")?.classList.toggle("no-badges", !on);
+  document.body.classList.toggle("no-badges", !on);
   document.cookie = "hoard_badges=" + (on ? "on" : "off") + "; path=/; max-age=31536000; samesite=lax";
 });
 

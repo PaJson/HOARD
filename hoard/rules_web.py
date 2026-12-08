@@ -383,7 +383,7 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
         message = n["message"] or NOTE_TEXT.get(n["kind"]) or n["kind"]
         notes.setdefault(n["source_id"], []).append(Finding(n["kind"], n["path"], message))
     no_id = media_without_id(conn)
-    differs = media_name_hints(conn)
+    differs = name_hints(conn, ("games", "movies", "tv"))
     places = []
     titles = []
     rank = {name: n for n, name in enumerate(libraries.order(conn))}
@@ -392,6 +392,8 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
         games = by_source.get(src["id"], {})
         layout = known.get(src["layout"] or "")
         media = no_id.get(src["id"], []) if layout is not None and layout.kind != "games" else None
+        if media is not None and layout is not None and not layout.ids:
+            media = []  # ids in names are not read here, so a name without one is no finding
         if media is not None:
             # A movies or shows place: what the check knows there is whether a folder has an id.
             findings = media + differs.get(src["id"], []) + notes.get(src["id"], [])
@@ -401,7 +403,7 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
                 continue
             findings = [f for title, rows in games.items()
                         for f in check_game(title, rows, layout or fallback, rules)]
-            findings += notes.get(src["id"], [])
+            findings += differs.get(src["id"], []) + notes.get(src["id"], [])
             titles.append((src["label"], list(games)))
             count = len(games)
         places.append({"id": src["id"], "name": src["label"], "where": src["root_path"] or "", "layout": src["layout"] or "",
@@ -471,28 +473,34 @@ def catalog_groups(conn: sqlite3.Connection) -> list[tuple[str, list[tuple[str, 
     return [(titles[key], folders) for key, folders in groups.items()]
 
 
-def media_name_hints(conn: sqlite3.Connection) -> dict[int, list[Finding]]:
-    """Return per source the movie and show folders whose name is neither of the catalog's two titles (hints).
+def name_hints(conn: sqlite3.Connection, categories: tuple[str, ...]) -> dict[int, list[Finding]]:
+    """Return per source the folders whose name is neither of the catalog's two titles (hints).
 
-    Only folders a catalog matched are judged. Case, accents, punctuation and a year in brackets do not count; a
-    different name can also mean a wrong id in the folder name, so each hint names the catalog's entry.
+    Only folders a catalog matched are judged. Case, accents, punctuation and a note in brackets (a movie's year) do
+    not count; a game's edition words do not either, since editions live inside the plain game's folder. A different
+    name can also mean a wrong match or id, so each hint names the catalog's entry.
     """
-    keys = {c: title_keys(conn, c) for c in ("movies", "tv")}
+    keys = {c: title_keys(conn, c) for c in categories}
     titles = matched_titles(conn)
     found: dict[int, list[Finding]] = {}
+    marks = ",".join("?" * len(categories))
     for r in conn.execute("SELECT source_id, key, category, title, external_ids FROM items WHERE missing_since IS NULL"
-                          " AND category IN ('movies', 'tv') ORDER BY title COLLATE NOCASE"):
+                          f" AND category IN ({marks}) ORDER BY title COLLATE NOCASE", categories):
         names = titles.get((r["category"], copy_key(keys[r["category"]], r["category"], r["title"], r["external_ids"])))
         if names is None:
             continue
-        mine = matching.normalize(matching.search_term(r["title"]))
-        if mine in {matching.normalize(n) for n in names if n}:
+        term = matching.search_term(r["title"])
+        drop = r["category"] == "games"
+        if matching.normalize(term, drop) in {matching.normalize(n, drop) for n in names if n}:
             continue
         shown = names[0] if not names[1] or names[1] == names[0] else f"{names[0]}” or “{names[1]}"
+        wanted = folder_name(names[1] or names[0])
+        advice = (f"check that the match is the right one (Change on its page), or rename the folder to '{wanted}'"
+                  if drop else
+                  f"check that the id is the right one, or rename the folder to start with '{wanted}'"
+                  " (keep the year and the id)")
         found.setdefault(r["source_id"], []).append(Finding(
-            "catalog-differs", r["key"].removeprefix("folder:"),
-            f"the catalog calls this “{shown}”: check that the id is the right one, or rename the folder to start"
-            f" with '{folder_name(names[1] or names[0])}' (keep the year and the id)",
+            "catalog-differs", r["key"].removeprefix("folder:"), f"the catalog calls this “{shown}”: {advice}",
             hint=True))
     return found
 

@@ -1,8 +1,8 @@
 """The Layouts page (admin only): name, write and edit the ways a library's folders are laid out (step 6b part 2).
 
-A game layout is a list of path patterns (hoard/layouts.py); each says whether the Folder check expects what it
-takes. Every change is previewed on the kept trees of the places that use the layout, and applied to them at once,
-as a baseline: no rescan, no news. Movies and shows are read by built-in code: only name, note and video types change.
+A game layout is a list of path patterns (hoard/layouts.py), each Expected, Misplaced or Ignore. Changes are
+previewed on the places' kept trees and applied at once, as a baseline (no rescan, no news). Movies and shows
+are built in: only name, note, video types and ids in names change.
 """
 import asyncio
 import sqlite3
@@ -42,7 +42,8 @@ def _form_of(layout: layouts.Layout | None, copy: bool = False) -> dict[str, str
     if layout is None:
         return {"pattern_0": "{game}/@{group}/{release}", "mode_0": "expected", "rest": "misplaced"}
     fields = {"name": f"{layout.name} (copy)" if copy else layout.name, "about": layout.about,
-              "videos": " ".join(layout.videos), "rest": layout.rest}
+              "videos": " ".join(layout.videos), "rest": layout.rest,
+              "ids": "on" if layout.ids else ""}
     if not copy:
         fields["old"] = layout.name
     for n, (text, mode, advice) in enumerate(layout.patterns):
@@ -69,7 +70,7 @@ def render(request: Request, conn: sqlite3.Connection, fields: dict[str, str] | 
         "layouts": known, "users": _users(conn), "form": fields, "old": old, "errors": errors or [],
         "previews": previews, "done": DONE.get(done, ""), "rows": range(_rows(fields)),
         "takes": layouts.TAKES, "modes": layouts.MODES, "rest_modes": layouts.REST_MODES, "delete": delete if delete in known else "",
-        "category_names": {key: c.name for key, c in CATEGORIES.items()}})
+        "catalog_ids": layouts.CATALOG_IDS, "category_names": {key: c.name for key, c in CATEGORIES.items()}})
 
 
 @router.get("/admin/layouts", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
@@ -122,7 +123,8 @@ async def apply_layout(request: Request, conn: sqlite3.Connection = Depends(get_
         return render(request, conn, fields, errors)
     layouts.save(conn, old.name if old else None, layout)
     done = "added" if old is None else "saved"
-    if old is not None and (old.patterns, old.videos, old.rest) != (layout.patterns, layout.videos, layout.rest):
+    if old is not None and (old.patterns, old.videos, old.rest, old.ids) != (layout.patterns, layout.videos,
+                                                                              layout.rest, layout.ids):
         rules = request.app.state.rules
         for sid in layouts.users(conn, layout.name):
             if not await asyncio.to_thread(trees.reread, conn, sid, rules):

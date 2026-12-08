@@ -2,7 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from hoard import db, libraries
+from hoard import db, layouts, libraries
 from hoard.admin import create_source
 from hoard.folder_check import catalog_name_findings, folder_name
 from hoard.libraries import Copy, Library, choose, is_latin
@@ -207,8 +207,34 @@ def test_the_folder_check_lists_movies_without_ids_and_names_that_differ(site):
     assert "Folder check" in client.get("/admin/folders").text
 
 
+def test_the_folder_check_hints_at_game_folders_that_differ_from_igdb(site):
+    client, conn, _ids = site
+    with conn:
+        # The Folder check judges the releases a rule decided (a folder agent's), not the fixture's own.
+        conn.execute("UPDATE releases SET decided_by = 'rule'")
+    report = folder_report(conn, client.app.state.rules)  # pyright: ignore[reportAttributeAccessIssue]
+    hints = {p["name"]: [f for g in p["groups"] for f in g["findings"] if f.rule == "catalog-differs"]
+             for p in report["places"]}
+    # "The Witcher 3- Wild Hunt" is IGDB's title written as a folder name; "Witcher 3" is not.
+    assert hints.get("Games (Scene)", []) == []
+    assert [f.path for f in hints["Games"]] == ["w"] and "The Witcher 3: Wild Hunt" in hints["Games"][0].message
+    # An edition word is no difference: editions live inside the plain game's folder.
+    with conn:
+        conn.execute("UPDATE items SET title = 'The Witcher 3 - Wild Hunt Complete Edition' WHERE key = 's'")
+    report = folder_report(conn, client.app.state.rules)  # pyright: ignore[reportAttributeAccessIssue]
+    assert not any(f.rule == "catalog-differs" for p in report["places"] if p["name"] == "Games (Scene)"
+                   for g in p["groups"] for f in g["findings"])
+
+
 def test_the_review_page_folds_per_category(site):
     client, _conn, _ids = site
     page = client.get("/review").text
     assert '<details class="fold"><summary><h2 id="games">Games' in page
     assert 'id="games-unsure">Which game is it?' in page and 'id="games-missing">Not found' in page
+
+
+def test_a_media_layout_can_stop_reading_ids_in_folder_names():
+    assert layouts.ids_of("Alien (1979) {tmdb-348}") == ("Alien (1979)", {"tmdb": "348"})
+    assert layouts.ids_of("Alien (1979) {tmdb-348}", read=False) == ("Alien (1979) {tmdb-348}", {})
+    on, off = layouts.media_patterns("shows", True), layouts.media_patterns("shows", False)
+    assert on[0][0] == "{show} {catalog-ID}/Season NN" and off[0][0] == "{show}/Season NN"
