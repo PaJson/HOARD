@@ -563,6 +563,12 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 - "Behind the others: missed a scan?" is gone (with intervals per place it would always flag a slow one); a place due more than 2 minutes ago and not taken is "overdue: is the agent running?".
 - Schema change, no wipe: `ALTER TABLE sources ADD COLUMN scan_every INTEGER`.
 
+### Category order and grouped libraries (branch `category-order`, 2026-12-08, asked by the maintainer)
+
+- The Admin Libraries table is grouped by category (heading rows Games, Movies, TV Shows). Arrows on a heading move the whole category, arrows under a library move it among the libraries of its own category only (`libraries.move(..., within=)`). The category order is one `settings` row (`category_order`, a JSON list of keys; `categories.ordered`, `categories.move`; the others follow in code order) and decides the start page's cards, the breadcrumb drop-down, the start page's search sections, the Review page's sections and the Admin table. Games is still shown when empty, but is no longer forced first. A library without a layout to tell its category (a store agent's, later) is grouped as "Other" with no arrows.
+- A library holds one category (decided with the maintainer): a place whose layout is of another category than the library's other places is refused on the place form (`places.category_clash`), and so is a rename that joins two libraries of different categories. `places.library_categories` says each library's category (its first place's layout's).
+- No schema change, no wipe: the setting row appears with the first move.
+
 ### Open decisions and ideas
 
 - ntfy: decided 2026-12-04, HOARD uses ntfy.sh, not its own server. HOARD has a separate long random topic (different urgency, muted separately, a leaked name exposes one stream only). The bundled `ntfy` compose profile stays in the repo for others but is not run on the test server. The comparison is in `deploy/ntfy/README.md`.

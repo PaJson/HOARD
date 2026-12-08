@@ -1,7 +1,11 @@
 """The categories that have pages (games, movies, TV shows): their names, addresses and sections.
 
 A category is plain text on an item, so an agent can send any; only the ones listed here get a list and a detail page.
+The order they are shown in (start page, menu, Admin table) is the admin's, kept in table `settings`.
 """
+import json
+import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 # Role -> section heading on a games page, in page order. Everything that is not the game, its DLC or an update is
@@ -65,3 +69,40 @@ def plural(category: str, count: int) -> str:
     """Return '1 movie' or '3 movies' in the category's own noun ('item' for a category without pages)."""
     noun = CATEGORIES[category].noun if category in CATEGORIES else "item"
     return f"{count} {noun}" + ("" if count == 1 else "s")
+
+
+# The settings row that keeps the admin's order of the categories (a JSON list of keys).
+ORDER_KEY = "category_order"
+
+
+def ordered(conn: sqlite3.Connection) -> list[Category]:
+    """Return every category in the admin's order: the stored order first, then the others in code order."""
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (ORDER_KEY,)).fetchone()
+    try:
+        stored = [k for k in json.loads(row[0]) if k in CATEGORIES] if row else []
+    except (ValueError, TypeError):
+        stored = []
+    keys = list(dict.fromkeys(stored)) + [k for k in CATEGORIES if k not in stored]
+    return [CATEGORIES[k] for k in keys]
+
+
+def move(conn: sqlite3.Connection, key: str, up: bool, among: Iterable[str]) -> bool:
+    """Move a category one step up or down among those in `among` (the ones shown); False at an end or if unknown.
+
+    The whole order is stored, so what the page shows is what is kept.
+    """
+    shown = set(among)
+    keys = [c.key for c in ordered(conn)]
+    group = [k for k in keys if k in shown]
+    if key not in group:
+        return False
+    at = group.index(key)
+    to = at - 1 if up else at + 1
+    if not 0 <= to < len(group):
+        return False
+    i, j = keys.index(group[at]), keys.index(group[to])
+    keys[i], keys[j] = keys[j], keys[i]
+    with conn:
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET"
+                     " value = excluded.value", (ORDER_KEY, json.dumps(keys)))
+    return True

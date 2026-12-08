@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import admin_auth, db, enrich, events, folder_pick, layouts, notify, places, tmdb, trees
+from . import categories as category_order
 from . import libraries as library_settings
 from .admin import delete_source
 from .admin_auth import ADMIN
@@ -60,12 +61,14 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
     now = datetime.now(UTC) if now is None else now
     settings = library_settings.load(conn)
     known = layouts.load(conn)
+    of_library = places.library_categories(conn)
     for r in rows:
         lib = found.get(r["label"])
         if lib is None:
             own = library_settings.get(settings, r["label"])
             lib = found[r["label"]] = {
                 "name": r["label"], "color": badge_color(r["label"], r["badge_color"]), "places": [],
+                "category": of_library.get(r["label"], ""),
                 "titles": own.titles, "show_other": own.show_other, "original": own.original, "categories": set(),
                 "title_text": ", then ".join(library_settings.SOURCE_NAMES[t] for t in own.titles)}
         if (layout := known.get(r["layout"] or "")) is not None:
@@ -91,6 +94,20 @@ def libraries(conn: sqlite3.Connection, now: datetime | None = None) -> list[dic
                                                                or now - db.parse_utc(r["last_heartbeat_at"]) > QUIET)})
     names = library_settings.order(conn, found)
     return [found[n] for n in names]
+
+
+def groups(conn: sqlite3.Connection, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group the libraries (in their order) by category, the categories in the admin's order; the rest come last.
+
+    A library without a layout to tell its category (a store agent's, later) goes in a group of its own, "Other".
+    """
+    made = []
+    for cat in category_order.ordered(conn):
+        mine = [lib for lib in found if lib["category"] == cat.key]
+        if mine:
+            made.append({"key": cat.key, "name": cat.name, "libraries": mine})
+    rest = [lib for lib in found if lib["category"] not in CATEGORIES]
+    return made + ([{"key": "", "name": "Other", "libraries": rest}] if rest else [])
 
 
 # The outside catalogs: name, whether a person reviews unsure matches, and the .env settings that switch it on.
@@ -209,6 +226,7 @@ def render(request: Request, conn: sqlite3.Connection, edit: int | None = None, 
     found = libraries(conn)
     return templates.TemplateResponse(request, "admin.html", {
         "libraries": found,
+        "groups": groups(conn, found),
         "polling": polling(found),
         "gone": missing(conn, gone),
         "names": sorted({r[0] for r in conn.execute("SELECT label FROM sources")}, key=str.casefold),
@@ -247,7 +265,8 @@ def admin(request: Request, edit: int | None = None, delete: int | None = None, 
 def libraries_body(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """Render the Libraries table's body alone, which the page fetches again while a rescan is asked or running."""
     found = libraries(conn)
-    return templates.TemplateResponse(request, "_libraries.html", {"libraries": found, "polling": polling(found)})
+    return templates.TemplateResponse(request, "_libraries.html", {"groups": groups(conn, found),
+                                                                    "polling": polling(found)})
 
 
 @router.post("/admin/missing/forget", include_in_schema=False, dependencies=ADMIN)
@@ -292,11 +311,25 @@ async def preview_place(request: Request, conn: sqlite3.Connection = Depends(get
 
 @router.post("/admin/libraries/move", include_in_schema=False, dependencies=ADMIN)
 async def library_move(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
-    """Move a library one step up or down in the order of the Admin table and the tabs."""
+    """Move a library one step up or down among the libraries of its category (the Admin table and the tabs follow)."""
     from .review import form
 
     fields = await form(request)
-    library_settings.move(conn, fields.get("name", ""), fields.get("dir") == "up")
+    name = fields.get("name", "")
+    of_library = places.library_categories(conn)
+    within = [n for n, cat in of_library.items() if cat == of_library.get(name)] if name in of_library else None
+    library_settings.move(conn, name, fields.get("dir") == "up", within)
+    return RedirectResponse("/admin#libraries", status_code=303)
+
+
+@router.post("/admin/categories/move", include_in_schema=False, dependencies=ADMIN)
+async def category_move(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Response:
+    """Move a whole category (its libraries with it) one step up or down: the start page and the menu follow."""
+    from .review import form
+
+    fields = await form(request)
+    category_order.move(conn, fields.get("key", ""), fields.get("dir") == "up",
+                        set(places.library_categories(conn).values()))
     return RedirectResponse("/admin#libraries", status_code=303)
 
 
@@ -318,6 +351,10 @@ async def library_settings_save(request: Request, conn: sqlite3.Connection = Dep
         errors.append("Give the library a name.")
     elif len(new) > places.NAME_MAX:
         errors.append(f"A name may be at most {places.NAME_MAX} characters.")
+    of_library = places.library_categories(conn)
+    if new != old and old in of_library and new in of_library and of_library[old] != of_library[new]:
+        errors.append(f"{new} holds {CATEGORIES[of_library[new]].name} and {old} holds {CATEGORIES[of_library[old]].name}:"
+                      " a library holds one category, so they cannot join.")
     if errors:
         return render(request, conn, errors=errors, library=old)
     titles = [fields.get(f"title{n}", "") for n in range(1, library_settings.TITLE_SLOTS + 1)]
@@ -360,6 +397,9 @@ async def change_place(request: Request, conn: sqlite3.Connection = Depends(get_
                       "(python -m hoard.admin ensure-agent).")
     elif place.path and places.path_taken(conn, agent, place.path, source_id if action == "edit" else None):
         errors.append(f"{place.path} is already a place.")
+    if not errors and place.library and (clash := places.category_clash(
+            conn, place.library, place.layout, layouts.load(conn), source_id if action == "edit" else None)):
+        errors.append(clash)
     slow = False
     before = places.read(conn, source_id) if action == "edit" and source_id is not None else None
     if not errors and (before is None or before.path != place.path):

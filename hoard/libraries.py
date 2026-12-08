@@ -86,19 +86,23 @@ def order(conn: sqlite3.Connection, names: Iterable[str] | None = None) -> list[
     return sorted(set(names), key=lambda n: (n not in placed, placed.get(n, 0), n.casefold(), n))
 
 
-def move(conn: sqlite3.Connection, name: str, up: bool) -> bool:
+def move(conn: sqlite3.Connection, name: str, up: bool, within: Iterable[str] | None = None) -> bool:
     """Move a library one step up or down; False when it is not there or already at that end.
 
-    Every library gets a position first, so the order shown is the order stored.
+    `within` are the libraries it moves among (its category's: it passes none of the others). Every library gets a
+    position first, so the order shown is the order stored.
     """
     names = order(conn)
     if name not in names:
         return False
-    at = names.index(name)
+    among = None if within is None else set(within) | {name}
+    group = [n for n in names if among is None or n in among]
+    at = group.index(name)
     to = at - 1 if up else at + 1
-    if not 0 <= to < len(names):
+    if not 0 <= to < len(group):
         return False
-    names[at], names[to] = names[to], names[at]
+    i, j = names.index(group[at]), names.index(group[to])
+    names[i], names[j] = names[j], names[i]
     with conn:
         for position, each in enumerate(names):
             conn.execute("INSERT INTO libraries (name, position) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET"

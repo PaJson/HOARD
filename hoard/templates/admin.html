@@ -8,7 +8,9 @@
 <p class="meta">Each library is a tab on the category pages. A library can be spread over several places (folders,
 disks, shares, later store accounts); each place is a source, scanned on its own, and keeps its last state while it
 cannot be read. The folder agent asks for its places before every scan, so a change here needs no restart. The grey
-text says what reads a place (<em>folder</em>: the folder agent) and its source id.</p>
+text says what reads a place (<em>folder</em>: the folder agent) and its source id. A library holds one category, and
+the table groups them by it: the arrows on a group's heading move the whole category (the start page and the menu
+follow), the arrows under a library move it among the libraries of its category (its tabs follow).</p>
 {% if done %}<p class="ok">{{ done }}</p>{% endif %}
 {% if library %}
 <form method="post" action="/admin/libraries/settings" class="settings warn-box" id="library-form">

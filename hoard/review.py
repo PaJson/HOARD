@@ -18,7 +18,7 @@ from modules.titles import group_key
 
 from . import db, enrich, media_lookup
 from .admin_auth import ADMIN
-from .categories import CATEGORIES, ID_NAMES, ID_PAGES
+from .categories import CATEGORIES, ID_NAMES, ID_PAGES, ordered
 from .deps import get_conn
 from .grouping import copy_key
 from .igdb import IMAGE_ID, credentials
@@ -120,7 +120,7 @@ def review(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> HT
                "configured": (credentials() if cat.key == "games" else token()) is not None,
                "unsure": [card(w, items, contents) for w in mine if w["status"] == "review"],
                "missing": [card(w, items, contents) for w in mine if w["status"] == "not_found"]}
-              for cat in CATEGORIES.values() if cat.key in REVIEWED
+              for cat in ordered(conn) if cat.key in REVIEWED
               for mine in [[w for w in rows if w["category"] == cat.key]] if cat.key == "games" or mine]
     return templates.TemplateResponse(request, "review.html", {
         "groups": groups, "configured": credentials() is not None,
