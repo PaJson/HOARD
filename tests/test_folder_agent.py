@@ -416,50 +416,12 @@ def test_scan_errors_come_through_the_watchdog(tmp_path):
         scanner.watched_tree(scanner.Place(1, "Gone", str(tmp_path / "gone")), stall_seconds=5)
 
 
-class FakeClock:
-    """A clock that only moves when the loop sleeps; it stops the loop after `rounds` scans."""
-
-    def __init__(self):
-        self.now = 0.0
-        self.waits = []
-
-    def sleep(self, seconds):
-        self.waits.append(seconds)
-        self.now += seconds
-
-    def __call__(self):
-        return self.now
-
-
-def test_the_loop_retries_a_failed_round_sooner_and_keeps_going(monkeypatch):
+def test_the_loop_scans_only_what_the_server_asks_for(monkeypatch, capsys):
     from agents.folder_agent import __main__ as agent
 
-    clock = FakeClock()
-    starts = []
-    results = iter([False, True, False])
-
-    def run_once(me):
-        starts.append(clock.now)
-        if len(starts) == 4:
-            raise KeyboardInterrupt
-        return next(results)
-
-    monkeypatch.setattr(agent, "run_once", run_once)
-    monkeypatch.setattr(agent, "asked_places", lambda me: [])
-    with pytest.raises(KeyboardInterrupt):
-        agent.run_forever(agent.Agent("http://x", "t"), 360, sleep=clock.sleep, clock=clock)
-    # 5 minutes after a failed round, 6 hours after a good one; the waits are cut in heartbeat-sized steps.
-    assert starts == [0, 300, 300 + 21600, 300 + 21600 + 300]
-    assert max(clock.waits) == agent.POLL_SECONDS
-
-
-def test_the_loop_scans_a_place_the_admin_asked_for_at_once(monkeypatch):
-    from agents.folder_agent import __main__ as agent
-
-    clock = FakeClock()
     a, b = Library("Games", "/a"), Library("Games", "/b")
-    scanned = []
-    asks = iter([[], [b], [], [], [a, b]])
+    scanned, waits = [], []
+    asks = iter([[], [(b, "due")], [], [(a, "asked"), (b, "due")]])
 
     def asked(me):
         try:
@@ -467,12 +429,16 @@ def test_the_loop_scans_a_place_the_admin_asked_for_at_once(monkeypatch):
         except StopIteration:
             raise KeyboardInterrupt from None
 
-    monkeypatch.setattr(agent, "run_once", lambda me: scanned.append(("all", clock.now)) or True)
-    monkeypatch.setattr(agent, "run_place", lambda me, lib: scanned.append((lib.path, clock.now)) or True)
+    monkeypatch.setattr(agent, "run_once", lambda me: pytest.fail("the loop never scans everything by itself"))
+    monkeypatch.setattr(agent, "run_place", lambda me, lib: scanned.append((lib.path, len(waits))) or True)
     monkeypatch.setattr(agent, "asked_places", asked)
     with pytest.raises(KeyboardInterrupt):
-        agent.run_forever(agent.Agent("http://x", "t"), 360, sleep=clock.sleep, clock=clock)
-    assert scanned == [("all", 0), ("/b", 60), ("/a", 150), ("/b", 150)]
+        agent.run_forever(agent.Agent("http://x", "t"), sleep=waits.append)
+    # Nothing at start; each heartbeat round scans what its answers named, then waits half a minute.
+    assert scanned == [("/b", 1), ("/a", 3), ("/b", 3)]
+    assert waits == [agent.POLL_SECONDS] * 4
+    out = capsys.readouterr().out
+    assert "[/b] Scanning: its interval is up" in out and "[/a] Scanning: asked on the Admin page" in out
 
 
 @pytest.mark.usefixtures("folders_exist")
@@ -485,7 +451,8 @@ def test_asked_places_reads_each_heartbeat_and_stays_quiet_on_errors(server, mon
     for path in ("/a", "/b", "/c"):
         add_place(client, library="Games", path=path, layout="group-folders")
     # Adding a place asks for its first scan; the first heartbeats take those requests.
-    assert [lib.path for lib in asked_places(server["agent"])] == ["/a", "/b", "/c"]
+    assert [(lib.path, why) for lib, why in asked_places(server["agent"])] == [
+        ("/a", "asked"), ("/b", "asked"), ("/c", "asked")]
     assert asked_places(server["agent"]) == []
     client.post("/admin/rescan", data={"source": "2"})
     real = requests.post
@@ -496,7 +463,7 @@ def test_asked_places_reads_each_heartbeat_and_stays_quiet_on_errors(server, mon
         return real(url, headers=headers, timeout=timeout)
 
     monkeypatch.setattr(requests, "post", flaky)
-    assert [lib.path for lib in asked_places(server["agent"])] == ["/b"]
+    assert [lib.path for lib, _ in asked_places(server["agent"])] == ["/b"]
     assert capsys.readouterr().err == ""
     assert asked_places(Agent("http://hoard", "wrong token")) == []
     assert asked_places(Agent("http://hoard", "t", dry_run=True)) == []

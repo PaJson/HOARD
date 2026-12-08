@@ -1,4 +1,4 @@
-"""Ask the server which places to scan, walk each and PUT its folder tree to the server (once, or every N minutes).
+"""Ask the server which places to scan, walk each and PUT its folder tree to the server (once, or when it says so).
 
 Each place is its own source on the server, which makes games, movies and shows of the tree. If its folder cannot be
 read, nothing is sent for it and it keeps its old data; the other places go on.
@@ -19,18 +19,19 @@ from .scanner import Place, ScanError, count_tree, watched_tree
 
 USAGE = """
 python -m agents.folder_agent --server http://127.0.0.1:7777 [--dry-run [--json]]
-python -m agents.folder_agent --credentials /data/folder-agent.json --every 360
+python -m agents.folder_agent --credentials /data/folder-agent.json --watch
 
 The places (each library's folders, their layouts and origins) are set on the server's Admin page (/admin); the
 agent asks for them before every round (with how deep to list each), so it needs only the server's address and its
 token. The address: --server,
 else HOARD_SERVER_URL. The token: from the credentials file the server writes when it starts in Docker
 (--credentials, {"agent_id", "token"}), else HOARD_AGENT_TOKEN (environment or .env).
-With --every N it keeps running and scans every N minutes; a failed round is logged and retried after at most 5
-minutes. Meanwhile it sends a heartbeat every 30 seconds per place, and scans a place at once when the answer says
-the Admin page asked for it (the Rescan buttons, a new or changed place). A share that stops answering fails the
-round once nothing new was read for --stall-seconds (default 120); while that read stays stuck, later rounds of that
-place fail at once.
+Without --watch it scans every place once. With --watch it keeps running and leaves the timing to the server: it
+sends a heartbeat every 30 seconds per place and scans a place when the answer says so, either because its interval
+(set per place on the Admin page) is up or because the admin asked (the Rescan buttons, a new or changed place). A
+failed scan is logged; the server asks again when the interval is up once more. A share that stops answering fails
+the scan once nothing new was read for --stall-seconds (default 120); while that read stays stuck, later scans of
+that place fail at once.
 The agent reports what it sees (folders and files with sizes and dates) and decides nothing: the place's layout
 on the server makes games, movies and shows of it, the server's rules (Rules page, /admin/rules) say what each
 release is, and its Folder check page (/admin/folders) lists the folders that do not follow them.
@@ -156,14 +157,15 @@ def run_place(agent: Agent, place: Place) -> bool:
 
 
 def main() -> None:
-    """Run one round, or with --every keep scanning until stopped."""
+    """Run one round, or with --watch keep scanning what the server asks for until stopped."""
     ap = argparse.ArgumentParser(description=__doc__, epilog=USAGE,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--server", help="the server's address (default: HOARD_SERVER_URL)")
     ap.add_argument("--credentials", help="JSON file with the agent's token, written by the server")
     ap.add_argument("--dry-run", action="store_true", help="scan and print, do not send")
     ap.add_argument("--json", action="store_true", help="with --dry-run: print the raw JSON")
-    ap.add_argument("--every", type=float, metavar="MINUTES", help="repeat the scan until stopped")
+    ap.add_argument("--watch", action="store_true",
+                    help="keep running and scan each place when the server says (its interval, or a Rescan)")
     ap.add_argument("--stall-seconds", type=float, default=DEFAULT_STALL_SECONDS,
                     help="give up on a place that reads nothing new for this long (default 120)")
     args = ap.parse_args()
@@ -177,34 +179,33 @@ def main() -> None:
     except (OSError, ValueError, RuntimeError) as e:
         sys.exit(str(e))
     agent = Agent(server, token, args.stall_seconds, args.dry_run, args.json)
-    if args.every is None:
+    if not args.watch:
         sys.exit(0 if run_once(agent) else 1)
-    run_forever(agent, args.every)
+    if agent.dry_run:
+        sys.exit("--watch sends the trees; it cannot be a dry run.")
+    run_forever(agent)
 
 
-# Between scans the agent asks the server this often whether the admin wants a place scanned now (the heartbeat).
+# The agent asks the server this often whether to scan a place now (the heartbeat).
 POLL_SECONDS = 30
+# What the log says about why a place is scanned (the heartbeat answer's reason).
+REASONS = {"asked": "asked on the Admin page", "due": "its interval is up"}
 
 
-def run_forever(agent: Agent, every: float, sleep: Callable[[float], None] = time.sleep,
-                clock: Callable[[], float] = time.monotonic) -> None:
-    """Scan every `every` minutes until stopped; a failed round is tried again after at most 5 minutes.
+def run_forever(agent: Agent, sleep: Callable[[float], None] = time.sleep) -> None:
+    """Send the heartbeats every POLL_SECONDS until stopped, and scan each place whose answer says so.
 
-    While it waits it sends a heartbeat every POLL_SECONDS and scans at once each place the Admin page asked for.
+    The server keeps each place's schedule, so a restart scans nothing that is not due.
     """
     while True:
-        ok = run_once(agent)
-        # After a failed round try again sooner (but not in a tight loop) than the normal interval.
-        due = clock() + 60 * (every if ok else min(every, 5))
-        while (left := due - clock()) > 0:
-            sleep(min(POLL_SECONDS, left))
-            for place in asked_places(agent):
-                print(f"[{place.path}] Rescan asked on the Admin page", flush=True)
-                run_place(agent, place)
+        for place, reason in asked_places(agent):
+            print(f"[{place.path}] Scanning: {REASONS.get(reason, reason)}", flush=True)
+            run_place(agent, place)
+        sleep(POLL_SECONDS)
 
 
-def asked_places(agent: Agent) -> list[Place]:
-    """Ask for the places and send each one's heartbeat; return those whose answer asks for a scan now.
+def asked_places(agent: Agent) -> list[tuple[Place, str]]:
+    """Ask for the places and send each one's heartbeat; return those whose answer says to scan now, with why.
 
     Quiet on errors: the server may be restarting, and a line per place every half minute would flood the log.
     """
@@ -219,8 +220,9 @@ def asked_places(agent: Agent) -> list[Place]:
         try:
             r = requests.post(f"{agent.server}/api/v1/sources/{place.source_id}/heartbeat", headers=agent.headers(),
                               timeout=10)
-            if r.ok and r.json().get("rescan") is True:
-                wanted.append(place)
+            answer = r.json() if r.ok else {}
+            if answer.get("rescan") is True:
+                wanted.append((place, str(answer.get("reason") or "asked")))
         except (requests.RequestException, ValueError, AttributeError):
             continue
     return wanted

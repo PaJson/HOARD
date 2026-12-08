@@ -164,17 +164,25 @@ def test_sample_snapshot_file_is_valid(env):
     assert r.status_code == 200 and r.json()["added"] == 3
 
 
+def scanned_now(env):
+    # Both places were just scanned, so neither is due.
+    with env["conn"]:
+        env["conn"].execute("UPDATE sources SET last_snapshot_at = ?", (db.utcnow_iso(),))
+
+
 def test_heartbeat(env):
+    scanned_now(env)
     url = f"/api/v1/sources/{env['sid']}/heartbeat"
     assert env["client"].post(url).status_code == 401
     r = env["client"].post(url, headers={"Authorization": f"Bearer {env['token']}"})
-    assert r.status_code == 200 and r.json() == {"rescan": False}
+    assert r.status_code == 200 and r.json() == {"rescan": False, "reason": None}
     row = env["conn"].execute("SELECT last_heartbeat_at FROM sources WHERE id=?",
                               (env["sid"],)).fetchone()
     assert row[0] is not None
 
 
 def test_the_heartbeat_hands_out_a_rescan_once_and_only_to_its_source(env):
+    scanned_now(env)
     with env["conn"]:
         env["conn"].execute("INSERT INTO rescans (source_id, requested_at) VALUES (?, '2026-12-05T12:00:00Z')",
                             (env["sid"],))
@@ -186,6 +194,63 @@ def test_the_heartbeat_hands_out_a_rescan_once_and_only_to_its_source(env):
     assert beat(env["sid2"], env["token2"]) is False
     assert beat(env["sid"], env["token"]) is True
     assert beat(env["sid"], env["token"]) is False
+
+
+def test_the_heartbeat_says_why_and_a_new_place_is_due_at_once(env):
+    url = f"/api/v1/sources/{env['sid']}/heartbeat"
+    headers = {"Authorization": f"Bearer {env['token']}"}
+    assert env["client"].post(url, headers=headers).json() == {"rescan": True, "reason": "due"}
+    assert env["client"].post(url, headers=headers).json() == {"rescan": False, "reason": None}
+    with env["conn"]:
+        env["conn"].execute("UPDATE rescans SET taken_at = NULL")  # the admin asks again
+    assert env["client"].post(url, headers=headers).json() == {"rescan": True, "reason": "asked"}
+
+
+def test_a_place_is_due_when_its_interval_is_up_and_a_failed_scan_waits_one_more(env, monkeypatch):
+    from hoard import places
+
+    monkeypatch.delenv("HOARD_SCAN_EVERY_MINUTES", raising=False)
+    conn, sid = env["conn"], env["sid"]
+    t0 = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    with conn:
+        conn.execute("UPDATE sources SET last_snapshot_at = '2026-12-05T12:00:00Z', scan_every = 60 WHERE id = ?",
+                     (sid,))
+    assert places.take_scan(conn, sid, t0 + timedelta(minutes=59)) is None
+    assert places.take_scan(conn, sid, t0 + timedelta(minutes=60)) == "due"
+    assert places.take_scan(conn, sid, t0 + timedelta(minutes=61)) is None  # taken: being scanned
+    # No tree came (the share was asleep): tried again one interval after the scan was taken, not sooner.
+    assert places.take_scan(conn, sid, t0 + timedelta(minutes=119)) is None
+    assert places.take_scan(conn, sid, t0 + timedelta(minutes=120)) == "due"
+    # A tree arrives: the taken scan is done and the interval counts from the tree.
+    put(env, snap(item("a")))
+    assert conn.execute("SELECT COUNT(*) FROM rescans").fetchone()[0] == 0
+    stamp = db.parse_utc(conn.execute("SELECT last_snapshot_at FROM sources WHERE id = ?", (sid,)).fetchone()[0])
+    assert places.take_scan(conn, sid, stamp + timedelta(minutes=59)) is None
+    assert places.take_scan(conn, sid, stamp + timedelta(minutes=60)) == "due"
+    # Without an interval of its own the default applies (HOARD_SCAN_EVERY_MINUTES, else 360).
+    with conn:
+        conn.execute("DELETE FROM rescans")
+        conn.execute("UPDATE sources SET last_snapshot_at = '2026-12-05T12:00:00Z', scan_every = NULL")
+    assert places.take_scan(conn, sid, t0 + timedelta(minutes=359)) is None
+    assert places.take_scan(conn, sid, t0 + timedelta(minutes=360)) == "due"
+    monkeypatch.setenv("HOARD_SCAN_EVERY_MINUTES", "15")
+    assert places.take_scan(conn, env["sid2"], t0 + timedelta(minutes=15)) == "due"
+
+
+def test_a_place_scanned_only_on_rescan_and_other_agents_sources_are_never_due(env):
+    from hoard import places
+
+    conn = env["conn"]
+    other, _ = create_source(conn, "single", "Steam")
+    with conn:
+        conn.execute("UPDATE sources SET scan_every = 0 WHERE id = ?", (env["sid"],))
+    late = datetime(2030, 1, 1, tzinfo=UTC)
+    assert places.take_scan(conn, env["sid"], late) is None and places.take_scan(conn, other, late) is None
+    with conn:
+        places.ask_scan(conn, env["sid"])
+        places.ask_scan(conn, other)
+    assert places.take_scan(conn, env["sid"], late) == "asked" and places.take_scan(conn, other, late) == "asked"
+    assert places.due_at(None, None, 0) is None and places.due_at(None, None, 5) == places.NEVER
 
 
 def test_an_agent_may_say_role_and_tag(env):

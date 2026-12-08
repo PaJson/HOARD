@@ -166,18 +166,17 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
 
     @app.post("/api/v1/sources/{source_id}/heartbeat")
     def post_heartbeat(source_id: int = Depends(source_from_token),
-                       conn: sqlite3.Connection = Depends(get_conn)) -> dict[str, bool]:
-        """Record that the agent is alive; answer whether the admin asked for a rescan of this source.
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict[str, object]:
+        """Record that the agent is alive; answer whether to scan this source now, and why ('asked' or 'due').
 
-        Answering yes takes the request, so the next heartbeat says no unless the admin asks again; the source's
-        next snapshot fulfils it (until then the Admin page says the place is being scanned).
+        Asked: the admin pressed Rescan (or a place was added or changed). Due: a folder place's interval is up.
+        Answering yes takes the scan, so the next heartbeat says no; the source's next snapshot fulfils it (until then
+        the Admin page says the place is being scanned).
         """
-        now = db.utcnow_iso()
         with conn:
-            conn.execute("UPDATE sources SET last_heartbeat_at = ? WHERE id = ?", (now, source_id))
-            taken = conn.execute("UPDATE rescans SET taken_at = ? WHERE source_id = ? AND taken_at IS NULL",
-                                 (now, source_id)).rowcount > 0
-        return {"rescan": taken}
+            conn.execute("UPDATE sources SET last_heartbeat_at = ? WHERE id = ?", (db.utcnow_iso(), source_id))
+        reason = places.take_scan(conn, source_id)
+        return {"rescan": reason is not None, "reason": reason}
 
     return app
 
