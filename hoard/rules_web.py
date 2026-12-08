@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import events, layouts, libraries, own_rules, rule_set
+from . import events, layouts, libraries, matching, own_rules, rule_set
 from .admin_auth import ADMIN
 from .categories import MEDIA_IDS
 from .classify import MATCHES, ROLES, SCOPES, Rules, release_words, scope_of, tokens_of
@@ -23,6 +23,7 @@ from .folder_check import (
     RULE_TITLES,
     Finding,
     catalog_name_findings,
+    folder_name,
     judge_at_name,
     judge_entry,
     judge_outside,
@@ -382,6 +383,7 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
         message = n["message"] or NOTE_TEXT.get(n["kind"]) or n["kind"]
         notes.setdefault(n["source_id"], []).append(Finding(n["kind"], n["path"], message))
     no_id = media_without_id(conn)
+    differs = media_name_hints(conn)
     places = []
     titles = []
     rank = {name: n for n, name in enumerate(libraries.order(conn))}
@@ -392,7 +394,8 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
         media = no_id.get(src["id"], []) if layout is not None and layout.kind != "games" else None
         if media is not None:
             # A movies or shows place: what the check knows there is whether a folder has an id.
-            findings, count = media + notes.get(src["id"], []), media_count(conn, src["id"])
+            findings = media + differs.get(src["id"], []) + notes.get(src["id"], [])
+            count = media_count(conn, src["id"])
         else:
             if not games and src["id"] not in notes:
                 continue
@@ -429,27 +432,35 @@ def media_without_id(conn: sqlite3.Connection) -> dict[int, list[Finding]]:
     return found
 
 
+def matched_titles(conn: sqlite3.Connection) -> dict[tuple[str, tuple[str, str]], tuple[str, str | None]]:
+    """Return per matched game, movie or show (category, (system, id)) its catalog title and original title.
+
+    Games are keyed by their IGDB game, movies and shows by their id (a name-matched one by its TMDB entry).
+    """
+    titles: dict[tuple[str, tuple[str, str]], tuple[str, str | None]] = {}
+    for w in conn.execute("SELECT w.category, w.group_key, w.title, w.original_title, e.value AS igdb, t.value AS tmdb"
+                          " FROM works w LEFT JOIN external_ids e ON e.work_id = w.id AND e.system = 'igdb'"
+                          " LEFT JOIN external_ids t ON t.work_id = w.id AND t.system = 'tmdb'"
+                          " WHERE w.status = 'matched' AND w.title IS NOT NULL"):
+        if w["category"] == "games":
+            if w["igdb"]:
+                titles[("games", ("igdb", w["igdb"]))] = (w["title"], w["original_title"])
+        else:
+            system, _, value = w["group_key"].partition(":")
+            if system == "title":
+                # Found by name: its copies are keyed by the TMDB entry (grouping.title_keys).
+                system, value = "tmdb", w["tmdb"] or ""
+            titles[(w["category"], (system, value))] = (w["title"], w["original_title"])
+    return titles
+
+
 def catalog_groups(conn: sqlite3.Connection) -> list[tuple[str, list[tuple[str, str]]]]:
     """Return every title a catalog matched with its current folders: (catalog title, [(library, folder name)]).
 
     Games are joined by their IGDB game, movies and shows by their id; the original-language title comes first.
     """
     keys = {c: title_keys(conn, c) for c in ("games", "movies", "tv")}
-    titles: dict[tuple[str, tuple[str, str]], str] = {}
-    for w in conn.execute("SELECT w.category, w.group_key, w.title, w.original_title, e.value AS igdb, t.value AS tmdb"
-                          " FROM works w LEFT JOIN external_ids e ON e.work_id = w.id AND e.system = 'igdb'"
-                          " LEFT JOIN external_ids t ON t.work_id = w.id AND t.system = 'tmdb'"
-                          " WHERE w.status = 'matched' AND w.title IS NOT NULL"):
-        title = w["original_title"] or w["title"]
-        if w["category"] == "games":
-            if w["igdb"]:
-                titles[("games", ("igdb", w["igdb"]))] = title
-        else:
-            system, _, value = w["group_key"].partition(":")
-            if system == "title":
-                # Found by name: its copies are keyed by the TMDB entry (grouping.title_keys).
-                system, value = "tmdb", w["tmdb"] or ""
-            titles[(w["category"], (system, value))] = title
+    titles = {key: original or title for key, (title, original) in matched_titles(conn).items()}
     groups: dict[tuple[str, tuple[str, str]], list[tuple[str, str]]] = {}
     for r in conn.execute("SELECT i.category, i.title, i.external_ids, s.label FROM items i"
                           " JOIN sources s ON s.id = i.source_id WHERE i.missing_since IS NULL"
@@ -458,6 +469,32 @@ def catalog_groups(conn: sqlite3.Connection) -> list[tuple[str, list[tuple[str, 
         if key in titles:
             groups.setdefault(key, []).append((r["label"], r["title"]))
     return [(titles[key], folders) for key, folders in groups.items()]
+
+
+def media_name_hints(conn: sqlite3.Connection) -> dict[int, list[Finding]]:
+    """Return per source the movie and show folders whose name is neither of the catalog's two titles (hints).
+
+    Only folders a catalog matched are judged. Case, accents, punctuation and a year in brackets do not count; a
+    different name can also mean a wrong id in the folder name, so each hint names the catalog's entry.
+    """
+    keys = {c: title_keys(conn, c) for c in ("movies", "tv")}
+    titles = matched_titles(conn)
+    found: dict[int, list[Finding]] = {}
+    for r in conn.execute("SELECT source_id, key, category, title, external_ids FROM items WHERE missing_since IS NULL"
+                          " AND category IN ('movies', 'tv') ORDER BY title COLLATE NOCASE"):
+        names = titles.get((r["category"], copy_key(keys[r["category"]], r["category"], r["title"], r["external_ids"])))
+        if names is None:
+            continue
+        mine = matching.normalize(matching.search_term(r["title"]))
+        if mine in {matching.normalize(n) for n in names if n}:
+            continue
+        shown = names[0] if not names[1] or names[1] == names[0] else f"{names[0]}” or “{names[1]}"
+        found.setdefault(r["source_id"], []).append(Finding(
+            "catalog-differs", r["key"].removeprefix("folder:"),
+            f"the catalog calls this “{shown}”: check that the id is the right one, or rename the folder to start"
+            f" with '{folder_name(names[1] or names[0])}' (keep the year and the id)",
+            hint=True))
+    return found
 
 
 @router.get("/admin/folders", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)

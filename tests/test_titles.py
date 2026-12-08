@@ -127,6 +127,8 @@ def site(tmp_path):
     put("Games", [item("w", "games", "Witcher 3", "2020-01-01T00:00:00Z")])
     put("Games (Scene)", [item("s", "games", "The Witcher 3- Wild Hunt", "2021-01-01T00:00:00Z")])
     put("Movies", [item("m", "movies", "Jägarna (1996)", "2021-01-01T00:00:00Z", {"tmdb": "11"}),
+                   item("d", "movies", "HOUNDS (1996)", "2021-01-01T00:00:00Z", {"tmdb": "12"}),
+                   item("x", "movies", "Wrong Name (1999)", "2021-01-01T00:00:00Z", {"tmdb": "13"}),
                    item("n", "movies", "No Id Movie", "2021-01-01T00:00:00Z")], layout="movies")
     with conn:
         for key in ("witcher 3", "the witcher 3- wild hunt"):
@@ -135,6 +137,10 @@ def site(tmp_path):
             conn.execute("INSERT INTO external_ids VALUES (?, 'igdb', '1942')", (cur.lastrowid,))
         conn.execute("INSERT INTO works (category, group_key, folder_title, status, title, original_title) VALUES"
                      " ('movies', 'tmdb:11', 'Jägarna (1996)', 'matched', 'The Hunters', 'Jägarna')")
+        conn.execute("INSERT INTO works (category, group_key, folder_title, status, title, original_title) VALUES"
+                     " ('movies', 'tmdb:12', 'x', 'matched', 'Hounds', 'Jägarna Två')")
+        conn.execute("INSERT INTO works (category, group_key, folder_title, status, title, original_title) VALUES"
+                     " ('movies', 'tmdb:13', 'x', 'matched', 'Right Name', 'Right Name')")
     ids = {r["key"]: r["id"] for r in conn.execute("SELECT id, key FROM items")}
     yield client, conn, ids
     conn.close()
@@ -192,7 +198,10 @@ def test_the_folder_check_lists_movies_without_ids_and_names_that_differ(site):
     client, conn, _ids = site
     report = folder_report(conn, client.app.state.rules)  # pyright: ignore[reportAttributeAccessIssue]
     movies = next(p for p in report["places"] if p["name"] == "Movies")
-    assert [f.path for g in movies["groups"] for f in g["findings"]] == ["n"]
+    # The folder named after either catalog title is fine (case and the year do not count); a different one is a hint.
+    assert [f.path for g in movies["groups"] for f in g["findings"]] == ["n", "x"]
+    hint = next(f for g in movies["groups"] for f in g["findings"] if f.path == "x")
+    assert hint.hint and "Right Name" in hint.message and "start with 'Right Name'" in hint.message
     across = {f.rule: f for g in report["across"] for f in g["findings"]}
     assert across["catalog-name"].path == "The Witcher 3- Wild Hunt / Witcher 3"
     assert "Folder check" in client.get("/admin/folders").text
