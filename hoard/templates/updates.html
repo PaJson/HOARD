@@ -27,8 +27,8 @@
   <p class="meta">To get these on your phone, install the ntfy app and subscribe to the topic
     <code>{{ phone.topic }}</code> on the server <code>{{ phone.server }}</code>.
     {% if 'ntfy.sh' not in phone.server %}The app's default server is ntfy.sh, so choose this one when subscribing.{% endif %}
-    On Android the code opens the app and subscribes; it is not known to work on an iPhone, so type the topic there.</p>
-  <div class="qr">{{ phone.qr }}</div>
+    On Android the code (point at it to enlarge) opens the app and subscribes; it is not known to work on an iPhone, so type the topic there.</p>
+  <div class="qr" tabindex="0" title="Point at it to enlarge, then scan">{{ phone.qr }}</div>
 </div>
 {% endif %}
 {% for name, events in days.items() %}
