@@ -576,6 +576,12 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 - Folder check: the `catalog-differs` hint also covers games an IGDB entry matched (`rules_web.name_hints`); edition words and notes in brackets do not count, since editions live inside the plain game's folder. A game IGDB did not find is still a Review item, not a hint.
 - The badges switch is a class on `<body>` (`no-badges`, from the `hoard_badges` cookie), so game, movie and show pages follow it as well as the lists; the switch itself stays in the games toolbar.
 
+### Copy for movie and show layouts, loose videos (branch `loose-videos`, 2026-12-09, asked by the maintainer)
+
+- Copy on the Layouts page works for every kind (a hidden `kind` field says what a copy is; a copy starts with the layout's own video types and `ids` setting), so two places can differ without editing a shared layout.
+- New per-layout setting `layouts.loose`, movies layouts only, off by default (checkbox "Read videos lying loose in the library"): a video file straight in the library, with no movie folder, is a movie. Title and year come from the file name (`Movie A (1996).mkv`, an id in braces when ids are read; no id means the name search), item key `file:<file name>`, the release is the video file (label from its quality words), and files named like it (`Movie A.srt`, `Movie A.eng.srt`) are listed in the release's `location.also`. Not done: the sidecars are not counted in the release's size or file count and the download offers the video only; the Folder check has no finding for them. Other loose files stay skipped.
+- Schema change, no wipe: `ALTER TABLE layouts ADD COLUMN loose INTEGER NOT NULL DEFAULT 0`.
+
 ### Open decisions and ideas
 
 - ntfy: decided 2026-12-04, HOARD uses ntfy.sh, not its own server. HOARD has a separate long random topic (different urgency, muted separately, a leaked name exposes one stream only). The bundled `ntfy` compose profile stays in the repo for others but is not run on the test server. The comparison is in `deploy/ntfy/README.md`.

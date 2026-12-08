@@ -252,3 +252,18 @@ def test_the_layouts_form_has_the_ids_checkbox_and_saves_it(site):
     client.post("/admin/layouts/apply", data={"old": "movies", "name": "movies", "videos": ".mkv", "ids": "on"})
     again = layouts.get(conn, "movies")
     assert again is not None and again.ids
+
+
+def test_a_media_layout_can_be_copied_and_keeps_its_kind(site):
+    client, conn, _ids = site
+    page = client.get("/admin/layouts", params={"copy": "movies"}).text
+    assert 'name="kind" value="movies"' in page and 'name="old"' not in page and "Read ids in folder names" in page
+    assert 'name="loose"' in page
+    client.post("/admin/layouts/apply", data={"kind": "movies", "name": "Movies (loose)", "videos": ".mkv",
+                                              "loose": "on"})
+    copy = layouts.get(conn, "Movies (loose)")
+    assert copy is not None and copy.kind == "movies" and copy.loose and not copy.ids
+    original = layouts.get(conn, "movies")
+    assert original is not None and not original.loose
+    # TV shows layouts have no loose option.
+    assert 'name="loose"' not in client.get("/admin/layouts", params={"edit": "shows"}).text

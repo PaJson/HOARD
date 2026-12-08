@@ -199,3 +199,28 @@ def test_the_tv_shows_pages_live_at_tv_shows(tmp_path):
     client = TestClient(create_app(str(tmp_path / "t.sqlite3")))
     assert client.get("/tv-shows").status_code == 200
     assert client.get("/tv").status_code == 404
+
+
+def test_loose_videos_are_read_only_when_the_layout_asks_for_them(tmp_path):
+    from dataclasses import replace
+
+    from helpers import LAYOUTS
+
+    make(tmp_path, "Movie A (1996).mkv", 100)
+    make(tmp_path, "Movie A (1996).srt", 1)
+    make(tmp_path, "Movie A (1996).eng.srt", 1)
+    make(tmp_path, "Movie AB (1997).srt", 1)
+    make(tmp_path, "Movie B (2000) {tmdb-5}.mp4", 50)
+    make(tmp_path, "notes.txt", 1)
+    lib = Library("Movies", str(tmp_path), layout="movies")
+
+    assert scan_library(lib) == []
+    items = by_title(scan_library(lib, layout=replace(LAYOUTS["movies"], loose=True)))
+
+    assert sorted(items) == ["Movie A (1996)", "Movie B (2000)"]
+    a = items["Movie A (1996)"]
+    assert a["key"] == "file:Movie A (1996).mkv" and a["fields"]["year"] == 1996
+    release = a["releases"][0]
+    assert release["location"]["is_dir"] is False and release["size_bytes"] == 100
+    assert sorted(p.rsplit("Movie A (1996)", 1)[1] for p in release["location"]["also"]) == [".eng.srt", ".srt"]
+    assert items["Movie B (2000)"]["external_ids"] == {"tmdb": "5"}
