@@ -182,6 +182,20 @@ def test_updates_page_lists_news_by_day(env):
     assert 'class="unread"' not in env["client"].get("/updates").text
 
 
+def test_only_the_admin_sees_what_is_unread(env, monkeypatch):
+    from hoard import admin_auth
+
+    apply_snapshot(env["conn"], env["sid"], snap(item("a")))
+    apply_snapshot(env["conn"], env["sid"], snap(item("a"), item("c")))
+    page = env["client"].get("/updates").text
+    assert 'class="unread"' in page and "1 unread" in page and 'class="count"' in page
+    # A signed-in user keeps the list, but the read flag is not theirs: no dots, no counts, no bell number.
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.USER_ROLE)
+    page = env["client"].get("/updates").text
+    assert "New game" in page
+    assert 'class="unread"' not in page and "unread" not in page and 'class="count"' not in page
+
+
 def test_updates_page_tells_where_to_subscribe(env, monkeypatch):
     for name in ("HOARD_NTFY_URL", "HOARD_NTFY_TOPIC", "HOARD_NTFY_TOKEN"):
         monkeypatch.delenv(name, raising=False)

@@ -23,7 +23,7 @@
 <div class="phone">
   <div class="phone-text">
     <p class="meta">New games, movies and shows, and new releases since the last scan of each source.
-      {% if unread %}{{ unread }} unread.{% endif %}</p>
+      {% if unread and is_admin(request) %}{{ unread }} unread.{% endif %}</p>
     {% if phone %}
     <p class="meta">To get these on your phone, install the ntfy app and subscribe to the topic
       <code>{{ phone.topic }}</code> on the server <code>{{ phone.server }}</code>.
@@ -37,10 +37,10 @@
 {% set fresh = events|rejectattr('read')|list|length %}
 {# The newest day of the first page starts open; older days (and older pages) start closed. #}
 <details class="fold up-day"{% if loop.first and newest %} open{% endif %}>
-<summary><h2>{{ name }}</h2><span class="sum">{{ events|length|plural('event') }}{% if fresh %} &middot; <strong>{{ fresh }} unread</strong>{% endif %}</span></summary>
+<summary><h2>{{ name }}</h2><span class="sum">{{ events|length|plural('event') }}{% if fresh and is_admin(request) %} &middot; <strong>{{ fresh }} unread</strong>{% endif %}</span></summary>
 <ul class="up-list">
   {% for e in events %}
-  <li class="{{ 'unread' if not e.read }}">
+  <li class="{{ 'unread' if not e.read and is_admin(request) }}">
     <span class="up-tag up-{{ e.type }}{% if e.role %} up-{{ e.role }}{% endif %}">{{ e.label }}</span>
     {% if e.url %}<a href="{{ e.url }}">{{ e.title }}</a>{% else %}<span>{{ e.title }}</span>{% endif %}
     {% if e.release %}<span class="up-version">{{ e.release }}</span>{% endif %}
