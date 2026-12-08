@@ -25,6 +25,7 @@ RULE_TITLES = {
     "spelling": "Same game, different spelling in different libraries",
     "catalog-name": "Same title in the catalog, different folder names in different libraries",
     "no-id": "Movie or show folder without an id (not looked up in a catalog)",
+    "catalog-differs": "Movie or show folder named differently from its catalog entry (hint only; may be a wrong id)",
     "name-hint": "Name suggests a different kind, or a rule asks to confirm it (hint only)",
 }
 
