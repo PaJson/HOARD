@@ -537,3 +537,7 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
 @media (max-width: 800px) {
   .brand-tag { display: none; }
 }
+
+/* Layouts page: the long notes in the Patterns column must not squeeze the layout names into a thin column. */
+.lay-name { min-width: 16em; }
+.lay-ids { display: inline-block; max-width: 38em; }

@@ -22,14 +22,14 @@ shows what it would do first.</p>
 {% endif %}
 
 <table class="adm">
-  <thead><tr><th>Layout</th><th>Holds</th><th>Patterns</th><th>Used by</th><th></th></tr></thead>
+  <thead><tr><th class="lay-name">Layout</th><th>Holds</th><th>Patterns</th><th>Used by</th><th></th></tr></thead>
   <tbody>
   {% for name, lay in layouts.items() %}
   {% set used = users.get(name, []) %}
   <tr>
-    <td><strong>{{ name }}</strong>{% if lay.about %}<br><span class="meta">{{ lay.about }}</span>{% endif %}</td>
+    <td class="lay-name"><strong>{{ name }}</strong>{% if lay.about %}<br><span class="meta">{{ lay.about }}</span>{% endif %}</td>
     <td class="holds">{{ category_names.get(lay.category, lay.category) }}</td>
-    <td>{% for text, mode, advice in lay.patterns %}<span class="nowrap"><code>{{ text }}</code>{% if lay.kind != 'games' %} <span class="meta">built in</span>{% if lay.ids %}<br><span class="meta">{catalog-ID} is {{ catalog_ids }}; it is optional, a folder without one is searched by name</span>{% endif %}{% elif mode == 'misplaced' %} <span class="meta">read, reported as misplaced</span>{% elif mode == 'ignore' %} <span class="meta">ignored</span>{% endif %}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}
+    <td>{% for text, mode, advice in lay.patterns %}<span class="nowrap"><code>{{ text }}</code>{% if lay.kind != 'games' %} <span class="meta">built in</span>{% if lay.ids %}<br><span class="meta lay-ids">{catalog-ID} is {{ catalog_ids }}; it is optional, a folder without one is searched by name</span>{% endif %}{% elif mode == 'misplaced' %} <span class="meta">read, reported as misplaced</span>{% elif mode == 'ignore' %} <span class="meta">ignored</span>{% endif %}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}
       {% if lay.kind == 'games' %}<br><span class="meta">anything else: {{ 'read, reported as misplaced' if lay.rest == 'misplaced' else 'ignored' }}</span>{% endif %}
       {% if lay.videos %}<br><span class="meta">videos: {{ lay.videos|join(' ') }}</span>{% endif %}</td>
     <td>{% for u in used %}<span class="nowrap">{{ u.library }} <span class="meta">{{ u.path }}</span></span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="meta">no place</span>{% endfor %}</td>
