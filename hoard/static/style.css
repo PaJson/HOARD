@@ -540,4 +540,4 @@ h2 .sum { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6
 
 /* Layouts page: the long notes in the Patterns column must not squeeze the layout names into a thin column. */
 .lay-name { min-width: 16em; }
-.lay-ids { display: inline-block; max-width: 38em; }
+.lay-ids { white-space: normal; }
