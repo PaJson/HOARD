@@ -23,6 +23,7 @@ from .folder_check import (
     RULE_TITLES,
     Finding,
     catalog_name_findings,
+    folder_name,
     judge_at_name,
     judge_entry,
     judge_outside,
@@ -490,7 +491,8 @@ def media_name_hints(conn: sqlite3.Connection) -> dict[int, list[Finding]]:
         shown = names[0] if not names[1] or names[1] == names[0] else f"{names[0]}” or “{names[1]}"
         found.setdefault(r["source_id"], []).append(Finding(
             "catalog-differs", r["key"].removeprefix("folder:"),
-            f"the catalog calls this “{shown}”: check that the id is the right one, or rename the folder",
+            f"the catalog calls this “{shown}”: check that the id is the right one, or rename the folder to start"
+            f" with '{folder_name(names[1] or names[0])}' (keep the year and the id)",
             hint=True))
     return found
 

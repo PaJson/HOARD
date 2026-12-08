@@ -201,7 +201,7 @@ def test_the_folder_check_lists_movies_without_ids_and_names_that_differ(site):
     # The folder named after either catalog title is fine (case and the year do not count); a different one is a hint.
     assert [f.path for g in movies["groups"] for f in g["findings"]] == ["n", "x"]
     hint = next(f for g in movies["groups"] for f in g["findings"] if f.path == "x")
-    assert hint.hint and "Right Name" in hint.message
+    assert hint.hint and "Right Name" in hint.message and "start with 'Right Name'" in hint.message
     across = {f.rule: f for g in report["across"] for f in g["findings"]}
     assert across["catalog-name"].path == "The Witcher 3- Wild Hunt / Witcher 3"
     assert "Folder check" in client.get("/admin/folders").text
