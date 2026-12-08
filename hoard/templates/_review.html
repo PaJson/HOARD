@@ -28,7 +28,7 @@
   {% elif w.status == 'pending' %}
   <p class="note">Waiting for the lookup{{ '' if configured else ' (' ~ w.catalog ~ ' is not set up)' }}.</p>
   {% else %}
-  <p class="note">{{ w.catalog }} found nothing for this name. Try another one, for example the English title.</p>
+  <p class="note">{{ w.catalog }} found nothing for this name. Try another one, for example the English title{% if w.catalog == "TMDB" %}, or its TMDB id (the number in the address on themoviedb.org){% endif %}.</p>
   {% endif %}
   <div class="rv-actions">
     {# A new search is answered in the background: its page waits for the result. #}

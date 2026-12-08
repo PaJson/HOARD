@@ -183,3 +183,17 @@ def test_an_id_tmdb_does_not_know_is_listed_and_can_be_searched_by_name(site):
     assert row["status"] == "review" and '"tmdb_id": 679' in row["candidates"]
     assert web.post(f"/review/{lost['id']}/pick", data={"tmdb_id": "679"}, follow_redirects=False).status_code == 303
     assert conn.execute("SELECT status FROM works WHERE id = ?", (lost["id"],)).fetchone()[0] == "matched"
+
+
+def test_a_number_in_the_search_is_tried_as_a_tmdb_id_and_listed_first(site):
+    web, conn, works, fake = site
+    nope = works["Nope (2001)"]["id"]
+    web.post(f"/review/{nope}/search", data={"q": "679"})
+    media_lookup.lookup_pending(conn, fake, None)
+    row = conn.execute("SELECT status, candidates FROM works WHERE id = ?", (nope,)).fetchone()
+    assert row["status"] == "review" and '"tmdb_id": 679' in row["candidates"]
+    assert ("details", "tmdb", "679") in fake.asked
+    # An id TMDB does not know leaves the name search alone: nothing found.
+    web.post(f"/review/{nope}/search", data={"q": "5"})
+    media_lookup.lookup_pending(conn, fake, None)
+    assert conn.execute("SELECT status FROM works WHERE id = ?", (nope,)).fetchone()[0] == "not_found"
