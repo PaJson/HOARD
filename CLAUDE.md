@@ -582,6 +582,13 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 - New per-layout setting `layouts.loose`, movies layouts only, off by default (checkbox "Read videos lying loose in the library"): a video file straight in the library, with no movie folder, is a movie. Title and year come from the file name (`Movie A (1996).mkv`, an id in braces when ids are read; no id means the name search), item key `file:<file name>`, the release is the video file (label from its quality words), and files named like it (`Movie A.srt`, `Movie A.eng.srt`) are listed in the release's `location.also`. Not done: the sidecars are not counted in the release's size or file count and the download offers the video only; the Folder check has no finding for them. Other loose files stay skipped.
 - Schema change, no wipe: `ALTER TABLE layouts ADD COLUMN loose INTEGER NOT NULL DEFAULT 0`.
 
+### Split a joined game (branch `split-games`, 2026-12-09, asked by the maintainer)
+
+- Found with Grandia II: the GOG folder "Grandia II Anniversary Edition" and the Scene "Grandia II HD Remaster" matched one IGDB entry and were one game. For the admin, a game page made of more than one folder name lists them ("Joined folders"), each with Change (its own `/review/{work}`) and Split off (`POST /review/{work}/split`, `alone=1`; `alone=0` is Join again).
+- `works.alone`: the title keeps its match (cover, description) but `grouping.game_keys` leaves it out, so it is a game of its own, and it shows its folder's name even in a library that takes IGDB titles. A new decision (pick, Not on IGDB, a new search's result) clears it. Folders with the same name are one work and cannot be split.
+- Schema change, no wipe: `ALTER TABLE works ADD COLUMN alone INTEGER NOT NULL DEFAULT 0`.
+- Editing a game by hand (title, cover, description; mostly for games IGDB lacks) is not built; the maintainer asked on 2026-12-09. It is the planned manual overrides, and waits until the other sources (GOG, Epic, Steam) are in: it comes with them or soon after (decided 2026-12-09).
+
 ### Open decisions and ideas
 
 - ntfy: decided 2026-12-04, HOARD uses ntfy.sh, not its own server. HOARD has a separate long random topic (different urgency, muted separately, a leaked name exposes one stream only). The bundled `ntfy` compose profile stays in the repo for others but is not run on the test server. The comparison is in `deploy/ntfy/README.md`.

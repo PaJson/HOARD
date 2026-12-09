@@ -100,6 +100,8 @@ CREATE TABLE IF NOT EXISTS works (
     search_title TEXT,
     status       TEXT NOT NULL DEFAULT 'pending',
     confirmed    INTEGER NOT NULL DEFAULT 0,
+    -- 1: the admin split this title off; it keeps its match but is no copy of the other folders matched to it.
+    alone        INTEGER NOT NULL DEFAULT 0,
     title        TEXT,
     original_title TEXT,
     description  TEXT,

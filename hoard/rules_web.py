@@ -437,8 +437,10 @@ def media_without_id(conn: sqlite3.Connection) -> dict[int, list[Finding]]:
 def matched_titles(conn: sqlite3.Connection) -> dict[tuple[str, tuple[str, str]], tuple[str, str | None]]:
     """Return per matched game, movie or show (category, (system, id)) its catalog title and original title.
 
-    Games are keyed by their IGDB game, movies and shows by their id (a name-matched one by its TMDB entry).
+    Games are keyed by their IGDB game (a split-off one by its title), movies and shows by their id (a name-matched
+    one by its TMDB entry).
     """
+    games = title_keys(conn, "games")
     titles: dict[tuple[str, tuple[str, str]], tuple[str, str | None]] = {}
     for w in conn.execute("SELECT w.category, w.group_key, w.title, w.original_title, e.value AS igdb, t.value AS tmdb"
                           " FROM works w LEFT JOIN external_ids e ON e.work_id = w.id AND e.system = 'igdb'"
@@ -446,7 +448,8 @@ def matched_titles(conn: sqlite3.Connection) -> dict[tuple[str, tuple[str, str]]
                           " WHERE w.status = 'matched' AND w.title IS NOT NULL"):
         if w["category"] == "games":
             if w["igdb"]:
-                titles[("games", ("igdb", w["igdb"]))] = (w["title"], w["original_title"])
+                key = games.get(w["group_key"], ("title", w["group_key"]))
+                titles[("games", key)] = (w["title"], w["original_title"])
         else:
             system, _, value = w["group_key"].partition(":")
             if system == "title":

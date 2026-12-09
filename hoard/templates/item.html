@@ -62,6 +62,27 @@
   </div>
 </div>
 
+{% if joined %}
+<section class="joined">
+  <h2>{{ 'Joined folders' if joined|length > 1 else 'Split off' }}</h2>
+  <p class="meta">{{ 'These are one game because they match the same IGDB entry.' if joined|length > 1 else 'Kept apart from other folders with the same IGDB match.' }}</p>
+  <ul>
+    {% for f in joined %}
+    <li>
+      <span><b>{{ f.title }}</b> <span class="meta">{{ f.libraries|join(", ") }}</span></span>
+      <a class="btn" href="/review/{{ f.work_id }}" title="Choose another IGDB entry for this folder">Change</a>
+      <form method="post" action="/review/{{ f.work_id }}/split">
+        <input type="hidden" name="alone" value="{{ 0 if f.alone else 1 }}">
+        <input type="hidden" name="back" value="{{ cat.url }}/{{ f.item_id }}">
+        {% if f.alone %}<button title="Be one game again with the other folders matched to the same IGDB entry">Join again</button>
+        {% else %}<button title="Make this folder a game of its own; it keeps its cover and description">Split off</button>{% endif %}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% for s in sections %}
 <details class="versions" {{ 'open' if s.open }}>
   <summary>

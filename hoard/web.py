@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from modules import app_info
+from modules.titles import group_key
 
 from . import admin_auth, db, enrich, events, libraries, matching, media_lookup
 from .categories import CATEGORIES, ID_NAMES, ID_PAGES, Category, ordered
@@ -270,7 +271,7 @@ def entry_of(copies: list[sqlite3.Row], count_noun: str = "release") -> dict[str
 def matched_works(conn: sqlite3.Connection, cat: Category, keys: dict[str, GameKey]) -> dict[GameKey, sqlite3.Row]:
     """Return what the catalog lookup knows of each entry (by its copy key): only matched works."""
     works: dict[GameKey, sqlite3.Row] = {}
-    for r in conn.execute("SELECT group_key, title, original_title, cover, release_year, genres FROM works"
+    for r in conn.execute("SELECT group_key, title, original_title, cover, release_year, genres, alone FROM works"
                           " WHERE category = ? AND status = 'matched'", (cat.key,)):
         if cat.key == "games":
             works.setdefault(keys.get(r["group_key"], ("title", r["group_key"])), r)
@@ -286,10 +287,12 @@ def title_of(cat: Category, copies: list[tuple[str, str, str]], work: sqlite3.Ro
              libs: dict[str, libraries.Library], view: str | None) -> libraries.Title:
     """Return the title of an entry from its copies ((library, folder name, added) each) and its matched work.
 
-    The copy with the oldest game comes first: its library is asked first (libraries.choose).
+    The copy with the oldest game comes first: its library is asked first (libraries.choose). A split-off game keeps
+    its folder's name: the catalog's title is the one it was split from.
     """
     ordered = sorted(copies, key=lambda c: c[2] or "￿")
-    found = {cat.lookup: (work["title"], work["original_title"])} if work and cat.lookup and work["title"] else {}
+    named = work and cat.lookup and work["title"] and not (cat.lookup == "igdb" and work["alone"])
+    found = {cat.lookup: (work["title"], work["original_title"])} if work and named else {}
     return libraries.choose([libraries.Copy(lib, folder) for lib, folder, _a in ordered], found, libs, view)
 
 
@@ -589,6 +592,27 @@ def catalog_line(cat: Category, title: str, work: sqlite3.Row | None, links: dic
     return parts
 
 
+def joined_folders(conn: sqlite3.Connection, copies: list[sqlite3.Row]) -> list[dict[str, Any]]:
+    """Return the folder names a game page is made of, each with its libraries, work and first item.
+
+    Only for the admin's list under the heading, so a wrong join can be changed or split from either side: empty
+    for one folder name, unless that one was split off and can join again.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for c in copies:
+        entry = found.get(group_key(c["title"]))
+        if entry is None:
+            work = enrich.work_for(conn, "games", c["title"])
+            if work is None:
+                continue
+            entry = found[group_key(c["title"])] = {"title": c["title"], "libraries": [], "work_id": work["id"],
+                                                    "item_id": c["id"], "alone": bool(work["alone"])}
+        if c["source_label"] not in entry["libraries"]:
+            entry["libraries"].append(c["source_label"])
+    folders = sorted(found.values(), key=lambda e: e["title"].casefold())
+    return folders if len(folders) > 1 or any(e["alone"] for e in folders) else []
+
+
 def neighbours(conn: sqlite3.Connection, cat: Category, item_id: int, f: ListQuery) -> dict[str, Any]:
     """Return the list an item page came from: its address, and the entries before and after this item.
 
@@ -713,6 +737,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
         "description": next((c["description"] for c in copies if c["description"]), None)
         or (work["description"] if work else None),
         "folders": len(copies), "added": added,
+        "joined": joined_folders(conn, copies) if admin and cat.key == "games" else [],
         # The same DLC / UPD / EXTRA labels as on the list's posters: which other kinds of release the title holds.
         "tags": [EXTRA_ROLES[s["role"]][0] for s in sections if s["role"] in EXTRA_ROLES],
         # Only worth showing when something arrived after the game itself.
