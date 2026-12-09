@@ -558,6 +558,68 @@ def test_titles_matched_to_the_same_igdb_game_are_one_game(site):
     assert "4 games" in web.get("/games?view=grid").text
 
 
+def test_a_joined_game_can_be_split_and_joined_again(site):
+    web, conn, catalog, ids, items, put, covers = site
+    catalog.answers["Halo Reach GOTY"] = [cand(1, "Halo: Reach", year=2010, cover="co1")]
+    put("Halo- Reach", "Prey", "Unknown Thing", "Halo Reach GOTY")
+    enrich.enrich_pending(conn, catalog, covers)
+    items = {r["title"]: r["id"] for r in conn.execute("SELECT id, title FROM items")}
+    goty = conn.execute("SELECT id FROM works WHERE folder_title = 'Halo Reach GOTY'").fetchone()[0]
+    page = web.get(f"/games/{items['Halo- Reach']}").text
+    # Both folder names are listed, each with its own way to change it or split it off.
+    assert "Joined folders" in page and page.count(">Split off</button>") == 2
+    assert f'href="/review/{goty}"' in page and f'action="/review/{ids["Halo- Reach"]}/split"' in page
+    assert "Joined folders" not in web.get(f"/games/{items['Prey']}").text
+
+    back = f"/games/{items['Halo Reach GOTY']}"
+    r = web.post(f"/review/{goty}/split", data={"alone": "1", "back": back}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == back
+    assert "4 games" in web.get("/games?view=grid").text
+    alone = web.get(back).text
+    # It keeps the match and its cover, and offers the way back; the other page is whole without it.
+    assert "2 folders" not in alone and ">Join again</button>" in alone and '<img src="/covers/co1.jpg"' in alone
+    assert "Joined folders" not in web.get(f"/games/{items['Halo- Reach']}").text
+    # A rescan keeps the split.
+    put("Halo- Reach", "Prey", "Unknown Thing", "Halo Reach GOTY")
+    assert "4 games" in web.get("/games?view=grid").text
+
+    web.post(f"/review/{goty}/split", data={"alone": "0", "back": back})
+    assert "3 games &middot;" in web.get("/games?view=grid").text
+    # A new decision ends a split too.
+    web.post(f"/review/{goty}/split", data={"alone": "1"})
+    web.post(f"/review/{goty}/pick", data={"igdb_id": "1"})
+    assert work(conn, goty)["alone"] == 0
+    assert web.post("/review/999/split", data={"alone": "1"}).status_code == 404
+
+
+def test_a_split_game_keeps_its_folder_name_in_a_catalog_titled_library(site):
+    web, conn, catalog, _ids, _items, put, covers = site
+    catalog.answers["Halo Reach GOTY"] = [cand(1, "Halo: Reach", year=2010, cover="co1")]
+    put("Halo- Reach", "Halo Reach GOTY")
+    enrich.enrich_pending(conn, catalog, covers)
+    conn.execute("INSERT INTO libraries (name, titles) VALUES ('Local', '[\"igdb\", \"folder\"]')")
+    conn.commit()
+    titles = lambda: re.findall(r'<div class="ptitle">([^<]+)<', web.get("/games?view=grid").text)
+    assert titles() == ["Halo: Reach"]
+    goty = conn.execute("SELECT id FROM works WHERE folder_title = 'Halo Reach GOTY'").fetchone()[0]
+    web.post(f"/review/{goty}/split", data={"alone": "1"})
+    assert titles() == ["Halo Reach GOTY", "Halo: Reach"]
+
+
+def test_a_user_can_neither_see_nor_use_the_split(site, visitor, monkeypatch):
+    web, conn, catalog, ids, _items, put, covers = site
+    catalog.answers["Halo Reach GOTY"] = [cand(1, "Halo: Reach", year=2010)]
+    put("Halo- Reach", "Halo Reach GOTY")
+    enrich.enrich_pending(conn, catalog, covers)
+    item = conn.execute("SELECT id FROM items WHERE title = 'Halo- Reach'").fetchone()["id"]
+    monkeypatch.setenv("HOARD_USER_PASSWORDS", "pw")
+    web.post("/login", data={"password": "pw"})
+    page = web.get(f"/games/{item}").text
+    assert "2 folders" in page and "Split off" not in page
+    r = web.post(f"/review/{ids['Halo- Reach']}/split", data={"alone": "1"}, follow_redirects=False)
+    assert work(conn, ids["Halo- Reach"])["alone"] == 0 and r.status_code in (303, 403)
+
+
 def test_a_name_search_misses_is_found_by_its_exact_name(site):
     _web, conn, catalog, _ids, _items, put, covers = site
     catalog.answers["CONTROL"] = [cand(5, "Control: Ultimate Edition", main=False)]

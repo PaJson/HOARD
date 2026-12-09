@@ -73,11 +73,14 @@ def work_for(conn: sqlite3.Connection, category: str, title: str) -> sqlite3.Row
 
 
 def apply(conn: sqlite3.Connection, work_id: int, decision: Decision, confirmed: bool = False) -> None:
-    """Store a decision on a work: the chosen game's data (or none), the ranked candidates and the igdb id."""
+    """Store a decision on a work: the chosen game's data (or none), the ranked candidates and the igdb id.
+
+    A new decision ends a split: the work joins whatever else is matched to the chosen game.
+    """
     c = decision.chosen or {}
     with conn:
         conn.execute(
-            "UPDATE works SET status=?, confirmed=?, title=?, description=?, genres=?, release_year=?, cover=?,"
+            "UPDATE works SET status=?, confirmed=?, alone=0, title=?, description=?, genres=?, release_year=?, cover=?,"
             " url=?, candidates=?, checked_at=?, developers=?, publishers=? WHERE id=?",
             (decision.status, int(confirmed), c.get("name"), c.get("summary"), json.dumps(c.get("genres") or []),
              c.get("year"), c.get("cover"), c.get("url"), json.dumps(decision.candidates), db.utcnow_iso(),
@@ -105,6 +108,12 @@ def reject(conn: sqlite3.Connection, work_id: int) -> None:
     """Record that a work is not in the catalog (a person said so); the lookup will not try again."""
     row = conn.execute("SELECT candidates FROM works WHERE id = ?", (work_id,)).fetchone()
     apply(conn, work_id, Decision("not_found", None, json.loads(row["candidates"]) if row else []), confirmed=True)
+
+
+def set_alone(conn: sqlite3.Connection, work_id: int, alone: bool) -> None:
+    """Split a title off the other folders matched to the same game, or let it join them again."""
+    with conn:
+        conn.execute("UPDATE works SET alone = ? WHERE id = ?", (int(alone), work_id))
 
 
 def search_again(conn: sqlite3.Connection, work_id: int, term: str) -> None:

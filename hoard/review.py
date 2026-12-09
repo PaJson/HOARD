@@ -197,6 +197,17 @@ async def review_none(request: Request, work_id: int) -> Response:
     return decided(request, fields, work_id)
 
 
+@router.post("/review/{work_id}/split", include_in_schema=False, dependencies=ADMIN)
+async def review_split(request: Request, work_id: int) -> RedirectResponse:
+    """Split a game's folder off the others matched to the same IGDB game (alone=1), or join it again (alone=0)."""
+    fields = await form(request)
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        if _work(conn, work_id) != "games":
+            raise HTTPException(400, "Only games are joined by their match")
+        enrich.set_alone(conn, work_id, fields.get("alone") == "1")
+    return back_to(fields)
+
+
 @router.post("/review/{work_id}/search", include_in_schema=False, dependencies=ADMIN)
 async def review_search(request: Request, work_id: int) -> RedirectResponse:
     """Look the game up again under another name; the new candidates come back to the review list."""

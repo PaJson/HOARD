@@ -425,6 +425,16 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 
 .badge.more { background: var(--muted); }
 .links a { margin-left: 8px; overflow-wrap: anywhere; }
+/* The admin's list of the folder names a game page is made of, to change or split them. */
+.joined { margin-top: 24px; }
+.joined h2 { margin: 0; }
+.joined p { margin: 2px 0 8px; }
+.joined ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); }
+.joined li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
+.joined li + li { border-top: 1px solid var(--line); }
+.joined li > span { flex: 1; min-width: 12em; overflow-wrap: anywhere; }
+.joined form { margin: 0; }
 details.versions { margin-top: 24px; }
 /* After a folded section the next one sits close: the 24 px are there to part open sections' long lists. */
 details.versions:not([open]) + details.versions { margin-top: 8px; }

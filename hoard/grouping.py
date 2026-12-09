@@ -16,10 +16,10 @@ GameKey = tuple[str, str]
 
 
 def game_keys(conn: sqlite3.Connection) -> dict[str, GameKey]:
-    """Return the game of every title group that was matched to an IGDB game (others are their own game)."""
+    """Return the game of every title group matched to an IGDB game; others, and split-off ones, are their own."""
     return {r["group_key"]: ("igdb", r["value"]) for r in conn.execute(
         "SELECT w.group_key, e.value FROM works w JOIN external_ids e ON e.work_id = w.id AND e.system = 'igdb'"
-        " WHERE w.category = 'games' AND w.status = 'matched'")}
+        " WHERE w.category = 'games' AND w.status = 'matched' AND NOT w.alone")}
 
 
 def title_keys(conn: sqlite3.Connection, category: str) -> dict[str, GameKey]:
