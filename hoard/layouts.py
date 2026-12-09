@@ -44,8 +44,8 @@ class Layout:
     """A named way to lay out a library's folders: its kind and its patterns, each (text, mode, advice).
 
     Misplaced is read but reported by the Folder check, ignore is skipped; `rest` is the same for a folder no
-    pattern takes. Movies and shows have built-in code and edit only `videos` (file types, lower case with the dot)
-    and `ids` (whether `{tmdb-N}`-style ids in folder names are read).
+    pattern takes. Movies and shows are built in and edit only `videos` (file types), `ids` (ids in folder names)
+    and, for movies, `loose` (a video straight in the library is a movie too).
     """
     name: str
     kind: str
@@ -54,6 +54,7 @@ class Layout:
     videos: tuple[str, ...] = ()
     rest: str = "misplaced"
     ids: bool = True
+    loose: bool = False
 
     @property
     def category(self) -> str:
@@ -116,12 +117,14 @@ def deep_enough(layout: Layout, depth: int | None) -> bool:
 def _of_row(row: sqlite3.Row) -> Layout:
     """Build a Layout from its table row."""
     ids = bool(row["ids"])
+    loose = bool(row["loose"]) and row["kind"] == "movies"
     if row["kind"] != "games":
         # Their code is built in: the stored patterns are never read, the shown one follows the ids setting.
         patterns = media_patterns(row["kind"], ids)
     else:
         patterns = tuple((str(t), str(m), str(a)) for t, m, a in json.loads(row["patterns"]))
-    return Layout(row["name"], row["kind"], patterns, row["about"], tuple(row["videos"].split()), row["rest"], ids)
+    return Layout(row["name"], row["kind"], patterns, row["about"], tuple(row["videos"].split()), row["rest"], ids,
+                  loose)
 
 
 def seed(conn: sqlite3.Connection) -> bool:
@@ -136,9 +139,10 @@ def seed(conn: sqlite3.Connection) -> bool:
 
 def _insert(conn: sqlite3.Connection, layout: Layout) -> None:
     """Store a new layout (inside the caller's transaction)."""
-    conn.execute("INSERT INTO layouts (name, kind, patterns, about, videos, rest, ids) VALUES (?,?,?,?,?,?,?)",
+    conn.execute("INSERT INTO layouts (name, kind, patterns, about, videos, rest, ids, loose)"
+                 " VALUES (?,?,?,?,?,?,?,?)",
                  (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about,
-                  " ".join(layout.videos), layout.rest, int(layout.ids)))
+                  " ".join(layout.videos), layout.rest, int(layout.ids), int(layout.loose)))
 
 
 def load(conn: sqlite3.Connection) -> dict[str, Layout]:
@@ -166,10 +170,10 @@ def save(conn: sqlite3.Connection, old: str | None, layout: Layout) -> None:
         if old is None:
             _insert(conn, layout)
             return
-        conn.execute("UPDATE layouts SET name = ?, kind = ?, patterns = ?, about = ?, videos = ?, rest = ?, ids = ?"
-                     " WHERE name = ?",
+        conn.execute("UPDATE layouts SET name = ?, kind = ?, patterns = ?, about = ?, videos = ?, rest = ?, ids = ?,"
+                     " loose = ? WHERE name = ?",
                      (layout.name, layout.kind, json.dumps([list(p) for p in layout.patterns]), layout.about,
-                      " ".join(layout.videos), layout.rest, int(layout.ids), old))
+                      " ".join(layout.videos), layout.rest, int(layout.ids), int(layout.loose), old))
         if layout.name != old:
             conn.execute("UPDATE sources SET layout = ? WHERE kind = 'folder' AND layout = ?", (layout.name, old))
 
@@ -187,7 +191,7 @@ def from_form(fields: dict[str, str], known: dict[str, Layout], old: Layout | No
 
     The form has rows `pattern_N`, `mode_N` and `advice_N` (empty rows are left out) and the field `rest`. Editing a
     movies or shows layout changes its name, note, video file types (`videos`, see video_types) and `ids` (a checkbox,
-    so a form with `videos` but no `ids` means off).
+    so a form with `videos` but no `ids` means off; `loose` likewise). A copy has no `old`: `kind` names its kind.
     """
     name = " ".join(fields.get("name", "").split())
     about = " ".join(fields.get("about", "").split())
@@ -198,11 +202,14 @@ def from_form(fields: dict[str, str], known: dict[str, Layout], old: Layout | No
         errors.append(f"A name may be at most {NAME_MAX} characters, a note 200.")
     if name in known and (old is None or old.name != name):
         errors.append(f"There is already a layout called {name}.")
-    if old is not None and old.kind != "games":
+    kind = old.kind if old is not None else fields.get("kind", "games")
+    if kind in ("movies", "shows"):
         # A form without the field (an older page) keeps the layout's types.
-        videos, wrong = video_types(fields["videos"]) if "videos" in fields else (old.videos, [])
-        ids = (fields.get("ids") == "on") if "videos" in fields else old.ids
-        return Layout(name, old.kind, media_patterns(old.kind, ids), about, videos, old.rest, ids), errors + wrong
+        videos, wrong = video_types(fields["videos"]) if "videos" in fields else (old.videos if old else (), [])
+        ids = (fields.get("ids") == "on") if "videos" in fields else (old.ids if old else True)
+        loose = kind == "movies" and ((fields.get("loose") == "on") if "videos" in fields
+                                      else bool(old and old.loose))
+        return Layout(name, kind, media_patterns(kind, ids), about, videos, "misplaced", ids, loose), errors + wrong
     patterns = []
     for n in range(MAX_PATTERNS):
         text = "/".join(part.strip() for part in fields.get(f"pattern_{n}", "").split("/")).strip("/")
@@ -539,12 +546,39 @@ def _movie(place: Any, folder: dict[str, Any], path: str, key: str, category: st
             "releases": [release]}
 
 
+def _loose_movie(place: Any, video: dict[str, Any], sidecars: list[dict[str, Any]], category: str,
+                 read_ids: bool) -> dict[str, Any]:
+    """Build the item of a video lying straight in the library: the title and year come from its file name.
+
+    The release is the video file; the files that share its base name (subtitles, .nfo) are named in
+    `location.also`, so they are known as part of it. The key says it is a file, so it never meets a folder's.
+    """
+    base = video["name"].rsplit(".", 1)[0]
+    title, ids = ids_of(base, read_ids)
+    path = os.path.join(place.path, video["name"])
+    release = _release(quality(video["name"]) or "Movie", video, path, place.origin or place.library, role="main")
+    release["location"]["also"] = [os.path.join(place.path, s["name"]) for s in sidecars]
+    editions = [m.group(1) if (m := EDITION_TAG.search(video["name"])) else ""]
+    return {"key": f"file:{video['name']}", "category": category, "title": title, "external_ids": ids,
+            "fields": {"year": year_of(title), "editions": editions}, "releases": [release]}
+
+
 def _movies(place: Any, tree: dict[str, Any], category: str, videos: tuple[str, ...],
-            read_ids: bool = True) -> list[dict[str, Any]]:
-    """Read `<movie>/...` folders; a folder without an id whose sub-folders have ids is a collection of movies."""
+            read_ids: bool = True, loose: bool = False) -> list[dict[str, Any]]:
+    """Read `<movie>/...` folders; a folder without an id whose sub-folders have ids is a collection of movies.
+
+    With `loose`, a video file straight in the library is a movie as well, the files named like it its sidecars.
+    """
     items = []
-    for entry in entries(tree):
+    top = entries(tree)
+    for entry in top:
         if not is_folder(entry):
+            if loose and is_video(entry["name"], videos):
+                base = entry["name"].rsplit(".", 1)[0].lower()
+                sidecars = [e for e in top if not is_folder(e) and e is not entry and not is_video(e["name"], videos)
+                            and e["name"].rsplit(".", 1)[0].lower().startswith(base)
+                            and e["name"][len(base):len(base) + 1] in ("", ".")]
+                items.append(_loose_movie(place, entry, sidecars, category, read_ids))
             continue
         key = f"folder:{entry['name']}"
         path = os.path.join(place.path, entry["name"])
@@ -635,7 +669,7 @@ def read_tree(place: Any, layout: Layout | None, tree: dict[str, Any],
         if "folders" not in tree:
             raise TreeError("The tree's top is not a listed folder")
         if layout.kind == "movies":
-            items = _movies(place, tree, layout.category, layout.videos, layout.ids)
+            items = _movies(place, tree, layout.category, layout.videos, layout.ids, layout.loose)
         elif layout.kind == "shows":
             items = _shows(place, tree, layout.category, layout.videos, layout.ids)
         else:

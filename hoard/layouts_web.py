@@ -43,7 +43,7 @@ def _form_of(layout: layouts.Layout | None, copy: bool = False) -> dict[str, str
         return {"pattern_0": "{game}/@{group}/{release}", "mode_0": "expected", "rest": "misplaced"}
     fields = {"name": f"{layout.name} (copy)" if copy else layout.name, "about": layout.about,
               "videos": " ".join(layout.videos), "rest": layout.rest,
-              "ids": "on" if layout.ids else ""}
+              "ids": "on" if layout.ids else "", "loose": "on" if layout.loose else "", "kind": layout.kind}
     if not copy:
         fields["old"] = layout.name
     for n, (text, mode, advice) in enumerate(layout.patterns):
@@ -67,7 +67,7 @@ def render(request: Request, conn: sqlite3.Connection, fields: dict[str, str] | 
     fields = fields if fields is not None else _form_of(None)
     old = known.get(fields.get("old", ""))
     return templates.TemplateResponse(request, "layouts.html", {
-        "layouts": known, "users": _users(conn), "form": fields, "old": old, "errors": errors or [],
+        "layouts": known, "kind": old.kind if old else fields.get("kind", "games"), "users": _users(conn), "form": fields, "old": old, "errors": errors or [],
         "previews": previews, "done": DONE.get(done, ""), "rows": range(_rows(fields)),
         "takes": layouts.TAKES, "modes": layouts.MODES, "rest_modes": layouts.REST_MODES, "delete": delete if delete in known else "",
         "catalog_ids": layouts.CATALOG_IDS, "category_names": {key: c.name for key, c in CATEGORIES.items()}})
@@ -123,8 +123,8 @@ async def apply_layout(request: Request, conn: sqlite3.Connection = Depends(get_
         return render(request, conn, fields, errors)
     layouts.save(conn, old.name if old else None, layout)
     done = "added" if old is None else "saved"
-    if old is not None and (old.patterns, old.videos, old.rest, old.ids) != (layout.patterns, layout.videos,
-                                                                              layout.rest, layout.ids):
+    if old is not None and (old.patterns, old.videos, old.rest, old.ids, old.loose) != (
+            layout.patterns, layout.videos, layout.rest, layout.ids, layout.loose):
         rules = request.app.state.rules
         for sid in layouts.users(conn, layout.name):
             if not await asyncio.to_thread(trees.reread, conn, sid, rules):
