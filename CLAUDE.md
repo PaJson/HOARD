@@ -589,6 +589,10 @@ Not verified with a real pointer or real navigation: the letter column's hover e
 - Schema change, no wipe: `ALTER TABLE works ADD COLUMN alone INTEGER NOT NULL DEFAULT 0`.
 - Editing a game by hand (title, cover, description; mostly for games IGDB lacks) is not built; the maintainer asked on 2026-12-09. It is the planned manual overrides, and waits until the other sources (GOG, Epic, Steam) are in: it comes with them or soon after (decided 2026-12-09).
 
+### Search by words (branch `search-words`, 2026-12-09, asked by the maintainer)
+
+- The search of the lists and the start page matches each word of the search text on its own, in any order and also inside a longer word (`web.matches`): "ga se ir ym" finds "SEGA - SAT - Ymir". All words must be in one name (a folder's name or a catalog title). Before, the whole text had to appear unbroken.
+
 ### Open decisions and ideas
 
 - ntfy: decided 2026-12-04, HOARD uses ntfy.sh, not its own server. HOARD has a separate long random topic (different urgency, muted separately, a leaked name exposes one stream only). The bundled `ntfy` compose profile stays in the repo for others but is not run on the test server. The comparison is in `deploy/ntfy/README.md`.

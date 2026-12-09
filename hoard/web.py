@@ -345,6 +345,15 @@ def shows(request: Request, f: ListQuery = Depends(), conn: sqlite3.Connection =
     return browse(request, CATEGORIES["tv"], f, conn)
 
 
+def matches(words: list[str], name: str) -> bool:
+    """Say whether a name holds every searched word (casefolded), in any order, also as part of a longer word.
+
+    "ga se ir ym" finds "SEGA - SAT - Ymir". All words must be in the same name, not spread over an entry's names.
+    """
+    folded = name.casefold()
+    return all(w in folded for w in words)
+
+
 def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, Any]:
     """Build a list page's entries in their order, with what its tabs and toolbar offer.
 
@@ -389,12 +398,12 @@ def listing(conn: sqlite3.Connection, cat: Category, f: ListQuery) -> dict[str, 
         params.append(library)
     if q.strip():
         # The folders' names and the catalog's titles all count, so "Witcher 3: Wild Hunt" finds "Witcher 3- Wild Hunt".
-        needle = q.strip().casefold()
+        words = q.casefold().split()
         hits = []
         for key, group in copies.items():
             work = works.get(key)
             names = [r["title"] for r in group] + ([work["title"] or "", work["original_title"] or ""] if work else [])
-            if any(needle in n.casefold() for n in names):
+            if any(matches(words, n) for n in names):
                 hits += [r["id"] for r in group]
         where.append("i.id IN (SELECT value FROM json_each(?))")
         params.append(json.dumps(hits))

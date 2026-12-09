@@ -136,6 +136,17 @@ def test_filter_by_library_origin_and_search(web):
     assert "No games found" in client.get("/games?q=nothing-like-this").text
 
 
+@pytest.mark.parametrize("q, found", [
+    ("quest alpha", True),      # any order
+    ("  ALPH   ue ", True),     # parts of words, any case, extra spaces
+    ("alpha zeta", False),      # every word must be there, in the same title
+])
+def test_search_matches_each_word_in_any_order(web, q, found):
+    page = web[0].get("/games", params={"q": q}).text
+    assert ("Alpha Quest" in page) is found
+    assert ("No games found" in page) is not found
+
+
 def card(html, title):
     """The poster block of one game, from its link to the end of its meta line."""
     start = html.index(f'class="ptitle">{title}')
