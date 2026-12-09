@@ -8,7 +8,7 @@ Runs on a home server behind a reverse proxy. It is meant for LAN or Tailscale u
 
 ## Status
 
-Version 0.1.0: a server and a folder agent that catalog games from folders, with a web UI, file downloads and streamed zips, covers and descriptions from IGDB, update events and phone notifications. Store accounts come later. See [CLAUDE.md](CLAUDE.md) for the design summary and build stages.
+Version 0.1.0: a server and a folder agent that catalog games from folders, with a web UI, file downloads and streamed zips, covers and descriptions from IGDB, update events and phone notifications. Store accounts come later. See [docs/plans.md](docs/plans.md) for the build stages and [CLAUDE.md](CLAUDE.md) for an overview of the design.
 
 ## Check your folders
 
