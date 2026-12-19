@@ -49,7 +49,7 @@ A store-only game has no files, so "Download a local copy" queues a job for the 
 - Filters for owned but not downloaded.
 - **Manual overrides** (title, cover, description; mostly for games IGDB lacks): comes with the store sources or soon after.
 - Override per release for role.
-- **Origins table** (logo, colour, priority per origin) with the Admin page.
+- **Origins table** (logo, colour, priority per origin) with the Admin page. Four saved icons (GOG, Steam, Windows, Apple) and the licence and trademark notes are in [icons/README.md](icons/README.md).
 - Maybe: colours and a theme (the maintainer will decide).
 
 ### Badge colours (parked until the origins table)
