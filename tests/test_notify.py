@@ -7,7 +7,7 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 
-from hoard import admin, db, notify
+from hoard import admin, db, events, notify
 from hoard.admin import create_source
 from hoard.main import create_app
 from hoard.notify import NotifyError, Ntfy, deliver, summary
@@ -140,6 +140,20 @@ def test_old_news_is_not_sent_when_notifications_are_turned_on(conn):
     assert deliver(conn, fake, now=datetime.now(UTC) + timedelta(days=2)) == 0 and fake.sent == []
 
 
+def test_the_message_names_a_game_as_a_person_would(conn):
+    # The folder says "Cyclopean- The Great Abyss" (Windows has no ':'); the message and the page say "Cyclopean: ...".
+    sid, _ = create_source(conn, "folder", "Local")
+    apply_snapshot(conn, sid, snap(item("gone")))
+    apply_snapshot(conn, sid, snap(item("gone"), item("cyclopean- the great abyss"), item("half-life")))
+    fake = FakeNotifier()
+    deliver(conn, fake)
+    assert fake.sent[0][1].splitlines() == ["New game: Cyclopean: The Great Abyss", "New game: Half-Life"]
+    # A purged item keeps its stored title, written the same way.
+    row = conn.execute("SELECT * FROM events WHERE title = 'Cyclopean- The Great Abyss'").fetchone()
+    conn.execute("DELETE FROM items WHERE id = ?", (row["item_id"],))
+    assert events.display_title(conn, row) == "Cyclopean: The Great Abyss"
+
+
 def test_a_long_list_is_cut(conn, monkeypatch):
     news(conn, *(f"game{i:02}" for i in range(20)))
     fake = FakeNotifier()
@@ -147,8 +161,9 @@ def test_a_long_list_is_cut(conn, monkeypatch):
     lines = fake.sent[0][1].splitlines()
     assert len(lines) == notify.MAX_LINES + 1 and lines[-1] == "and 6 more"
     # Very long names are cut to stay under ntfy's 4096 bytes.
-    rows = [{"type": "new_item", "category": "games", "role": None, "title": "é" * 3000, "release": None}] * 3
-    _, text = summary(rows, False)  # type: ignore[arg-type]
+    rows = [{"type": "new_item", "category": "games", "role": None, "title": "é" * 3000, "release": None,
+             "item_id": None}] * 3
+    _, text = summary(conn, rows, False)  # type: ignore[arg-type]
     assert len(text.encode("utf-8")) <= notify.MAX_BYTES + 4 and text.endswith("...")
 
 

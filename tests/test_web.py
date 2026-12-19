@@ -226,6 +226,18 @@ def test_item_links_only_allow_web_addresses(web):
     assert "javascript:" not in page
 
 
+def test_releases_with_numbers_are_listed_in_numeric_order(web):
+    client = web[0]
+    names = ["Game.Update.v1.1.110-RUNE", "Game.Update.v1.1.93-RUNE", "Game.Update.v1.1.9-RUNE"]
+    push(client, "Num", item("num", "Num Game", releases=[
+        {"label": n, "delivery": "files", "role": "update"} for n in names]))
+
+    page = client.get(f"/games/{item_id(client, 'num')}").text
+
+    found = [page.index(n) for n in sorted(names, key=lambda n: int(n.split(".")[-1].split("-")[0]))]
+    assert found == sorted(found)
+
+
 def test_sections_show_count_total_and_all_start_collapsed(web):
     client = web[0]
     many = [{"label": f"Update: {n}", "delivery": "files", "role": "update", "size_bytes": 1024}
