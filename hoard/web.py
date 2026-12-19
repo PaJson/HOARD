@@ -1,6 +1,7 @@
 """Server-rendered pages: the start page, and a list and a detail page per category (games, movies, TV shows)."""
 import hashlib
 import json
+import re
 import sqlite3
 import unicodedata
 import zlib
@@ -294,6 +295,12 @@ def title_of(cat: Category, copies: list[tuple[str, str, str]], work: sqlite3.Ro
     named = work and cat.lookup and work["title"] and not (cat.lookup == "igdb" and work["alone"])
     found = {cat.lookup: (work["title"], work["original_title"])} if work and named else {}
     return libraries.choose([libraries.Copy(lib, folder) for lib, folder, _a in ordered], found, libs, view)
+
+
+def natural_key(text: str) -> list[str | int]:
+    """Return a sort key that puts numbers in numeric order and ignores case: 'v1.1.93' sorts before 'v1.1.110'."""
+    # re.split with a group alternates text and digits, so the odd places are always numbers and types never clash.
+    return [int(part) if n % 2 else part for n, part in enumerate(re.split(r"(\d+)", text.casefold()))]
 
 
 def shown_title(conn: sqlite3.Connection, item_id: int) -> str:
@@ -689,7 +696,7 @@ def item_page(request: Request, cat: Category, item_id: int, conn: sqlite3.Conne
                           "is_dir": browsable and location.get("is_dir", r["file_count"] != 1),
                           "browsable": browsable})
         if group:
-            group.sort(key=lambda v: (v["heading"].casefold(), v["tag"].casefold(), v["label"].casefold()))
+            group.sort(key=lambda v: (v["heading"].casefold(), v["tag"].casefold(), natural_key(v["label"])))
             names = sorted({v["heading"] for v in group}, key=str.casefold)
             sections.append({
                 "title": title, "role": role, "releases": group,

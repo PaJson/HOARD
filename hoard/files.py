@@ -17,7 +17,7 @@ from . import download_log, zipstream
 from .categories import CATEGORIES
 from .deps import get_conn
 from .grouping import copy_ids
-from .web import shown_title, templates
+from .web import natural_key, shown_title, templates
 
 router = APIRouter()
 
@@ -65,7 +65,7 @@ def list_dir(directory: Path, rel: str) -> list[dict[str, Any]]:
                 "size": None if is_dir else e.stat(follow_symlinks=False).st_size,
                 "files": None, "path": None, "browsable": True,
             })
-    entries.sort(key=lambda x: (not x["is_dir"], x["label"].lower()))
+    entries.sort(key=lambda x: (not x["is_dir"], natural_key(x["label"])))
     return entries
 
 
