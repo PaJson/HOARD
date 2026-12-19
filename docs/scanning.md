@@ -53,7 +53,9 @@ Saving a layout previews it on every place that uses it, then applies it to thei
 
 `layouts.repair_time`: birth times more than a day in the future are moved back by whole steps of 2**32 s (wrong ext4 epoch bits, seen on a real disk).
 
-Not built: `{file}` at the top level with title and version parsed from the name (belongs with the GOG agent's version parsing).
+A `bundle` folder holding GOG installers (`setup_<name>_<version>_(<build>).exe`, `hoard/gog_names.py`) is labelled with the game's version, `GOG (v1.5.6)`; a folder whose names do not give one clear version keeps the plain label.
+
+Not built: `{file}` at the top level with title and version parsed from the name; splitting a bundle into DLC releases (see [plans.md](plans.md)).
 
 ## Rules (role, tag, origin)
 

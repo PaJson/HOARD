@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from . import gog_names
+
 # A layout's kind and the category its libraries hold.
 KINDS = {"games": "games", "movies": "movies", "shows": "tv"}
 # How many folder levels below the place the agent lists for movies and shows (a game layout's depth is its longest
@@ -446,7 +448,11 @@ def _group(place: Any, group: dict[str, Any], path: str, pattern: Pattern, notes
         if not whole and (_loose_file(entry) or not pattern.fits(entry)):
             continue
         where = path if whole else os.path.join(path, entry["name"])
-        release = _release(folder if whole else entry["name"], entry, where, place.origin or None, folder)
+        label = folder if whole else entry["name"]
+        if whole and (version := gog_names.version_of([c["name"] for c in children if not is_folder(c)])):
+            # GOG installers name their version: "GOG (v1.5.6)". A new version is then a new release, and news.
+            label = f"{folder} (v{version})"
+        release = _release(label, entry, where, place.origin or None, folder)
         if release["file_count"]:
             releases.append(release)
         elif children:

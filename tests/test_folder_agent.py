@@ -29,11 +29,21 @@ def test_gog_library_bundles_installer_parts_into_one_release(tmp_path, decide):
     zwei = items["Zwei- The Arges Adventure"]
     assert zwei["key"] == "folder:Zwei- The Arges Adventure"
     (v,) = zwei["releases"]
-    assert (v["label"], v["folder"], v["size_bytes"], v["file_count"]) == ("GOG", "GOG", 500, 2)
+    assert (v["label"], v["folder"], v["size_bytes"], v["file_count"]) == ("GOG (v1.0.10)", "GOG", 500, 2)
     assert "role" not in v  # the server decides
-    assert decide(zwei) == {"GOG": ("main", None, "GOG")}
+    assert decide(zwei) == {"GOG (v1.0.10)": ("main", None, "GOG")}
     assert v["location"]["path"].endswith("@GOG")
     assert len(items["qomp"]["releases"]) == 1
+
+
+def test_a_bundle_without_a_clear_version_keeps_the_folder_name(tmp_path):
+    make(tmp_path, "Two Games/@GOG/setup_one_game_1.0_(1).exe", 5)
+    make(tmp_path, "Two Games/@GOG/setup_other_game_2.0_(2).exe", 5)
+    make(tmp_path, "Plain/@GOG/readme.txt", 5)
+
+    items = by_title(scan_library(Library("Games (GOG)", str(tmp_path), origin="GOG", bundle=["GOG"])))
+
+    assert [r["label"] for r in items["Two Games"]["releases"] + items["Plain"]["releases"]] == ["GOG", "GOG"]
 
 
 def test_games_library_origins_patches_and_xtras(tmp_path, decide):
