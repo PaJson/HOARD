@@ -76,7 +76,7 @@ Use these words in code, pages and docs.
 
 ## Current status
 
-Version 0.15.2; the test server runs `main`. Stage 1 is done. From stage 2: IGDB and TMDB lookups, grouping of copies, Review. From stage 3: update events and ntfy. Not built: store agents, music, ROMs, manual overrides, staging.
+Version 0.16.0; the test server runs `main`. Stage 1 is done. From stage 2: IGDB and TMDB lookups, grouping of copies, Review. From stage 3: update events and ntfy. Not built: store agents, music, ROMs, manual overrides, staging.
 
 Next, in my order:
 
