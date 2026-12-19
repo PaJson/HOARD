@@ -12,7 +12,7 @@ Code: `hoard/snapshot.py` (diff), `hoard/events.py`, `hoard/notify.py`. The even
 
 - A source's first snapshot is a baseline, as is the first one bringing a category the source never had, and any re-read after a settings change.
 - Shows are compared by episode counts per season instead of labels: "New season" (role `season`) or "New episodes" (role `episode`). Renamed folders and deleted episodes are no news.
-- An event keeps its title when its item is purged.
+- An event keeps its folder name as title when its item is purged. The Updates page and ntfy show `events.display_title`: the catalog's name where a library asks for it, else the folder name written as a person would (`Halo- Reach` -> `Halo: Reach`). The events API sends the stored folder name.
 - Read events and `missing` events older than `HOARD_EVENTS_KEEP_DAYS` (365; 0 = forever) are deleted with each snapshot; unread news stays.
 
 ## Updates page

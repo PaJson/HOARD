@@ -21,13 +21,21 @@ EXACT = 1.0
 EDITION = 0.9
 
 
+def readable_title(folder_title: str) -> str:
+    """Return a folder name written the way a person would: "Halo- Reach" -> "Halo: Reach".
+
+    Only the ':' rule is undone; '_' stays because Windows stands in it for several characters.
+    """
+    return re.sub(r"(?<=\w)- ", ": ", folder_title)
+
+
 def search_term(folder_title: str) -> str:
     """Return what to search for: the folder name with the naming rules undone and notes in brackets left out.
 
     Folder names have ':' written as '-' right after a word ("Halo- Reach") and characters Windows forbids as '_'.
     """
     term = NOTE.sub("", folder_title)
-    term = re.sub(r"(?<=\w)- ", ": ", term)
+    term = readable_title(term)
     # IGDB's query language quotes the term with double quotes, so they cannot appear inside it.
     term = term.replace("_", " ").replace('"', " ")
     return " ".join(term.split()) or " ".join(folder_title.split())

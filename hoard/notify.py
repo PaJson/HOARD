@@ -124,12 +124,12 @@ def counted(labels: Counter[str]) -> str:
     return ", ".join(parts)
 
 
-def summary(rows: list[sqlite3.Row], minimal: bool) -> tuple[str, str]:
+def summary(conn: sqlite3.Connection, rows: list[sqlite3.Row], minimal: bool) -> tuple[str, str]:
     """Return the title and text of one message about these events (titles left out when minimal)."""
     counts = counted(Counter(events.label(r) for r in rows))
     if minimal:
         return "HOARD", f"{counts}."
-    lines = [f"{events.label(r)}: {r['title']}" + (f" ({r['release']})" if r["release"] else "")
+    lines = [f"{events.label(r)}: {events.display_title(conn, r)}" + (f" ({r['release']})" if r["release"] else "")
              for r in rows[:MAX_LINES]]
     if len(rows) > MAX_LINES:
         lines.append(f"and {len(rows) - MAX_LINES} more")
@@ -155,7 +155,7 @@ def deliver(conn: sqlite3.Connection, notifier: Notifier, minimal: bool = False,
     rows = [r for r in rows if r["type"] != "new_release" or not ({r["role"], r["tag"]} & skip)]
     last = conn.execute("SELECT MAX(id) FROM events WHERE sent = 0").fetchone()[0]
     if rows:
-        title, text = summary(rows, minimal)
+        title, text = summary(conn, rows, minimal)
         notifier.send(title, text, f"{page}/updates" if page else None)
     if last is not None:
         # Missing items are never sent, but they are done with too.

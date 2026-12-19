@@ -21,8 +21,9 @@ from .admin_auth import ADMIN
 from .auth import hash_token
 from .categories import CATEGORIES, item_url
 from .deps import get_conn
+from .matching import readable_title
 from .review import form
-from .web import templates
+from .web import shown_title, templates
 
 router = APIRouter()
 # The events that are news for a person; "missing" is bookkeeping.
@@ -104,6 +105,16 @@ def purge_old(conn: sqlite3.Connection, now: datetime | None = None) -> int:
     cutoff = db.utcnow_iso((now or datetime.now(UTC)) - timedelta(days=days))
     return conn.execute(f"DELETE FROM events WHERE created_at < ? AND (read = 1 OR type NOT IN ({marks}))",
                         (cutoff, *NOTIFY_TYPES)).rowcount
+
+
+def display_title(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
+    """Return the title to show for an event: the catalog's name, else the folder name written as a person would.
+
+    The stored title stays the folder name (it outlives the item); the API sends that one too.
+    """
+    item = conn.execute("SELECT title FROM items WHERE id = ?", (row["item_id"],)).fetchone() if row["item_id"] else None
+    shown = shown_title(conn, row["item_id"]) if item else row["title"]
+    return readable_title(shown) if shown == row["title"] else shown
 
 
 def event_dict(row: sqlite3.Row) -> dict[str, Any]:
@@ -199,7 +210,7 @@ def updates(request: Request, before: int | None = None,
     days: dict[str, list[dict[str, Any]]] = {}
     for r in rows[:PAGE]:
         days.setdefault(day(r["created_at"]), []).append({
-            "id": r["id"], "label": label(r), "type": r["type"], "role": r["role"], "title": r["title"],
+            "id": r["id"], "label": label(r), "type": r["type"], "role": r["role"], "title": display_title(conn, r),
             "release": r["release"], "source": r["label"], "read": bool(r["read"]),
             "url": item_url(r["category"], r["item_id"]) if r["live"] else None})
     # Imported here: notify imports this module. The topic is shown to every signed-in visitor on purpose (decided
