@@ -323,3 +323,9 @@ def test_top_bar_counts_folder_problems_and_forgets_the_count_after_a_change(env
     assert client.app.state.folder_problems is not None
     client.post("/admin/rules/ignore", data={"key": "nothing"}, follow_redirects=False)
     assert client.app.state.folder_problems is None
+
+
+def test_folder_check_links_a_game_folder_to_its_page(env):
+    page = env["client"].get("/admin/folders").text
+    item = env["conn"].execute("SELECT id FROM items WHERE title = 'Gamma'").fetchone()[0]
+    assert f'<a href="/games/{item}" title="Open its page">Gamma' in page
