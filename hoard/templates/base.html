@@ -48,10 +48,10 @@
         {% set folder_bad = folder_problems(request) %}
         <span class="admin-panel" aria-label="Admin">
           <a href="/admin" class="admin-home {{ 'active' if request.url.path.startswith('/admin') and not request.url.path.startswith('/admin/downloads') }}">Admin</a>
-          <a href="/review" class="{{ 'active' if request.url.path.startswith('/review') }}"
-             title="Games the catalog lookup was not sure about">Review{% if waiting %} <span class="count">{{ waiting }}</span>{% endif %}</a>
           <a href="/admin/folders" class="{{ 'active' if request.url.path.startswith('/admin/folders') }}"
              title="Folders that break the naming rules{% if folder_bad %} ({{ folder_bad }} problems){% endif %}">Folders{% if folder_bad %} <span class="count">{{ folder_bad }}</span>{% endif %}</a>
+          <a href="/review" class="{{ 'active' if request.url.path.startswith('/review') }}"
+             title="Games the catalog lookup was not sure about">Review{% if waiting %} <span class="count">{{ waiting }}</span>{% endif %}</a>
           <a href="/admin/downloads" class="{{ 'active' if request.url.path.startswith('/admin/downloads') }}"
              title="Every download: when, which password and from where">Downloads</a>
         </span>
