@@ -329,3 +329,10 @@ def test_folder_check_links_a_game_folder_to_its_page(env):
     page = env["client"].get("/admin/folders").text
     item = env["conn"].execute("SELECT id FROM items WHERE title = 'Gamma'").fetchone()[0]
     assert f'<a href="/games/{item}" title="Open its page">Gamma' in page
+
+
+def test_folder_check_links_a_note_to_its_game_but_not_an_empty_folder(env):
+    page = env["client"].get("/admin/folders").text
+    alpha = env["conn"].execute("SELECT id FROM items WHERE title = 'Alpha'").fetchone()[0]
+    assert f'<a href="/games/{alpha}" title="Open its page">Alpha/readme.txt' in page
+    assert ">Empty Game</a>" not in page and "Empty Game" in page

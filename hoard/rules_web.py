@@ -381,9 +381,15 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
     for row in game_releases(conn):
         by_source.setdefault(row["source_id"], {}).setdefault(row["title"], []).append(row)
     notes: dict[int, list[Finding]] = {}
+    # A note's path starts with its game folder; when that folder is an item of the place, the note links to it.
+    live = {(r["source_id"], r["key"]): (r["category"], r["id"]) for r in conn.execute(
+        "SELECT id, source_id, key, category FROM items WHERE missing_since IS NULL")}
     for n in conn.execute("SELECT source_id, path, kind, message FROM notes ORDER BY path COLLATE NOCASE"):
         message = n["message"] or NOTE_TEXT.get(n["kind"]) or n["kind"]
-        notes.setdefault(n["source_id"], []).append(Finding(n["kind"], n["path"], message, hint=n["kind"].startswith("gog-")))
+        category, item = live.get((n["source_id"], "folder:" + n["path"].replace("\\", "/").split("/")[0]), (None, None))
+        notes.setdefault(n["source_id"], []).append(Finding(
+            n["kind"], n["path"], message, hint=n["kind"].startswith("gog-"),
+            url=item_url(category, item) if category else None))
     no_id = media_without_id(conn)
     differs = name_hints(conn, ("games", "movies", "tv"))
     places = []
