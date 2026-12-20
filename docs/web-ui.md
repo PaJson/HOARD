@@ -14,7 +14,7 @@ Code: `hoard/admin_auth.py`.
 
 ## Pages
 
-- Top bar: logo, name, version and tagline; `Start`, and on category pages `Start › Games` (category drop-down). No category menu. Bell, admin panel (Admin, Review, Downloads), Sign out.
+- Top bar: logo, name, version and tagline; `Start`, and on category pages `Start › Games` (category drop-down). No category menu. Bell, admin panel (Admin, Review, Folders, Downloads; Review and Folders show a count: lookups waiting, folder problems; the Folders count is kept for a minute and dropped at once by any change request), Sign out.
 - `/`: one card per category with something in it (Games always) with counts, and a search over all categories (`/?q=`, `web.search_all`, 12 hits each).
 - `/games`, `/movies`, `/tv-shows` (key `tv`, pages say "TV Shows"), shared templates: source tabs ("All" first; libraries in their set order), search field applying as you type, Origin / Has / Genre / Sort drop-downs (always present, greyed when empty), Grid/List switch (client side, cookie `hoard_layout`), poster badge switch (cookie `hoard_badges`, off by default, class `no-badges` on `<body>`), counts. Tabs, filters and sort swap only `#browse` with htmx. A-Z column in title order (Å, Ä, Ö after Z; `web.title_order`). Scroll position remembered per address. Below 700 px an ordinary page.
 - Count column per category (`Category.count_noun`): releases / versions (and editions) / seasons and episodes. `sort=count`.

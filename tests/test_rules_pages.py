@@ -308,3 +308,18 @@ def test_the_group_marker_on_the_rules_page_comes_from_the_layouts(env):
                                                      "pattern_0": "{game}/+{group}/{release}", "mode_0": "expected"})
     page = env["client"].get("/admin/rules").text
     assert "<code>+</code> in\nrelease-folders; <code>@</code> in\ngroup-folders" in page
+
+
+def test_top_bar_counts_folder_problems_and_forgets_the_count_after_a_change(env):
+    from hoard.rules_web import folder_report
+
+    client, conn = env["client"], env["conn"]
+    report = folder_report(conn, client.app.state.rules)
+    total = sum(p["problems"] for p in report["places"]) + sum(len(g["findings"]) for g in report["across"])
+    assert total > 0
+    bar = client.get("/admin/rules").text
+    assert f'>Folders <span class="count">{total}</span>' in bar
+    # A change request drops the kept count at once (the next page works it out again).
+    assert client.app.state.folder_problems is not None
+    client.post("/admin/rules/ignore", data={"key": "nothing"}, follow_redirects=False)
+    assert client.app.state.folder_problems is None

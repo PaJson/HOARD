@@ -6,7 +6,9 @@ rule list can be exported, imported, reset to the template, and takes the templa
 """
 import json
 import sqlite3
+import time
 from collections.abc import Iterable
+from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
@@ -14,7 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import events, layouts, libraries, matching, own_rules, rule_set
+from . import db, events, layouts, libraries, matching, own_rules, rule_set
 from .admin_auth import ADMIN
 from .categories import MEDIA_IDS
 from .classify import MATCHES, ROLES, SCOPES, Rules, release_words, scope_of, tokens_of
@@ -506,6 +508,33 @@ def name_hints(conn: sqlite3.Connection, categories: tuple[str, ...]) -> dict[in
             "catalog-differs", r["key"].removeprefix("folder:"), f"the catalog calls this “{shown}”: {advice}",
             hint=True))
     return found
+
+
+# How long the top bar's Folder check count is reused before it is worked out again (seconds). Writes through the
+# server clear it at once (see the middleware in hoard/main.py); this covers what the lookup worker changes.
+PROBLEMS_TTL = 60
+
+
+def folder_problems(request: Request) -> int:
+    """Return how many problems the Folder check finds (shown next to Folders in the top bar), cached briefly.
+
+    The check judges every release in Python, too much to repeat on each page; the count is kept on `app.state` as
+    (time, number) and dropped by any change request or when it is older than PROBLEMS_TTL.
+    """
+    state = request.app.state
+    cached = getattr(state, "folder_problems", None)
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < PROBLEMS_TTL:
+        return cached[1]
+    with closing(db.connect(state.db_path)) as conn:
+        report = folder_report(conn, state.rules)
+    count = sum(p["problems"] for p in report["places"])
+    count += sum(len(g["findings"]) for g in report["across"])
+    state.folder_problems = (now, count)
+    return count
+
+
+templates.env.globals["folder_problems"] = folder_problems
 
 
 @router.get("/admin/folders", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)
