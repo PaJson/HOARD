@@ -36,6 +36,32 @@ def release_root(conn: sqlite3.Connection, release_id: int) -> str:
     return location["path"]
 
 
+def release_only(conn: sqlite3.Connection, release_id: int) -> list[str] | None:
+    """Return the names a release is limited to (`location.only`: one GOG installer set in a shared folder), or None."""
+    row = conn.execute("SELECT location FROM releases WHERE id = ?", (release_id,)).fetchone()
+    only = json.loads(row["location"] or "{}").get("only") if row else None
+    return list(only) if only else None
+
+
+def check_only(only: list[str] | None, rel: str) -> None:
+    """Refuse (404) a path outside the files a limited release owns; any path is fine for an unlimited one."""
+    if only is None:
+        return
+    first = next((p for p in rel.split("/") if p), None)
+    if first is not None and first not in only:
+        raise HTTPException(404, "Not found")
+
+
+def limited_roots(base: Path, only: list[str], top: str) -> list[tuple[str, Path]]:
+    """Return the zip roots of a limited release: each owned file that exists, under one top folder named `top`."""
+    return [(f"{top}/{n}", base / n) for n in only if (base / n).is_file() and not (base / n).is_symlink()]
+
+
+def safe_name(text: str) -> str:
+    """Make a release label usable as a folder and zip name."""
+    return "".join("_" if c in '<>:"/\\|?*' else c for c in text).strip(" .") or "release"
+
+
 def resolve_inside(root: str, rel: str) -> Path:
     """The real path of `rel` below `root`, or 404 if it does not exist or escapes the root.
 
@@ -73,12 +99,16 @@ def list_dir(directory: Path, rel: str) -> list[dict[str, Any]]:
 def list_release(request: Request, release_id: int, path: str = "",
                  conn: sqlite3.Connection = Depends(get_conn)) -> HTMLResponse:
     """One folder level of a release, as rows for the item page."""
+    only = release_only(conn, release_id)
+    check_only(only, path)
     target = resolve_inside(release_root(conn, release_id), path)
     ctx = {"release_id": release_id, "entries": [], "more": 0, "error": None}
     if not target.is_dir():
         raise HTTPException(404, "Not a folder")
     try:
         entries = list_dir(target, path.strip("/"))
+        if only is not None and not path.strip("/"):
+            entries = [e for e in entries if e["label"] in only]
     except OSError as e:
         # A share can be offline or slow: say so in the page instead of failing it.
         ctx["error"] = f"Cannot read this folder: {e.strerror or e}"
@@ -113,12 +143,16 @@ def download(request: Request, release_id: int, path: str = "",
 
     Each download is written to the log (the admin's Downloads page) when it starts, with its full size.
     """
+    only = release_only(conn, release_id)
+    check_only(only, path)
     target = resolve_inside(release_root(conn, release_id), path)
     row = conn.execute("SELECT r.label, i.id AS item_id, i.title FROM releases r JOIN items i ON i.id = r.item_id WHERE r.id = ?",
                        (release_id,)).fetchone()
     title, label = (shown_title(conn, row["item_id"]), row["label"]) if row else ("?", None)
     if target.is_dir():
-        zipped = zip_response([(target.name, target)], f"{target.name}.zip")
+        name = safe_name(label or target.name) if only is not None and not path.strip("/") else target.name
+        roots = limited_roots(target, only, name) if only is not None and not path.strip("/") else [(name, target)]
+        zipped = zip_response(roots, f"{name}.zip")
         download_log.record(conn, request, "folder zip", title, label, path.strip("/") or None,
                             int(zipped.headers["Content-Length"]))
         return zipped
@@ -138,7 +172,7 @@ def download_section(request: Request, item_id: int, role: str,
     # Every copy (the same game or movie in several libraries) contributes its releases.
     ids = copy_ids(conn, item_id)
     marks = ",".join("?" * len(ids))
-    rows = conn.execute(f"SELECT id FROM releases WHERE item_id IN ({marks}) AND role = ? AND delivery = 'files'"
+    rows = conn.execute(f"SELECT id, label FROM releases WHERE item_id IN ({marks}) AND role = ? AND delivery = 'files'"
                         " ORDER BY label COLLATE NOCASE", (*ids, role)).fetchall()
     roots: list[tuple[str, Path]] = []
     taken: set[str] = set()
@@ -147,12 +181,14 @@ def download_section(request: Request, item_id: int, role: str,
             base = resolve_inside(release_root(conn, r["id"]), "")
         except HTTPException:
             continue  # a release whose files are gone must not block the others
-        # Two releases can share a folder name: number the later ones.
-        name, n = base.name, 2
+        only = release_only(conn, r["id"])
+        # Two releases can share a folder name: number the later ones. A limited release is named by its label.
+        own = safe_name(r["label"]) if only is not None else base.name
+        name, n = own, 2
         while name.lower() in taken:
-            name, n = f"{base.name} ({n})", n + 1
+            name, n = f"{own} ({n})", n + 1
         taken.add(name.lower())
-        roots.append((name, base))
+        roots += limited_roots(base, only, name) if only is not None else [(name, base)]
     if not roots:
         raise HTTPException(404, "Nothing to put in a zip")
     zipped = zip_response(roots, f"{item['title']} - {titles[role]}.zip")

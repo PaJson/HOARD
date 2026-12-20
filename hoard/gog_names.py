@@ -68,3 +68,49 @@ def version_of(file_names: list[str]) -> str | None:
     installers = [i for n in file_names if (i := read_installer(n))]
     game = base_installer(installers) if installers else None
     return game.version if game else None
+
+
+@dataclass(frozen=True)
+class Part:
+    """One release read from a GOG folder: the installer, its label and every file that belongs to it."""
+    installer: Installer
+    label: str
+    files: list[str]
+    is_base: bool
+
+
+def _dlc_name(base: Installer, other: Installer) -> str:
+    """Return a readable name for a DLC installer: its slug without the game's: `nightwatchers` -> `Nightwatchers`."""
+    slug = other.slug
+    if slug.startswith(base.slug + "_"):
+        slug = slug[len(base.slug) + 1:]
+    elif _JOIN + base.slug in slug:
+        slug = slug.split(_JOIN + base.slug)[0]
+    words = slug.replace("_-_", " ").replace("_", " ").strip(" -")
+    return " ".join(w if w.isupper() else w.capitalize() for w in words.split()) or other.slug
+
+
+def split_folder(file_names: list[str]) -> list[Part] | None:
+    """Split a folder of GOG installers into the game and its DLC, each with its own files; None when not clear.
+
+    Needs two or more installers and a clear base game. A file belongs to the installer whose name (without `.exe`) it
+    starts with (parts `-1.bin`, checksums); files of none go with the game, so nothing is lost.
+    """
+    installers = [i for n in file_names if (i := read_installer(n))]
+    if len(installers) < 2 or (base := base_installer(installers)) is None:
+        return None
+    stems = sorted(((i.name[:-len(".exe")], i) for i in installers), key=lambda s: -len(s[0]))
+    owned: dict[str, list[str]] = {i.name: [] for i in installers}
+    for name in file_names:
+        owner = next((i for stem, i in stems if name.startswith(stem)), base)
+        owned[owner.name].append(name)
+    parts, seen = [], set()
+    for i in sorted(installers, key=lambda i: (i is not base, i.name.lower())):
+        label = "GOG" if i is base else _dlc_name(base, i)
+        if i is not base and label.lower() in seen:
+            label = f"{label} ({i.build or i.name})"
+        seen.add(label.lower())
+        if i.version:
+            label += f" (v{i.version})"
+        parts.append(Part(i, label, sorted(owned[i.name]), i is base))
+    return parts

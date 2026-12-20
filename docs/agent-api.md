@@ -83,7 +83,7 @@ Rules:
 | `sources` | One place or account; owns a badge. Folder places carry `root_path`, `layout`, `origin`, `bundle`, `scan_every` |
 | `libraries` | Settings of a library name (title sources, order). A library is the name its sources share; no row means defaults |
 | `items` | One thing a source reports; unique per source and key |
-| `releases` | Something downloadable or a store entitlement: label, delivery, role, tag, origin, folder, `sent_origin`, decided by, rule, location, size, file count, dates |
+| `releases` | Something downloadable or a store entitlement: label, delivery, role, tag, origin, folder, `sent_origin`, decided by, rule, location (`server_path` may carry `only`: the file names of the folder this release owns), size, file count, dates |
 | `works` | The real title, one per title group (`category` + `group_key`): catalog match, metadata, `confirmed`, `alone` |
 | `external_ids` | Work to outside catalog id |
 | `rules`, `tags`, `template_seen` | The folder rules |

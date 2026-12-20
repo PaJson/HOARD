@@ -718,3 +718,32 @@ def test_the_layout_form_refuses_bad_patterns_and_names(server):
     films = layouts.get(server["conn"], "films")
     assert films is not None
     assert (films.kind, films.patterns, films.about) == ("movies", (("{title} ({year}) {catalog-ID}", "expected", ""),), "mine")
+
+
+def test_a_gog_folder_with_dlc_installers_is_split_into_releases(tmp_path, decide):
+    base = "Against the Storm/@GOG/"
+    for name, size in [("setup_against_the_storm_1.11_(1).exe", 100), ("setup_against_the_storm_1.11_(1)-1.bin", 400),
+                       ("setup_against_the_storm_-_nightwatchers_1.11_(1).exe", 10),
+                       ("setup_against_the_storm_-_nightwatchers_1.11_(1).exe.md5", 1), ("readme.txt", 2)]:
+        make(tmp_path, base + name, size)
+
+    items = by_title(scan_library(Library("Games (GOG)", str(tmp_path), origin="GOG", bundle=["GOG"])))
+
+    game, dlc = items["Against the Storm"]["releases"]
+    assert (game["label"], game["size_bytes"], game["file_count"]) == ("GOG (v1.11)", 502, 3)
+    assert (dlc["label"], dlc["role"], dlc["size_bytes"], dlc["file_count"]) == ("Nightwatchers (v1.11)", "dlc", 11, 2)
+    assert dlc["location"]["only"] == ["setup_against_the_storm_-_nightwatchers_1.11_(1).exe",
+                                       "setup_against_the_storm_-_nightwatchers_1.11_(1).exe.md5"]
+    assert dlc["location"]["path"] == game["location"]["path"] and dlc["folder"] == "GOG"
+    assert decide(items["Against the Storm"])["Nightwatchers (v1.11)"][0] == "dlc"
+
+
+def test_an_unclear_gog_folder_stays_one_release_with_a_note(tmp_path):
+    make(tmp_path, "Two/@GOG/setup_one_1.0_(1).exe", 5)
+    make(tmp_path, "Two/@GOG/setup_other_2.0_(2).exe", 5)
+    make(tmp_path, "NoVersion/@GOG/setup_inside_10_(16955).exe", 5)
+    found = []
+    scan_library(Library("Games (GOG)", str(tmp_path), origin="GOG", bundle=["GOG"]), found)
+    notes = {(n["path"], n["kind"]) for n in found}
+
+    assert notes == {("Two/@GOG", "gog-unclear"), ("NoVersion/@GOG", "gog-version")}

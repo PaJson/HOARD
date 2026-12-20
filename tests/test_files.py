@@ -240,3 +240,35 @@ def test_item_page_rows_expand_for_folders_and_link_files(site):
 def test_htmx_is_served_locally(site):
     r = site["client"].get("/static/htmx.min.js")
     assert r.status_code == 200 and b"htmx" in r.content
+
+
+def test_a_release_limited_to_some_files_lists_zips_and_serves_only_those(site):
+    import io
+    import zipfile
+
+    from hoard.schemas import SnapshotIn
+    from hoard.snapshot import apply_snapshot
+
+    shared = site["root"] / "@GOG"
+    for name in ("game.exe", "game-1.bin", "dlc.exe", "dlc.exe.md5"):
+        write(shared / name, name.encode())
+    only = {"type": "server_path", "path": str(shared), "is_dir": True, "only": ["dlc.exe", "dlc.exe.md5"]}
+    body = {"generated_at": "2026-10-25T18:00:00Z", "items": [{
+        "key": "g", "category": "games", "title": "Game",
+        "releases": [{**release("DLC (v1)", shared, True, role="dlc"), "location": only}]}]}
+    conn = db.connect(str(site["tmp"] / "t.sqlite3"))
+    try:
+        apply_snapshot(conn, conn.execute("SELECT id FROM sources").fetchone()[0], SnapshotIn.model_validate(body))
+        rid, item = conn.execute("SELECT id, item_id FROM releases WHERE label = 'DLC (v1)'").fetchone()
+    finally:
+        conn.close()
+    client = site["client"]
+
+    listing = client.get(f"/r/{rid}/list").text
+    assert ">dlc.exe<" in listing and ">dlc.exe.md5<" in listing and ">game.exe<" not in listing
+    assert client.get(f"/dl/{rid}/dlc.exe").content == b"dlc.exe"
+    assert client.get(f"/dl/{rid}/game.exe").status_code == 404
+    assert client.get(f"/r/{rid}/list", params={"path": "game-1.bin"}).status_code == 404
+    for url in (f"/dl/{rid}/", f"/zip/{item}/dlc"):
+        with zipfile.ZipFile(io.BytesIO(client.get(url).content)) as z:
+            assert sorted(z.namelist()) == ["DLC (v1)/dlc.exe", "DLC (v1)/dlc.exe.md5"]
