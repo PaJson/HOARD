@@ -475,7 +475,7 @@ def _gog_parts(place: Any, group: dict[str, Any], path: str, folder: str, childr
     if not installers:
         return None
     where = f"{game}/{group['name']}"
-    parts = gog_names.split_folder(names)
+    parts = gog_names.split_folder(names, {c["name"]: int(c.get("size") or 0) for c in files})
     if parts is None:
         if len(installers) > 1:
             notes.append({"path": where, "kind": "gog-unclear",

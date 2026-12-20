@@ -6,7 +6,9 @@ rule list can be exported, imported, reset to the template, and takes the templa
 """
 import json
 import sqlite3
+import time
 from collections.abc import Iterable
+from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
@@ -14,9 +16,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import events, layouts, libraries, matching, own_rules, rule_set
+from . import db, events, layouts, libraries, matching, own_rules, rule_set
 from .admin_auth import ADMIN
-from .categories import MEDIA_IDS
+from .categories import MEDIA_IDS, item_url
 from .classify import MATCHES, ROLES, SCOPES, Rules, release_words, scope_of, tokens_of
 from .deps import get_conn
 from .folder_check import (
@@ -379,9 +381,15 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
     for row in game_releases(conn):
         by_source.setdefault(row["source_id"], {}).setdefault(row["title"], []).append(row)
     notes: dict[int, list[Finding]] = {}
+    # A note's path starts with its game folder; when that folder is an item of the place, the note links to it.
+    live = {(r["source_id"], r["key"]): (r["category"], r["id"]) for r in conn.execute(
+        "SELECT id, source_id, key, category FROM items WHERE missing_since IS NULL")}
     for n in conn.execute("SELECT source_id, path, kind, message FROM notes ORDER BY path COLLATE NOCASE"):
         message = n["message"] or NOTE_TEXT.get(n["kind"]) or n["kind"]
-        notes.setdefault(n["source_id"], []).append(Finding(n["kind"], n["path"], message, hint=n["kind"].startswith("gog-")))
+        category, item = live.get((n["source_id"], "folder:" + n["path"].replace("\\", "/").split("/")[0]), (None, None))
+        notes.setdefault(n["source_id"], []).append(Finding(
+            n["kind"], n["path"], message, hint=n["kind"].startswith("gog-"),
+            url=item_url(category, item) if category else None))
     no_id = media_without_id(conn)
     differs = name_hints(conn, ("games", "movies", "tv"))
     places = []
@@ -401,8 +409,8 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
         else:
             if not games and src["id"] not in notes:
                 continue
-            findings = [f for title, rows in games.items()
-                        for f in check_game(title, rows, layout or fallback, rules)]
+            findings = [replace(f, url=item_url("games", rows[0]["item"]))
+                        for title, rows in games.items() for f in check_game(title, rows, layout or fallback, rules)]
             findings += differs.get(src["id"], []) + notes.get(src["id"], [])
             titles.append((src["label"], list(games)))
             count = len(games)
@@ -424,13 +432,14 @@ def media_count(conn: sqlite3.Connection, source_id: int) -> int:
 def media_without_id(conn: sqlite3.Connection) -> dict[int, list[Finding]]:
     """Return per source its current movie and show folders that carry no id, so no catalog looks them up."""
     found: dict[int, list[Finding]] = {}
-    for r in conn.execute("SELECT source_id, key, title, external_ids FROM items WHERE missing_since IS NULL"
+    for r in conn.execute("SELECT id, source_id, key, category, title, external_ids FROM items WHERE missing_since IS NULL"
                           " AND category IN ('movies', 'tv') ORDER BY title COLLATE NOCASE"):
         ids = json.loads(r["external_ids"] or "{}")
         if not any(ids.get(s) for s in MEDIA_IDS):
             path = r["key"].removeprefix("folder:")
             found.setdefault(r["source_id"], []).append(Finding(
-                "no-id", path, "no {tmdb-N}, {tvdb-N} or {imdb-ttN} in its name: add one to have it looked up"))
+                "no-id", path, "no {tmdb-N}, {tvdb-N} or {imdb-ttN} in its name: add one to have it looked up",
+                url=item_url(r["category"], r["id"])))
     return found
 
 
@@ -487,7 +496,7 @@ def name_hints(conn: sqlite3.Connection, categories: tuple[str, ...]) -> dict[in
     titles = matched_titles(conn)
     found: dict[int, list[Finding]] = {}
     marks = ",".join("?" * len(categories))
-    for r in conn.execute("SELECT source_id, key, category, title, external_ids FROM items WHERE missing_since IS NULL"
+    for r in conn.execute("SELECT id, source_id, key, category, title, external_ids FROM items WHERE missing_since IS NULL"
                           f" AND category IN ({marks}) ORDER BY title COLLATE NOCASE", categories):
         names = titles.get((r["category"], copy_key(keys[r["category"]], r["category"], r["title"], r["external_ids"])))
         if names is None:
@@ -504,8 +513,35 @@ def name_hints(conn: sqlite3.Connection, categories: tuple[str, ...]) -> dict[in
                   " (keep the year and the id)")
         found.setdefault(r["source_id"], []).append(Finding(
             "catalog-differs", r["key"].removeprefix("folder:"), f"the catalog calls this “{shown}”: {advice}",
-            hint=True))
+            hint=True, url=item_url(r["category"], r["id"])))
     return found
+
+
+# How long the top bar's Folder check count is reused before it is worked out again (seconds). Writes through the
+# server clear it at once (see the middleware in hoard/main.py); this covers what the lookup worker changes.
+PROBLEMS_TTL = 60
+
+
+def folder_problems(request: Request) -> int:
+    """Return how many problems the Folder check finds (shown next to Folders in the top bar), cached briefly.
+
+    The check judges every release in Python, too much to repeat on each page; the count is kept on `app.state` as
+    (time, number) and dropped by any change request or when it is older than PROBLEMS_TTL.
+    """
+    state = request.app.state
+    cached = getattr(state, "folder_problems", None)
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < PROBLEMS_TTL:
+        return cached[1]
+    with closing(db.connect(state.db_path)) as conn:
+        report = folder_report(conn, state.rules)
+    count = sum(p["problems"] for p in report["places"])
+    count += sum(len(g["findings"]) for g in report["across"])
+    state.folder_problems = (now, count)
+    return count
+
+
+templates.env.globals["folder_problems"] = folder_problems
 
 
 @router.get("/admin/folders", response_class=HTMLResponse, include_in_schema=False, dependencies=ADMIN)

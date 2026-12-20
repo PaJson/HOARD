@@ -1,12 +1,12 @@
 """FastAPI app: the versioned agent API and the web pages."""
 import os
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from modules import app_info
@@ -76,6 +76,14 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
     app.state.worker = app.state.media_worker = app.state.sender = app.state.notify_test = None
     static = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=static), name="static")
+    @app.middleware("http")
+    async def drop_folder_count(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        """Forget the top bar's Folder check count after any request that changes something."""
+        response = await call_next(request)
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            app.state.folder_problems = None
+        return response
+
     app.include_router(web.router)
     app.include_router(files.router)
     app.include_router(review.router)

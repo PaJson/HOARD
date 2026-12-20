@@ -39,6 +39,7 @@ class Finding:
     path: str
     message: str
     hint: bool = False
+    url: str | None = None  # the page of the game, movie or show it is about, when it is about one
 
 
 def squash(name: str) -> str:

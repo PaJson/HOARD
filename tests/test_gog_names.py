@@ -56,3 +56,24 @@ def test_a_folder_of_several_games_has_no_version():
              "setup_baldurs_gate_siege_of_dragonspear_2.7.3.0_(64bit)_(91408).exe"]
     assert version_of(names) is None
     assert version_of(["readme.txt"]) is None
+
+
+def test_unrelated_names_fall_back_to_the_installer_that_is_far_bigger():
+    from hoard.gog_names import split_folder
+
+    names = ["setup_baldurs_gate_3_1.0_(1).exe", "setup_baldurs_gate_3_1.0_(1)-1.bin", "setup_bg3_toolkit_data_1.0_(1).exe",
+             "setup_baldurs_gate_3_digital_deluxe_upgrade_1.0_(1).exe"]
+    sizes = {names[0]: 1, names[1]: 4000, names[2]: 1400, names[3]: 10}
+    parts = split_folder(names, sizes)
+    assert parts and parts[0].is_base and parts[0].installer.name == names[0] and parts[0].files == sorted(names[:2])
+    assert [p.is_base for p in parts] == [True, False, False]
+    # Without sizes the names cannot say.
+    assert split_folder(names) is None
+
+
+def test_installers_of_about_the_same_size_stay_unclear():
+    from hoard.gog_names import split_folder
+
+    names = ["setup_chapter_one_1.0_(1).exe", "setup_chapter_two_1.0_(2).exe"]
+    assert split_folder(names, {names[0]: 900, names[1]: 1000}) is None
+    assert split_folder(names, {}) is None
