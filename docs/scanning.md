@@ -53,9 +53,9 @@ Saving a layout previews it on every place that uses it, then applies it to thei
 
 `layouts.repair_time`: birth times more than a day in the future are moved back by whole steps of 2**32 s (wrong ext4 epoch bits, seen on a real disk).
 
-A `bundle` folder holding GOG installers (`setup_<name>_<version>_(<build>).exe`, `hoard/gog_names.py`) is labelled with the game's version, `GOG (v1.5.6)`; a folder whose names do not give one clear version keeps the plain label.
+A `bundle` folder holding GOG installers (`setup_<name>_<version>_(<build>).exe`, `hoard/gog_names.py`) is read by file names. One clear game: one release labelled with its version, `GOG (v1.5.6)`. Several installers and a clear base game (its name starts the others or follows a `_-_` in them): the game, plus one DLC release per other installer with its `-N.bin` parts and `.md5` (`location.only` lists the files; the path stays the folder; leftover files go with the game). Downloads, lists and zips of such a release only see its own files. Unclear folders stay one plain release and get a hint on the Folder check (`gog-unclear`: several installers and no clear game; `gog-version`: no version in the name).
 
-Not built: `{file}` at the top level with title and version parsed from the name; splitting a bundle into DLC releases (see [plans.md](plans.md)).
+Not built: `{file}` at the top level with title and version parsed from the name; reading `dlc` / `extra` subfolders of a GOG folder (see [plans.md](plans.md)).
 
 ## Rules (role, tag, origin)
 

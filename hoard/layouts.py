@@ -443,22 +443,60 @@ def _group(place: Any, group: dict[str, Any], path: str, pattern: Pattern, notes
     if not children:
         notes.append({"path": f"{game}/{group['name']}", "kind": "empty"})
     whole = folder in place.bundle
+    if whole and children:
+        found = _gog_parts(place, group, path, folder, children, notes, game)
+        if found is not None:
+            return found
     releases = []
     for entry in [group] if whole else children:
         if not whole and (_loose_file(entry) or not pattern.fits(entry)):
             continue
         where = path if whole else os.path.join(path, entry["name"])
-        label = folder if whole else entry["name"]
-        if whole and (version := gog_names.version_of([c["name"] for c in children if not is_folder(c)])):
-            # GOG installers name their version: "GOG (v1.5.6)". A new version is then a new release, and news.
-            label = f"{folder} (v{version})"
-        release = _release(label, entry, where, place.origin or None, folder)
+        release = _release(folder if whole else entry["name"], entry, where, place.origin or None, folder)
         if release["file_count"]:
             releases.append(release)
         elif children:
             # Holds no files (only empty folders): no release, but worth a note. An empty group is noted above.
             notes.append({"path": f"{game}/{group['name']}" + ("" if whole else f"/{entry['name']}"),
                           "kind": "empty"})
+    return releases
+
+
+def _gog_parts(place: Any, group: dict[str, Any], path: str, folder: str, children: list[dict[str, Any]],
+               notes: list[dict[str, str]], game: str) -> list[dict[str, Any]] | None:
+    """Read a bundle folder of GOG installers as the game and its DLC, or None to read it as one plain release.
+
+    The game's release is labelled with its version, "GOG (v1.5.6)"; each DLC installer is a release of its own role
+    with its files named in `location.only` (the path stays the folder). Unclear folders get a Folder check note.
+    """
+    files = [c for c in children if not is_folder(c)]
+    names = [c["name"] for c in files]
+    installers = [i for n in names if (i := gog_names.read_installer(n))]
+    if not installers:
+        return None
+    where = f"{game}/{group['name']}"
+    parts = gog_names.split_folder(names)
+    if parts is None:
+        if len(installers) > 1:
+            notes.append({"path": where, "kind": "gog-unclear",
+                          "message": f"{len(installers)} installers and no clear game among them: kept as one release"})
+        elif installers[0].version is None:
+            notes.append({"path": where, "kind": "gog-version", "message": "no version in the installer's name"})
+        else:
+            return [_release(f"{folder} (v{installers[0].version})", group, path, place.origin or None, folder)]
+        return None
+    if parts[0].installer.version is None:
+        notes.append({"path": where, "kind": "gog-version", "message": "no version in the game installer's name"})
+    by_name = {c["name"]: c for c in files}
+    releases = []
+    for part in parts:
+        node = {"name": group["name"], "created": group.get("created"), "folders": [],
+                "files": [by_name[n] for n in part.files]}
+        label = part.label.replace("GOG", folder, 1) if part.is_base else part.label
+        release = _release(label, node, path, place.origin or None, folder, None if part.is_base else "dlc")
+        release["location"]["only"] = part.files
+        release["location"]["is_dir"] = True
+        releases.append(release)
     return releases
 
 

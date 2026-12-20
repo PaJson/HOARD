@@ -381,7 +381,7 @@ def folder_report(conn: sqlite3.Connection, rules: Rules) -> dict[str, Any]:
     notes: dict[int, list[Finding]] = {}
     for n in conn.execute("SELECT source_id, path, kind, message FROM notes ORDER BY path COLLATE NOCASE"):
         message = n["message"] or NOTE_TEXT.get(n["kind"]) or n["kind"]
-        notes.setdefault(n["source_id"], []).append(Finding(n["kind"], n["path"], message))
+        notes.setdefault(n["source_id"], []).append(Finding(n["kind"], n["path"], message, hint=n["kind"].startswith("gog-")))
     no_id = media_without_id(conn)
     differs = name_hints(conn, ("games", "movies", "tv"))
     places = []

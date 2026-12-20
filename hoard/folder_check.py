@@ -22,6 +22,8 @@ RULE_TITLES = {
     "unknown-xtra": "Entry in an extras folder that no rule knows (an extra without a tag; hint only)",
     "loose-file": "Loose file where only folders are expected (ignored)",
     "empty": "Empty folder",
+    "gog-unclear": "GOG folder with several installers and no clear game (kept as one release, no version)",
+    "gog-version": "GOG folder whose installer name has no version (no version shown)",
     "spelling": "Same game, different spelling in different libraries",
     "catalog-name": "Same title in the catalog, different folder names in different libraries",
     "no-id": "Movie or show folder without an id (not looked up in a catalog)",
