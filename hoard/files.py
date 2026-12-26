@@ -141,7 +141,7 @@ def download(request: Request, release_id: int, path: str = "",
              conn: sqlite3.Connection = Depends(get_conn)) -> Response:
     """A file with HTTP range support, or a folder as one streamed zip (no ranges: a drop restarts).
 
-    Each download is written to the log (the admin's Downloads page) when it starts, with its full size.
+    Each download is written to the log (the admin's Downloads page) when it starts and followed to its end.
     """
     only = release_only(conn, release_id)
     check_only(only, path)
@@ -153,16 +153,16 @@ def download(request: Request, release_id: int, path: str = "",
         name = safe_name(label or target.name) if only is not None and not path.strip("/") else target.name
         roots = limited_roots(target, only, name) if only is not None and not path.strip("/") else [(name, target)]
         zipped = zip_response(roots, f"{name}.zip")
-        download_log.record(conn, request, "folder zip", title, label, path.strip("/") or None,
-                            int(zipped.headers["Content-Length"]))
-        return zipped
-    download_log.record(conn, request, "file", title, label, path.strip("/") or None, target.stat().st_size)
-    return FileResponse(target, filename=target.name, media_type="application/octet-stream")
+        return download_log.follow(conn, request, zipped, "folder zip", title, label, path.strip("/") or None,
+                                   int(zipped.headers["Content-Length"]))
+    sent = FileResponse(target, filename=target.name, media_type="application/octet-stream")
+    return download_log.follow(conn, request, sent, "file", title, label, path.strip("/") or None,
+                               target.stat().st_size)
 
 
 @router.get("/zip/{item_id}/{role}", include_in_schema=False)
 def download_section(request: Request, item_id: int, role: str,
-                     conn: sqlite3.Connection = Depends(get_conn)) -> StreamingResponse:
+                     conn: sqlite3.Connection = Depends(get_conn)) -> Response:
     """Every downloadable release of one role of an item, from all its copies, in one zip: one top folder each."""
     item = conn.execute("SELECT title, category FROM items WHERE id = ?", (item_id,)).fetchone()
     cat = CATEGORIES.get(item["category"]) if item else None
@@ -192,6 +192,5 @@ def download_section(request: Request, item_id: int, role: str,
     if not roots:
         raise HTTPException(404, "Nothing to put in a zip")
     zipped = zip_response(roots, f"{item['title']} - {titles[role]}.zip")
-    download_log.record(conn, request, "section zip", shown_title(conn, item_id), titles[role], None,
-                        int(zipped.headers["Content-Length"]))
-    return zipped
+    return download_log.follow(conn, request, zipped, "section zip", shown_title(conn, item_id), titles[role], None,
+                               int(zipped.headers["Content-Length"]))

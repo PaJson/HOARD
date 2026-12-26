@@ -101,6 +101,10 @@ body:not(.browse) main { padding-bottom: 40px; }
 .up-list li .dl { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 /* The path takes a line of its own, lined up with the time (past the row's 7 px dot and its gap). */
 .up-list li .dl-path { flex-basis: 100%; margin-left: 17px; }
+/* A running download's bar and numbers, on a line of their own like the path. */
+.dl-bar { flex-basis: 100%; margin-left: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
+  font-variant-numeric: tabular-nums; }
+.dl-bar progress { flex: 1 1 200px; height: 10px; accent-color: var(--accent); }
 .up-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px;
   border-radius: 4px; background: var(--line); color: var(--text); }
 .up-tag.up-new_item { background: var(--accent); color: #fff; }

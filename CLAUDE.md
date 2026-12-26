@@ -47,7 +47,7 @@ Where the code is:
 | `hoard/classify.py`, `own_rules.py`, `rule_set.py`, `rules_template.toml`, `folder_check.py` | Folder rules and the check |
 | `hoard/igdb.py`, `matching.py`, `enrich.py`, `tmdb.py`, `media_lookup.py`, `grouping.py`, `review.py` | Catalog lookups, grouping, Review |
 | `hoard/web.py`, `*_web.py`, `categories.py`, `templates/`, `static/` | Pages |
-| `hoard/admin_auth.py`, `files.py`, `zipstream.py`, `download_log.py` | Sign-in, downloads |
+| `hoard/admin_auth.py`, `files.py`, `zipstream.py`, `download_log.py`, `transfers.py` | Sign-in, downloads |
 | `hoard/events.py`, `notify.py` | Updates and ntfy |
 | `hoard/admin.py` | Command line (`python -m hoard.admin`) |
 | `agents/folder_agent/`, `modules/`, `tools/` | The scanner, code shared with it, tools |
@@ -76,7 +76,7 @@ Use these words in code, pages and docs.
 
 ## Current status
 
-Version 0.18.0; the test server runs `main`. Stage 1 is done. From stage 2: IGDB and TMDB lookups, grouping of copies, Review. From stage 3: update events and ntfy. Not built: store agents, music, ROMs, manual overrides, staging.
+Version 0.18.1; the test server runs `main`. Stage 1 is done. From stage 2: IGDB and TMDB lookups, grouping of copies, Review. From stage 3: update events and ntfy. Not built: store agents, music, ROMs, manual overrides, staging.
 
 Next, in my order:
 

@@ -1,0 +1,27 @@
+{# The running downloads: this section fetches itself again, every 2 s while something runs. When a download ended (or
+   was resumed) the answer tells htmx to reload the page, so the days below are right too. #}
+<section id="dl-running" hx-get="/admin/downloads/running?version={{ version }}" hx-trigger="every {{ '2s' if running else '10s' }}" hx-swap="outerHTML">
+{% if running %}
+<h2>In progress</h2>
+<ul class="up-list">
+  {% for d in running %}
+  <li>
+    <span class="dl">since {{ d.since }}</span>
+    <span class="up-tag">{{ d.who }}</span>
+    <span class="dl">{{ d.ip }}</span>
+    <span>{{ d.title }}</span>
+    {% if d.release %}<span class="up-version">{{ d.release }}</span>{% endif %}
+    <span class="meta">{{ d.kind }}</span>
+    {% if d.path %}<span class="up-version dl-path">{{ d.path }}</span>{% endif %}
+    <div class="dl-bar">
+      <progress value="{{ d.p.sent }}" max="{{ d.p.size }}" aria-label="Progress of {{ d.title }}"></progress>
+      <strong>{{ d.p.percent }}%</strong>
+      <span>{{ d.p.sent|filesize }} of {{ d.p.size|filesize }}</span>
+      <span>{% if d.p.speed is none %}measuring speed{% else %}{{ d.p.speed|filesize }}/s{% endif %}</span>
+      {% if d.p.seconds_left is not none %}<span>about {{ d.p.seconds_left|span }} left</span>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+</section>

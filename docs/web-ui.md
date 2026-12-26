@@ -30,13 +30,16 @@ A release's date is `created_at`, then `modified_at`, then the item's `first_see
 
 ## Downloads
 
-Code: `hoard/files.py` (`resolve_inside` is the path safety), `hoard/zipstream.py`, `hoard/download_log.py`. Everything is generated while sent, never staged.
+Code: `hoard/files.py` (`resolve_inside` is the path safety), `hoard/zipstream.py`, `hoard/download_log.py`, `hoard/transfers.py`. Everything is generated while sent, never staged.
 
 - Files: `/dl/{release}/{path}` with HTTP range support (resumable).
 - Zips: `/dl/{release}/{folder}` and `/zip/{item}/{role}` (one top folder per release): uncompressed streaming zip with exact Content-Length, 512 KB chunks with CRC32, data descriptors, ZIP64 only when needed. No ranges: a dropped zip starts over. Symlinks skipped; a file that shrinks aborts; empty folders are not stored.
 - Verified with a 10.4 GiB zip through nginx. ZIP64 only tested structurally.
 - aria2c / wget copy buttons were removed to keep pages plain (`git log -S aria2c`).
-- Download log: `/admin/downloads`, written when a download starts (a resumed range adds none), with time, address (last `X-Forwarded-For`, so only right behind the proxy), password name, what and size. Kept `HOARD_DOWNLOADS_KEEP_DAYS` (365; 0 = forever). Delete all for the admin.
+- Download log: `/admin/downloads`, written when a download starts, with time, address (last `X-Forwarded-For`, so only right behind the proxy), password name, what and size. Kept `HOARD_DOWNLOADS_KEEP_DAYS` (365; 0 = forever). Delete all for the admin (running ones stay).
+
+- Progress: `hoard/transfers.py` wraps the response and counts bytes as they go out. Running downloads are in memory only; the In progress section (bar, percent, speed over the last 5 s, time left) polls every 2 s and reloads the page when one ends. The row gets `finished_at`, `sent_bytes`, `seconds` at the end: Done, or Stopped at N%. A resume or parallel part (same address, password and computer, within a day) goes on in its row. After a server restart: "End not recorded", and a resume is not followed.
+- "Sent" means handed to the connection, so it can run a few MB ahead of the client (network and proxy buffers).
 
 ## Branding
 

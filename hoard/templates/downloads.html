@@ -10,30 +10,38 @@
   </form>
   {% endif %}
 </div>
-<p class="meta">Every download that started: when (UTC), which password, from which address, and what.
+<p class="meta">Every download that started: when it started and ended (UTC), which password, from which address, and what.
   {{ total|plural('download') }} kept{% if keep > 0 %}; rows older than {{ keep|plural('day') }} are deleted{% endif %}.
-  A resumed download is not counted again. Sizes are the full size of the file or zip when it started, not what
-  was actually received. Total: <strong>{{ grand|filesize }}</strong>.</p>
+  A resumed download is not counted again. Sizes are the full size of the file or zip, also when it stopped early;
+  the speed of an ended download is its average. Total: <strong>{{ grand|filesize }}</strong>.</p>
+{% if first_page %}{% include "_downloads_running.html" %}{% endif %}
 {% for name, rows in days.items() %}
 <details class="fold up-day"{% if loop.first and first_page %} open{% endif %}>
 <summary><h2>{{ name }}</h2><span class="sum">{{ rows|length|plural('download') }} &middot; {{ day_sizes[name]|filesize }}</span></summary>
 <ul class="up-list">
   {% for d in rows %}
   <li>
-    <span class="dl">{{ d.time }}</span>
+    <span class="dl">{{ d.time }}{% if d.end %} &ndash; {{ d.end }}{% endif %}</span>
     <span class="up-tag">{{ d.who }}</span>
     <span class="dl">{{ d.ip }}</span>
     <span class="dl">{{ d.size|filesize }}</span>
     <span>{{ d.title }}</span>
     {% if d.release %}<span class="up-version">{{ d.release }}</span>{% endif %}
-    {% if d.path %}<span class="up-version dl-path">{{ d.path }}</span>{% endif %}
+    {% if d.state == "done" %}
+    <span class="dl">Done in {{ d.seconds|span }}{% if d.speed %}, {{ d.speed|filesize }}/s{% endif %}</span>
+    {% elif d.state == "stopped" %}
+    <span class="warn-text">Stopped at {{ d.percent }}% ({{ d.sent|filesize }}) after {{ d.seconds|span }}{% if d.speed %}, {{ d.speed|filesize }}/s{% endif %}</span>
+    {% else %}
+    <span class="dl" title="The server stopped while it ran, or it is from before the end was recorded">End not recorded</span>
+    {% endif %}
     <span class="meta">{{ d.kind }}</span>
+    {% if d.path %}<span class="up-version dl-path">{{ d.path }}</span>{% endif %}
   </li>
   {% endfor %}
 </ul>
 </details>
 {% else %}
-<p class="empty">No downloads yet.</p>
+{% if not running %}<p class="empty">No downloads yet.</p>{% endif %}
 {% endfor %}
 {% if older %}<p><a href="/admin/downloads?before={{ older }}">Older downloads</a></p>{% endif %}
 {% endblock %}
