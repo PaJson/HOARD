@@ -27,6 +27,7 @@ from . import (
     places,
     review,
     rules_web,
+    transfers,
     trees,
     web,
 )
@@ -71,6 +72,7 @@ def create_app(db_path: str | None = None, rules: classify.Rules | None = None) 
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_path = db_path
     app.state.rules = rules
+    app.state.transfers = transfers.Transfers(db_path)
     # Covers live next to the database (data/covers in the container's /data volume).
     app.state.covers = Path(db_path).resolve().parent / "covers"
     app.state.worker = app.state.media_worker = app.state.sender = app.state.notify_test = None

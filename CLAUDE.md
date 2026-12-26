@@ -47,7 +47,7 @@ Where the code is:
 | `hoard/classify.py`, `own_rules.py`, `rule_set.py`, `rules_template.toml`, `folder_check.py` | Folder rules and the check |
 | `hoard/igdb.py`, `matching.py`, `enrich.py`, `tmdb.py`, `media_lookup.py`, `grouping.py`, `review.py` | Catalog lookups, grouping, Review |
 | `hoard/web.py`, `*_web.py`, `categories.py`, `templates/`, `static/` | Pages |
-| `hoard/admin_auth.py`, `files.py`, `zipstream.py`, `download_log.py` | Sign-in, downloads |
+| `hoard/admin_auth.py`, `files.py`, `zipstream.py`, `download_log.py`, `transfers.py` | Sign-in, downloads |
 | `hoard/events.py`, `notify.py` | Updates and ntfy |
 | `hoard/admin.py` | Command line (`python -m hoard.admin`) |
 | `agents/folder_agent/`, `modules/`, `tools/` | The scanner, code shared with it, tools |

@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS events (
     sent       INTEGER NOT NULL DEFAULT 0
 );
 
--- Every download that started, for the admin's Downloads page: when, which password, which address, what.
+-- Every download that started, for the admin's Downloads page: when, which password, which address, what, how it ended.
 CREATE TABLE IF NOT EXISTS downloads (
     id         INTEGER PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -165,8 +165,14 @@ CREATE TABLE IF NOT EXISTS downloads (
     title      TEXT NOT NULL,
     release    TEXT,
     path       TEXT,
-    -- bytes sent when it ran to its end: the file size, or the zip's exact length
-    size_bytes INTEGER
+    -- bytes sent when it runs to its end: the file size, or the zip's exact length
+    size_bytes INTEGER,
+    -- when it ended or stopped; NULL while it runs (hoard/transfers.py) and when the server stopped first
+    finished_at TEXT,
+    -- different bytes sent by then: less than size_bytes means it stopped early
+    sent_bytes INTEGER,
+    -- seconds spent sending, without the pause before a resume
+    seconds    REAL
 );
 CREATE INDEX IF NOT EXISTS downloads_created ON downloads (created_at);
 
