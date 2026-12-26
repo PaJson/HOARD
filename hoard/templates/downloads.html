@@ -4,16 +4,24 @@
 <div class="up-head">
   <h1>Downloads</h1>
   {% if total %}
-  <form method="post" action="/admin/downloads/clear"
-        onsubmit="return confirm('Delete the whole download log now? This cannot be undone.')">
-    <button type="submit">Delete all</button>
-  </form>
+  <div>
+    {% if new_downloads(request) %}
+    <form method="post" action="/admin/downloads/clear-badge" style="display:inline">
+      <input type="hidden" name="up_to" value="{{ newest }}">
+      <button type="submit" title="Reset the count next to Downloads in the top bar; the log stays">Clear badge</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/admin/downloads/clear" style="display:inline"
+          onsubmit="return confirm('Delete the whole download log now? This cannot be undone.')">
+      <button type="submit">Delete all</button>
+    </form>
+  </div>
   {% endif %}
 </div>
 <p class="meta">Every download that started: when it started and ended (UTC), which password, from which address, and what.
-  {{ total|plural('download') }} kept{% if keep > 0 %}; rows older than {{ keep|plural('day') }} are deleted{% endif %}.
-  A resumed download is not counted again. Sizes are the full size of the file or zip, also when it stopped early;
-  the speed of an ended download is its average. Total: <strong>{{ grand|filesize }}</strong>.</p>
+  {% if keep > 0 %}Rows older than {{ keep|plural('day') }} are deleted. {% endif %}A resumed download is not counted again.
+  Sizes are the full size of the file or zip, also when it stopped early; the speed of an ended download is its average.</p>
+<p class="meta dl-totals">Downloads: <strong>{{ total }}</strong> &middot; Total: <strong>{{ grand|filesize }}</strong></p>
 {% if first_page %}{% include "_downloads_running.html" %}{% endif %}
 {% for name, rows in days.items() %}
 <details class="fold up-day"{% if loop.first and first_page %} open{% endif %}>

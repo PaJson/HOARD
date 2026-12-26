@@ -14,7 +14,7 @@ Code: `hoard/admin_auth.py`.
 
 ## Pages
 
-- Top bar: logo, name, version and tagline; `Start`, and on category pages `Start › Games` (category drop-down). No category menu. Bell, admin panel (Admin, Review, Folders, Downloads; Review and Folders show a count: lookups waiting, folder problems; the Folders count is kept for a minute and dropped at once by any change request), Sign out.
+- Top bar: logo, name, version and tagline; `Start`, and on category pages `Start › Games` (category drop-down). No category menu. Bell, admin panel (Admin, Review, Folders, Downloads; Review, Folders and Downloads show a count: lookups waiting, folder problems, downloads started since the badge was cleared; the Folders count is kept for a minute and dropped at once by any change request), Sign out.
 - `/`: one card per category with something in it (Games always) with counts, and a search over all categories (`/?q=`, `web.search_all`, 12 hits each).
 - `/games`, `/movies`, `/tv-shows` (key `tv`, pages say "TV Shows"), shared templates: source tabs ("All" first; libraries in their set order), search field applying as you type, Origin / Has / Genre / Sort drop-downs (always present, greyed when empty), Grid/List switch (client side, cookie `hoard_layout`), poster badge switch (cookie `hoard_badges`, off by default, class `no-badges` on `<body>`), counts. Tabs, filters and sort swap only `#browse` with htmx. A-Z column in title order (Å, Ä, Ö after Z; `web.title_order`). Scroll position remembered per address. Below 700 px an ordinary page.
 - Count column per category (`Category.count_noun`): releases / versions (and editions) / seasons and episodes. `sort=count`.
@@ -36,7 +36,7 @@ Code: `hoard/files.py` (`resolve_inside` is the path safety), `hoard/zipstream.p
 - Zips: `/dl/{release}/{folder}` and `/zip/{item}/{role}` (one top folder per release): uncompressed streaming zip with exact Content-Length, 512 KB chunks with CRC32, data descriptors, ZIP64 only when needed. No ranges: a dropped zip starts over. Symlinks skipped; a file that shrinks aborts; empty folders are not stored.
 - Verified with a 10.4 GiB zip through nginx. ZIP64 only tested structurally.
 - aria2c / wget copy buttons were removed to keep pages plain (`git log -S aria2c`).
-- Download log: `/admin/downloads`, written when a download starts, with time, address (last `X-Forwarded-For`, so only right behind the proxy), password name, what and size. Kept `HOARD_DOWNLOADS_KEEP_DAYS` (365; 0 = forever). Delete all for the admin (running ones stay).
+- Download log: `/admin/downloads`, written when a download starts, with time, address (last `X-Forwarded-For`, so only right behind the proxy), password name, what and size. Kept `HOARD_DOWNLOADS_KEEP_DAYS` (365; 0 = forever). Delete all for the admin (running ones stay). Clear badge resets the count in the top bar and keeps the log (`settings.downloads_cleared`, the newest cleared id).
 
 - Progress: `hoard/transfers.py` wraps the response and counts bytes as they go out. Running downloads are in memory only; the In progress section (bar, percent, speed over the last 5 s, time left) polls every 2 s and reloads the page when one ends. The row gets `finished_at`, `sent_bytes`, `seconds` at the end: Done, or Stopped at N%. A resume or parallel part (same address, password and computer, within a day) goes on in its row. After a server restart: "End not recorded", and a resume is not followed.
 - "Sent" means handed to the connection, so it can run a few MB ahead of the client (network and proxy buffers).

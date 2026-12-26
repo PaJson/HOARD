@@ -425,6 +425,7 @@ body.browse { height: 100vh; height: 100dvh; display: flex; flex-direction: colu
 .item-head .desc > p:first-child { margin-top: 0; }
 .cover.large { width: 180px; flex: none; }
 .meta { color: var(--muted); margin: 0; }
+.dl-totals { margin-top: 10px; }
 .warn { color: var(--warn); }
 
 .badge.more { background: var(--muted); }
