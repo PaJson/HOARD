@@ -39,7 +39,7 @@ def test_sizes_are_logged_and_totalled_per_day_and_overall(site):  # noqa: F811
     assert all(isinstance(n, int) and n > 0 for n in sizes)
     total = sum(sizes)
     page = client.get("/admin/downloads").text
-    assert f"Total: <strong>{web.filesize(total)}</strong>" in page
+    assert f"Downloads: <strong>2</strong> &middot; Total: <strong>{web.filesize(total)}</strong></p>" in page
     assert f"2 downloads &middot; {web.filesize(total)}" in page
 
 
