@@ -228,7 +228,8 @@ CREATE TABLE IF NOT EXISTS tags (
     label TEXT NOT NULL
 );
 
--- Small settings by name: rules_template = the template version the rule list was started from.
+-- Small settings by name: rules_template = the template version the rule list was started from; downloads_cleared =
+-- the id of the newest download cleared from the badge in the top bar.
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

@@ -4,10 +4,18 @@
 <div class="up-head">
   <h1>Downloads</h1>
   {% if total %}
-  <form method="post" action="/admin/downloads/clear"
-        onsubmit="return confirm('Delete the whole download log now? This cannot be undone.')">
-    <button type="submit">Delete all</button>
-  </form>
+  <div>
+    {% if new_downloads(request) %}
+    <form method="post" action="/admin/downloads/clear-badge" style="display:inline">
+      <input type="hidden" name="up_to" value="{{ newest }}">
+      <button type="submit" title="Reset the count next to Downloads in the top bar; the log stays">Clear badge</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/admin/downloads/clear" style="display:inline"
+          onsubmit="return confirm('Delete the whole download log now? This cannot be undone.')">
+      <button type="submit">Delete all</button>
+    </form>
+  </div>
   {% endif %}
 </div>
 <p class="meta">Every download that started: when it started and ended (UTC), which password, from which address, and what.

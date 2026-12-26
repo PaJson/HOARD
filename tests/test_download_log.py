@@ -119,6 +119,42 @@ def test_the_admin_can_delete_the_whole_log_now(site, monkeypatch):  # noqa: F81
     assert "Delete all" not in client.get("/admin/downloads").text
 
 
+def badge(client):
+    """The count next to Downloads in the top bar, 0 when there is none."""
+    link = client.get("/games").text.split('<a href="/admin/downloads"')[1].split("</a>")[0]
+    return int(link.split('<span class="count">')[1].split("<")[0]) if "count" in link else 0
+
+
+def test_the_badge_counts_downloads_until_it_is_cleared(site, monkeypatch):  # noqa: F811
+    client, url = site["client"], f"/dl/{site['ids']['Release']}/a.txt"
+    assert badge(client) == 0 and "Clear badge" not in client.get("/admin/downloads").text
+    client.get(url)
+    client.get(url)
+    assert badge(client) == 2
+    page = client.get("/admin/downloads").text
+    assert "Clear badge" in page and 'name="up_to" value="2"' in page
+    client.get(url)  # started after the page was shown: it still counts
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.USER_ROLE)
+    assert client.post("/admin/downloads/clear-badge", data={"up_to": 2}, follow_redirects=False).status_code == 403
+    monkeypatch.setattr(admin_auth, "role", lambda request: admin_auth.ADMIN_ROLE)
+    assert client.post("/admin/downloads/clear-badge", data={"up_to": 2}, follow_redirects=False).status_code == 303
+    assert badge(client) == 1 and len(rows(site)) == 3
+    client.post("/admin/downloads/clear-badge", data={"up_to": 3})
+    client.post("/admin/downloads/clear-badge", data={"up_to": 1})  # an old page does not bring them back
+    assert badge(client) == 0 and "Clear badge" not in client.get("/admin/downloads").text
+
+
+def test_the_badge_counts_on_after_the_log_is_deleted(site):  # noqa: F811
+    client, url = site["client"], f"/dl/{site['ids']['Release']}/a.txt"
+    client.get(url)
+    client.get(url)
+    client.post("/admin/downloads/clear-badge", data={"up_to": 999})
+    client.post("/admin/downloads/clear")
+    assert badge(client) == 0
+    client.get(url)  # its id is one a deleted row had
+    assert badge(client) == 1
+
+
 @pytest.mark.parametrize("raw, names", [
     ('{"laptop": "abc", "desktop": "def"}', {"laptop": "abc", "desktop": "def"}),
     ('["abc", "def"]', {"user 1": "abc", "user 2": "def"}),

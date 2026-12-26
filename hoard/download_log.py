@@ -16,6 +16,7 @@ from . import admin_auth, db
 from .admin_auth import ADMIN
 from .deps import get_conn
 from .events import day
+from .review import form
 from .transfers import FollowedResponse, Transfers
 from .web import templates
 
@@ -23,6 +24,8 @@ router = APIRouter()
 
 KEEP_DAYS = 365
 PAGE = 200
+# The settings row that holds the newest download the admin has cleared from the badge (its id).
+CLEARED_KEY = "downloads_cleared"
 
 
 def keep_days() -> int:
@@ -132,12 +135,47 @@ def running_now(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
                     else f"{r['created_at'][:10]} {r['created_at'][11:19]}"} for r in rows]}
 
 
+def cleared_up_to(conn: sqlite3.Connection) -> int:
+    """Return the id of the newest download cleared from the badge, 0 when it was never cleared."""
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (CLEARED_KEY,)).fetchone()
+    return int(row["value"]) if row else 0
+
+
+def set_cleared(conn: sqlite3.Connection, up_to: int) -> None:
+    """Remember the newest download cleared from the badge, never past the newest in the log; the caller commits.
+
+    SQLite gives the ids of deleted newest rows out again, so a mark past the log would hide coming downloads.
+    """
+    newest = conn.execute("SELECT COALESCE(MAX(id), 0) AS id FROM downloads").fetchone()["id"]
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (CLEARED_KEY, str(min(up_to, newest))))
+
+
+def new_downloads(request: Request) -> int:
+    """Return how many downloads started since the badge was cleared, for the count in the top bar."""
+    with closing(db.connect(request.app.state.db_path)) as conn:
+        return conn.execute("SELECT COUNT(*) AS n FROM downloads WHERE id > ?", (cleared_up_to(conn),)).fetchone()["n"]
+
+
+templates.env.globals["new_downloads"] = new_downloads
+
+
+@router.post("/admin/downloads/clear-badge", include_in_schema=False, dependencies=ADMIN)
+async def clear_badge(request: Request) -> RedirectResponse:
+    """Reset the badge, keeping the log; a download that started after the page was shown (past `up_to`) still counts."""
+    fields = await form(request)
+    if fields.get("up_to", "").isdigit():
+        with closing(db.connect(request.app.state.db_path)) as conn, conn:
+            set_cleared(conn, max(int(fields["up_to"]), cleared_up_to(conn)))
+    return RedirectResponse("/admin/downloads", status_code=303)
+
+
 @router.post("/admin/downloads/clear", include_in_schema=False, dependencies=ADMIN)
 def clear(request: Request) -> RedirectResponse:
     """Delete the whole download log now instead of waiting for the keep time; running downloads stay in it."""
     running = tuple(request.app.state.transfers.progress())
     with closing(db.connect(request.app.state.db_path)) as conn, conn:
         conn.execute(f"DELETE FROM downloads WHERE id NOT IN ({','.join('?' * len(running))})", running)
+        set_cleared(conn, cleared_up_to(conn))
     return RedirectResponse("/admin/downloads", status_code=303)
 
 
@@ -173,9 +211,10 @@ def downloads(request: Request, before: int | None = None,
                                       f" WHERE substr(created_at, 1, 10) = ? AND {ended}",
                                       (r["created_at"][:10], *live))) as one:
                 day_sizes[name] = one.fetchone()[0]
-    with closing(conn.execute("SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM downloads")) as total:
-        count, grand = total.fetchone()
+    with closing(conn.execute("SELECT COUNT(*), COALESCE(SUM(size_bytes), 0), COALESCE(MAX(id), 0)"
+                              " FROM downloads")) as total:
+        count, grand, newest = total.fetchone()
     return templates.TemplateResponse(request, "downloads.html", now | {
-        "days": days, "day_sizes": day_sizes, "grand": grand,
+        "days": days, "day_sizes": day_sizes, "grand": grand, "newest": newest,
         "first_page": before is None, "total": count, "keep": keep_days(),
         "older": rows[PAGE - 1]["id"] if len(rows) > PAGE else None})
