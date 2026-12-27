@@ -59,7 +59,7 @@ def test_new_games_new_releases_and_missing_items_are_events(env):
     apply_snapshot(conn, sid, snap(item("a", releases=[("A-Group", "main")]), item("b")))
     apply_snapshot(conn, sid, snap(item("a", releases=[("A-Group", "main"), ("A.Update.v2-Group", "update")]),
                                    item("c", releases=[("C-Group", "main")])))
-    assert all_events(conn) == [("new_release", "A", "A.Update.v2-Group", "update"), ("new_item", "C", None, None),
+    assert all_events(conn) == [("new_release", "A", "A.Update.v2-Group", "update"), ("new_item", "C", "C-Group", None),
                                 ("missing", "B", None, None)]
     # The same snapshot again changes nothing, and an item already missing is not reported twice.
     apply_snapshot(conn, sid, snap(item("a", releases=[("A-Group", "main"), ("A.Update.v2-Group", "update")]),
@@ -297,3 +297,28 @@ def test_updates_days_fold_and_only_the_newest_starts_open(env):
     assert "1 event" in days[1] and "1 unread" in days[1]
     # An older page shows no open day.
     assert " open>" not in env["client"].get(f"/updates?before={first + 1}").text.split("</summary>")[0]
+
+
+def test_a_new_game_names_its_main_releases(env):
+    conn, sid = env["conn"], env["sid"]
+    apply_snapshot(conn, sid, snap(item("a")))
+    apply_snapshot(conn, sid, snap(
+        item("a"),
+        item("b", releases=[("GOG (v1.0)", "main"), ("B Expansion", "dlc"), ("B.Update", "update")]),
+        item("c", releases=[("One", "main"), ("Two", "main"), ("Two", "main"), ("Three", "main"), ("Four", "main")]),
+        item("d", releases=[("D.Trainer", "extra")])))
+    assert [r[2] for r in all_events(conn)] == ["GOG (v1.0)", "One / Two / Three / 1 more", None]
+
+
+@pytest.mark.parametrize(("counts", "text"), [
+    ({"1": 8, "2": 8}, "2 seasons · 16 episodes"),
+    ({"1": 1, "0": 2}, "1 season · 3 episodes"),
+    ({"0": 1}, "Specials · 1 episode"),
+])
+def test_a_new_show_counts_its_seasons_and_episodes(env, counts, text):
+    conn, sid = env["conn"], env["sid"]
+    show = {"key": "s", "category": "tv", "title": "S", "fields": {"season_episodes": counts},
+            "releases": [{"label": "Season 1", "delivery": "files"}]}
+    apply_snapshot(conn, sid, snap({**show, "key": "old"}))
+    apply_snapshot(conn, sid, snap({**show, "key": "old"}, show))
+    assert [r[2] for r in all_events(conn)] == [text]

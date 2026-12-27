@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from . import events
-from .classify import Rules, classify
+from .classify import Decision, Rules, classify
 from .db import utcnow_iso
 from .rule_set import template_rules
 from .schemas import ItemIn, SnapshotIn, SnapshotResult
@@ -13,6 +13,8 @@ from .schemas import ItemIn, SnapshotIn, SnapshotResult
 MISSING_GRACE = timedelta(days=30)
 # An item's episodes per season number ("0" is Specials), sent by agents that know them (the folder agent's shows).
 SEASON_EPISODES = "season_episodes"
+# Releases named in a new title's event; the rest are only counted.
+NEW_ITEM_LABELS = 3
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -56,6 +58,24 @@ def _season_changes(item: ItemIn, item_id: int, before: dict[str, int] | None,
     return changes
 
 
+def _new_item_text(item: ItemIn, decided: list[Decision]) -> str | None:
+    """Return what a new title came with: a show's seasons and episodes, else the labels of its main releases.
+
+    DLC, updates and extras are left out, and a long list of releases is cut, so the event stays one short line.
+    """
+    counts = _episodes(item.fields) or {}
+    seasons = sum(1 for number, count in counts.items() if number != "0" and count)
+    episodes = sum(counts.values())
+    if episodes:
+        parts = [f"{seasons} season{'' if seasons == 1 else 's'}"] if seasons else ["Specials"]
+        parts.append(f"{episodes} episode{'' if episodes == 1 else 's'}")
+        return " · ".join(parts)
+    labels = list(dict.fromkeys(r.label for r, d in zip(item.releases, decided, strict=True) if d.role == "main"))
+    if len(labels) > NEW_ITEM_LABELS:
+        labels[NEW_ITEM_LABELS:] = [f"{len(labels) - NEW_ITEM_LABELS} more"]
+    return " / ".join(labels) or None
+
+
 def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                    now: datetime | None = None, rules: Rules | None = None, reread: bool = False) -> SnapshotResult:
     """Replace one source's items, matched by key, and decide what each release is (classify.py).
@@ -96,7 +116,8 @@ def apply_snapshot(conn: sqlite3.Connection, source_id: int, snap: SnapshotIn,
                 item_id = cur.lastrowid
                 added += 1
                 if item.category in known_categories:
-                    changes.append(events.Change("new_item", item_id, item.category, item.title))
+                    changes.append(events.Change("new_item", item_id, item.category, item.title,
+                                                 _new_item_text(item, decided)))
             else:
                 # A release is the same one when its folder, origin and label are (what the agent saw, not what the
                 # rules made of it: a changed rule is no news).
