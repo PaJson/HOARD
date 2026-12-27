@@ -10,6 +10,7 @@ Code: `hoard/snapshot.py` (diff), `hoard/events.py`, `hoard/notify.py`. The even
 | `new_release` | A release whose (folder, origin, label) is new on a known item, so a changed rule is no news | yes |
 | `missing` | An item just went missing | no (admin only) |
 
+- A `new_item` event's `release` text says what the title came with: the labels of its main releases (three, then "N more"), or for a show with episode counts "2 seasons · 16 episodes".
 - A source's first snapshot is a baseline, as is the first one bringing a category the source never had, and any re-read after a settings change.
 - Shows are compared by episode counts per season instead of labels: "New season" (role `season`) or "New episodes" (role `episode`). Renamed folders and deleted episodes are no news.
 - An event keeps its folder name as title when its item is purged. The Updates page and ntfy show `events.display_title`: the catalog's name where a library asks for it, else the folder name written as a person would (`Halo- Reach` -> `Halo: Reach`). The events API sends the stored folder name.
